@@ -346,9 +346,14 @@ test('default workspace folder exists on disk after first launch', async ({
 });
 
 test('workspace dropdown shows the full folder path', async ({ launchApp, workspaceDir }) => {
-  const { window } = await launchApp();
+  // A folder name long enough to take the menu to its width cap on every
+  // platform. The menu then reaches past the sidebar, which is what the
+  // stacking check below needs; Linux's short temp paths left it inside.
+  const folder = path.join(workspaceDir, 'Quarterly planning notes for the whole product team');
+  fs.mkdirSync(folder, { recursive: true });
+  const { window } = await launchApp([], { DOCBLOCKS_E2E_DEFAULT_ROOT: folder });
   await window.waitForSelector('.db-shell', { timeout: 30_000 });
-  const canonicalWorkspaceDir = fs.realpathSync.native(workspaceDir);
+  const canonicalWorkspaceDir = fs.realpathSync.native(folder);
   // First launch settles behind the welcome screen. Opening the menu before
   // then raced the first workspace load and lost the active row.
   const gateway = window.locator('.db-welcome-gateway');
@@ -364,7 +369,9 @@ test('workspace dropdown shows the full folder path', async ({ launchApp, worksp
 
   // The welcome screen covers the editor pane, and the menu crosses into that
   // pane. The part past the sidebar must stay on top; at an equal z-index the
-  // screen covered it from the sidebar's edge onward.
+  // screen covered it from the sidebar's edge onward. The picker leads the
+  // files toolbar, so a menu at its cap overhangs by its own left inset only
+  // (8px at the minimum sidebar width): probe the middle of that strip.
   await expect(gateway).toBeVisible();
   const overhang = await window.evaluate(() => {
     const dropdown = document.querySelector('.db-workspace-dropdown');
@@ -374,7 +381,7 @@ test('workspace dropdown shows the full folder path', async ({ launchApp, worksp
     const sidebarRight = sidebar.getBoundingClientRect().right;
     const x = (sidebarRight + menu.right) / 2;
     const hit = document.elementFromPoint(x, menu.top + menu.height / 2);
-    return { crosses: menu.right > sidebarRight + 8, onTop: dropdown.contains(hit) };
+    return { crosses: menu.right > sidebarRight + 2, onTop: dropdown.contains(hit) };
   });
   expect(overhang).toEqual({ crosses: true, onTop: true });
 });

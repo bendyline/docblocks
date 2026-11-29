@@ -9,7 +9,12 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: '.',
-  testIgnore: /packaged-(?:smoke|speech)\.spec\.ts/u,
+  // Packaged specs launch the electron-builder output and belong to
+  // playwright.packaged.config.ts; here they would need a build this suite
+  // never makes (CI has none, so packaged-search failed every run).
+  testIgnore: /packaged-[^/]*\.spec\.ts$/u,
+  // The stand-in embedder needs the real tokenizer for semantic search.
+  globalSetup: './global-setup.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
