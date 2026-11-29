@@ -4,6 +4,7 @@ import path from 'path';
 import { harperWasmPlugin } from '../../scripts/vite-harper-wasm.js';
 import { ironCalcWasmPlugin } from '../../scripts/vite-ironcalc-wasm.js';
 import { squisqAwareViteCacheDir } from '../../scripts/vite-squisq-dep-cache.js';
+import { squisqAwareScanEntries } from '../../scripts/vite-squisq-scan-entries.js';
 import { thirdPartyComponentManifestPlugin } from '../../scripts/vite-third-party-manifest.js';
 import { workerSafeBuilds } from '../../scripts/vite-worker-builds.js';
 import { DESKTOP_DEV_SERVER_PORT, desktopRendererMarker } from './scripts/dev-renderer-marker.js';
@@ -193,11 +194,21 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Scan Squisq's built modules and the workspace-index worker at startup
+    // too. Otherwise their dependencies are found only when a feature first
+    // loads them, and each find re-optimizes and reloads the renderer.
+    entries: squisqAwareScanEntries({
+      viteRoot: path.resolve(__dirname, 'renderer'),
+      appEntries: ['index.html', 'workspace-index.worker.ts'],
+    }),
+    // The scan above discovers Squisq's dependencies on its own; the notes
+    // below record why each entry was first added. An entry here still
+    // matters: it resolves from this repo's root rather than from the
+    // importing package, so with Squisq linked it keeps DocBlocks' installed
+    // copy of a package that both checkouts install. Do not add an entry just
+    // because Vite discovered it late — extend the scan entries instead.
     include: [
       'monaco-editor',
-      // The lazy linked-Squisq editor sits outside Vite's startup scan. Eagerly
-      // optimize its direct Tiptap entries so opening the first document does
-      // not invalidate the dependency graph and reload the renderer.
       '@tiptap/core',
       '@tiptap/react',
       '@tiptap/starter-kit',

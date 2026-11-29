@@ -49,6 +49,10 @@ Generate narration on your computer. DocBlocks saves the audio beside your docum
 Review your presentation. Export a narrated video. One document carries the source text, the voice, and the visual story.
 `;
 
+/** The designer's read-only source panel. Squisq renames it "Original block text";
+ * either is accepted until the pin moves past that. */
+const ORIGINAL_TEXT = /^Original (?:block|document) text$/;
+
 function summarizeView(window: Page) {
   return window.getByRole('region', { name: 'Summaries', exact: true });
 }
@@ -205,7 +209,7 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     await expect(summarizeView(window)).toContainText(
       'Your document text and narration are not changed.',
     );
-    await expect(maker.getByRole('region', { name: 'Original document text' })).toContainText(
+    await expect(maker.getByRole('region', { name: ORIGINAL_TEXT })).toContainText(
       'Start with a few bullet points.',
     );
     // The only text fields are the opening slide's wording, which starts open;
@@ -271,7 +275,7 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     await window.reload();
     await window.locator('.db-tree-row[data-path$="launch.md"]').click();
     await openDesigner(window);
-    await expect(maker.getByRole('region', { name: 'Original document text' })).toContainText(
+    await expect(maker.getByRole('region', { name: ORIGINAL_TEXT })).toContainText(
       'Give your ideas a voice',
     );
     await expect(maker.getByRole('textbox', { name: 'Slide headline', exact: true })).toHaveValue(
@@ -421,7 +425,7 @@ test('keeps the full source section selected when layouts split and merge slides
   const designer = await openDesigner(window);
   const slides = designer.getByRole('navigation', { name: 'Presentation slides' });
   const layout = designer.getByRole('combobox', { name: 'Layout preference for this section' });
-  const original = designer.getByRole('region', { name: 'Original document text' }).locator('p');
+  const original = designer.getByRole('region', { name: ORIGINAL_TEXT }).locator('p');
   await slides.getByRole('button').nth(1).click();
   await layout.selectOption('statement');
   await expect(slides.getByRole('button')).toHaveCount(3);

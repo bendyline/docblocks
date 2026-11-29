@@ -7,7 +7,7 @@ import { SITE_PRECACHE_GLOB, SITE_PRECACHE_MAX_BYTES } from '../../scripts/site-
 import { harperWasmPlugin } from '../../scripts/vite-harper-wasm.js';
 import { ironCalcWasmPlugin } from '../../scripts/vite-ironcalc-wasm.js';
 import { squisqAwareViteCacheDir } from '../../scripts/vite-squisq-dep-cache.js';
-import { squisqMonacoDeepImports } from '../../scripts/vite-squisq-monaco-deps.js';
+import { squisqAwareScanEntries } from '../../scripts/vite-squisq-scan-entries.js';
 import { thirdPartyComponentManifestPlugin } from '../../scripts/vite-third-party-manifest.js';
 
 // Linked Squisq packages resolve to their already-compiled workspace `dist`
@@ -345,16 +345,22 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Scan Squisq's built modules at startup too. Otherwise their
+    // dependencies are found only when a feature first loads them, and each
+    // find re-optimizes and reloads every open page. The public/ pages hold
+    // no module scripts, so the editor page is the only app entry.
+    entries: squisqAwareScanEntries({
+      viteRoot: __dirname,
+      appEntries: ['index.html'],
+    }),
+    // The scan above discovers Squisq's dependencies on its own; the notes
+    // below record why each entry was first added. An entry here still
+    // matters: it resolves from this repo's root rather than from the
+    // importing package, so with Squisq linked it keeps DocBlocks' installed
+    // copy of a package that both checkouts install. Do not add an entry just
+    // because Vite discovered it late — extend the scan entries instead.
     include: [
       'monaco-editor',
-      // Squisq's source view imports Monaco's API entry and each feature and
-      // language contribution by deep path, from inside the excluded editor.
-      // Unlisted, opening the first source view reloads every open page.
-      ...squisqMonacoDeepImports(),
-      // Linked Squisq is served from its dist symlinks and the editor itself
-      // is a dynamic import, so Vite's startup scan cannot discover these
-      // Tiptap entry points. List every entry the editor imports directly to
-      // prevent a first-document dependency re-optimization and page reload.
       '@tiptap/core',
       '@tiptap/react',
       '@tiptap/starter-kit',

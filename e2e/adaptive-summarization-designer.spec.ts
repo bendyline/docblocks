@@ -101,7 +101,10 @@ test('fits the Summarization designer to small panels with a slide picker', asyn
       expect(
         await summarize.evaluate((node) => node.scrollWidth - node.clientWidth),
       ).toBeLessThanOrEqual(1);
-      const source = designer.getByRole('region', { name: 'Original document text' });
+      // Squisq renames it "Original block text"; either until the pin moves past that.
+      const source = designer.getByRole('region', {
+        name: /^Original (?:block|document) text$/,
+      });
       await source.scrollIntoViewIfNeeded();
       await expect(source).toBeInViewport();
       const preview = await designer.getByRole('img', { name: /^Slide 4/ }).boundingBox();
