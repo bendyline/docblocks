@@ -2956,7 +2956,9 @@ export function DocBlocksShell({
           adoptRegularDocument(aboutPath);
           setInitialView('wysiwyg');
           setInitialSharedMode(null);
-          setExplorerKey((k) => k + 1);
+          // No explorer remount: it already lists this file and follows the
+          // active path. A remount here closed a workspace dropdown opened
+          // while the app was still starting.
           pushHash(fs.id, aboutPath);
           saveLastState({ workspaceId: fs.id, filePath: aboutPath, view: 'wysiwyg' });
           if (!isWelcomeGatewayDismissed()) setShowWelcomeGateway(true);
@@ -2990,7 +2992,10 @@ export function DocBlocksShell({
       adoptRegularDocument(welcomePath);
       setInitialView('wysiwyg');
       setInitialSharedMode(null);
-      setExplorerKey((k) => k + 1);
+      // List the new file in place rather than remounting the explorer, which
+      // tore down a workspace dropdown opened while the app was starting. At
+      // startup the provider is adopted after this and lists from scratch.
+      void explorerRef.current?.refresh();
       pushHash(fs.id, welcomePath);
       saveLastState({ workspaceId: fs.id, filePath: welcomePath, view: 'wysiwyg' });
       if (!isWelcomeGatewayDismissed()) setShowWelcomeGateway(true);
