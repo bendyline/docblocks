@@ -178,7 +178,7 @@ npm run test:a11y         # Accessibility checks against the site
 
 ### Conventions
 
-- **Conventional Commits** — enforced by commitlint on every commit.
+- **Conventional Commits** — `multi-semantic-release` derives version bumps from them. Not enforced in CI; `npx commitlint --from origin/main` checks a branch locally.
 - Releases are per-package via `multi-semantic-release` (`npm run release`, CI-driven); release workflows also package the VS Code extension as a `.vsix` artifact.
 - Architecture conventions, hard rules, assurance commands, and gotchas live in [AGENTS.md](AGENTS.md) — read it before making cross-package changes.
 

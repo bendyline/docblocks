@@ -651,6 +651,6 @@ Every architecture review MUST produce:
 
 If implementing fixes:
 
-8. Each fix in a separate commit with a clear message (Conventional Commits — commitlint enforces this)
+8. Each fix in a separate commit with a clear message (Conventional Commits — release versioning depends on them)
 9. `npm run typecheck`, `npm test`, `npm run lint`, `npm run format:check` all green after each fix
 10. CLAUDE.md or SKILL.md updated when documentation was stale

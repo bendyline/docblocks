@@ -74,7 +74,7 @@ npm run unlink:squisq       # restore registry versions
 npm run release
 ```
 
-Commits must follow Conventional Commits — commitlint enforces this in CI (pull requests and pushes to `main`); there is no local hook.
+Commits should follow Conventional Commits — multi-semantic-release derives version bumps from them. Nothing enforces this (no CI check, no local hook); `npx commitlint --from origin/main` checks a branch locally.
 
 ## Architecture: the seams that matter
 
@@ -115,7 +115,7 @@ Editor-internal behavior (caret, selection, formatting, toolbar, plugins) lives 
 - **No renderer-side Electron / Node imports.** Renderer = `packages/desktop/renderer/` + `packages/site/src/` + `packages/vscode/webview/`. These run in a browser context; importing `electron` or `node:fs` breaks the build for some surfaces and the security model for others.
 - **No `vscode` import in the webview.** The VS Code webview is a sandboxed browser context. The host ↔ webview boundary is `packages/core/src/vscode/messages.ts` (runtime-validated discriminated unions) over `postMessage`.
 - **Wire types live in `packages/core`.** Anything that crosses IPC, postMessage, HTTP, or MCP boundaries belongs in `core` — usually under `host/types.ts` or `filesystem/types.ts`. Surface packages should not define their own copy.
-- **Conventional Commits.** commitlint runs in CI on pull requests **and on pushes to `main`** — the latter matters because multi-semantic-release derives every published version bump from those exact messages. There is **no local git hook**, so a malformed message is caught in CI, not at commit time.
+- **Conventional Commits.** multi-semantic-release derives every published version bump from the commit messages that land on `main` (for a squash merge, the PR title). A message with no type is ignored for versioning, so a fix merged under one never ships a release. **Nothing enforces the convention** — there is no CI check and no local hook; `npx commitlint --from origin/main` checks a branch locally.
 - **Git management is the user's job — never do it for them.** Do not create pull requests, create new branches, or create git worktrees. The user owns all branch, PR, and worktree management. Commit only when explicitly asked; otherwise leave the working tree and git state alone.
 
 ## Gotchas worth knowing
