@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 
 import { test, expect } from './fixtures.js';
+import { openDocumentAction } from '../../../e2e/helpers/toolbar.js';
 
 async function readAi(window: Page) {
   return window.evaluate(async () => {
@@ -120,7 +121,33 @@ async function openNote(window: Page, workspaceDir: string) {
   ).toContainText('A first draft', { timeout: 30_000 });
 }
 
-const invitation = (window: Page) => window.getByRole('button', { name: 'AI actions: turn on AI' });
+/**
+ * Open the invitation wherever the toolbar put the AI control: its own
+ * button, or the AI row of the Document actions menu that Squisq folds the
+ * document actions into when the row runs short. Windows and Linux reserve
+ * the right of the toolbar for the caption buttons, so a 1280px window
+ * folds there and not on a Mac. Retries until the invitation arrives.
+ */
+async function openInvitation(window: Page) {
+  await openDocumentAction(window, 'AI');
+  const invite = window.getByRole('button', { name: 'AI actions: turn on AI' });
+  if (await invite.isVisible()) await expect(invite).toHaveAttribute('data-tooltip', 'Turn on AI');
+  await expect(window.getByText('AI that stays on this device')).toBeVisible();
+}
+
+/** AI is offered nowhere: no toolbar control, and no AI row in a folded menu. */
+async function expectAiNotOffered(window: Page) {
+  await expect(window.locator('.db-ai-toolbar-trigger')).toHaveCount(0);
+  const folded = window
+    .locator('.squisq-toolbar')
+    .getByRole('button', { name: 'Document actions', exact: true });
+  if (!(await folded.isVisible())) return;
+  await folded.click();
+  const menu = window.locator('.squisq-toolbar-document-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'AI', exact: true })).toHaveCount(0);
+  await window.keyboard.press('Escape');
+}
 
 test('a device below the line keeps AI out of the toolbar while it is off', async ({
   launchApp,
@@ -130,7 +157,7 @@ test('a device below the line keeps AI out of the toolbar while it is off', asyn
   await openNote(window, workspaceDir);
   // Past the moment the invitation would have appeared.
   await window.waitForTimeout(3_000);
-  await expect(window.locator('.db-ai-toolbar-trigger')).toHaveCount(0);
+  await expectAiNotOffered(window);
 });
 
 test('a capable device is invited to turn AI on, and Settings opens ready to add a model', async ({
@@ -139,14 +166,8 @@ test('a capable device is invited to turn AI on, and Settings opens ready to add
 }) => {
   const { window } = await launchApp([], CAPABLE_DEVICE);
   await openNote(window, workspaceDir);
-  const invite = invitation(window);
-  await expect(invite).toBeVisible({ timeout: 15_000 });
-  await expect(invite).toHaveAttribute('data-tooltip', 'Turn on AI');
-
-  await invite.click();
-  const menu = window.getByRole('menu');
-  await expect(menu).toContainText('AI that stays on this device');
-  await menu.getByRole('menuitem', { name: /^Turn on AI/ }).click();
+  await openInvitation(window);
+  await window.getByRole('menuitem', { name: /^Turn on AI/ }).click();
 
   const settings = window.getByRole('dialog', { name: 'Settings' });
   await expect(settings).toBeVisible();
@@ -164,19 +185,17 @@ test('a capable device is invited to turn AI on, and Settings opens ready to add
 test('"Not now" ends the invitation for good', async ({ launchApp, workspaceDir }) => {
   const first = await launchApp([], CAPABLE_DEVICE);
   await openNote(first.window, workspaceDir);
-  const invite = invitation(first.window);
-  await expect(invite).toBeVisible({ timeout: 15_000 });
-  await invite.click();
+  await openInvitation(first.window);
   await first.window.getByRole('menuitem', { name: 'Not now' }).click();
   await expect(
     first.window.getByText('You can turn on AI any time in Settings › AI.'),
   ).toBeVisible();
-  await expect(first.window.locator('.db-ai-toolbar-trigger')).toHaveCount(0);
+  await expectAiNotOffered(first.window);
   await first.close();
 
   const second = await launchApp([], CAPABLE_DEVICE);
   await openNote(second.window, workspaceDir);
   await second.window.waitForTimeout(3_000);
-  await expect(second.window.locator('.db-ai-toolbar-trigger')).toHaveCount(0);
+  await expectAiNotOffered(second.window);
   expect((await readAi(second.window)).preferences).toMatchObject({ enabled: false });
 });
