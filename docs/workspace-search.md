@@ -77,6 +77,37 @@ startEmbeddingScheduler (react) ◀────▶   pendingEmbeddings / storeEm
   stored is rebuilt from the stored body (`reanalyze`) rather than re-read.
   See [`home-and-folders.md`](home-and-folders.md).
 
+## Searching every workspace
+
+The Search button sits in the sidebar header right after Home (alone where
+there is no Home, as for a loose file), not in the files toolbar, because
+search can reach past the open workspace. It toggles the search panel; the
+shortcut (Ctrl/Cmd+Shift+F) only opens or refocuses it.
+
+The panel offers **All workspaces** (the stacked-layers toggle beside Aa, ab
+and ≈) once the device has another workspace search could open. The choice is
+remembered on the device (`docblocks:searchAllWorkspaces`) and is off by
+default, because each other workspace's index walks that workspace.
+
+- **Whose index.** The open workspace keeps the shell's own index. Every other
+  workspace gets one from `useOtherWorkspaceIndexes`, built as the shell
+  builds its own: the same worker store (kept or not by that workspace's own
+  "Keep a search index" choice) and the same embedding profile, so its stored
+  chunking is never reshaped. It never embeds; Best matches ranks it by words.
+- **Which workspaces.** Those Home's digests cover (`homeDigestSources`), opened
+  silently. A browser-granted folder that would ask for permission again is
+  not opened and is listed as "Not searched" in the status line.
+- **Lifecycle** (`WorkspaceIndex/other-workspace-indexes.ts`). Workspaces are
+  listed once search has been opened; their indexes open only while the panel
+  shows with All workspaces on, two walks at a time (the next starts when one
+  finishes listing). They are released a minute after search closes or the
+  toggle goes off. A workspace that becomes the open one has its index here
+  released synchronously, so the shell's index takes its store's Web Lock.
+- **Results** are grouped under a row per workspace, the open one first; each
+  group is in its own index's order (ranked scores are not comparable across
+  workspaces). Opening a match elsewhere switches to that workspace on the
+  document, with Find on the match, and the results stay in the sidebar.
+
 ## Semantic search
 
 - **Profile.** `bge-small-en-v1.5@1` (384 dimensions, English). The vectors, the
@@ -225,6 +256,7 @@ raw JSON can match (`payloadScreen` in `live-engine.ts`).
 
 - Unit: `packages/core/test/workspace-index*.test.ts`,
   `packages/react/test/{live-index-engine,workspace-index-worker,embedding-scheduler,host-embedder}.test.ts`,
+  `packages/react/test/{workspace-search-panel,other-workspace-indexes,shell-nav}.test.ts`,
   `packages/desktop/test/embedding-engine.test.ts`.
 - AI answers: `packages/core/test/ai-workspace-knowledge.test.ts`,
   `packages/react/test/{workspace-grounding,workspace-ask,ai-ask-panel,ai-knowledge-indicator,knowledge-citations}.test.ts`;

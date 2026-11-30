@@ -51,6 +51,7 @@ import { IMPORT_ACCEPT } from '../DocBlocksShell/import-file-types.js';
 import { BADGE_GLYPHS, BADGE_LABELS, isFileDirty } from '../Git/git-status.js';
 import { PinnedDocuments } from './PinnedDocuments.js';
 import { displayFileName } from './file-names.js';
+import { currentFileManagerName } from './file-manager-name.js';
 import { useConflictCopyCounts } from './useConflictCopyCounts.js';
 import { useWorkspaceVersionsToReview } from './useWorkspaceVersionsToReview.js';
 import { describeVersionCount } from '../DocBlocksShell/document-versions.js';
@@ -1033,8 +1034,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               type="button"
               className="db-explorer-btn"
               onClick={onOpenWorkspaceFolder}
-              title="Open this folder"
-              aria-label="Open this folder"
+              title={`Open this folder in ${currentFileManagerName()}`}
+              aria-label={`Open this folder in ${currentFileManagerName()}`}
             >
               <OpenFolderIcon />
             </button>

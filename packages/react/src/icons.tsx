@@ -8,6 +8,7 @@
 
 import {
   ArrowDownAZ,
+  AudioLines,
   BookOpen,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
   FolderTree,
   House,
   Inbox,
+  Layers,
   ListChecks,
   MessageCircleQuestionMark,
   MessageSquarePlus,
@@ -46,6 +48,8 @@ import {
   Presentation,
   Search,
   Settings2,
+  Sparkles,
+  StickyNote,
   Trash2,
   TriangleAlert,
   X,
@@ -211,6 +215,11 @@ export function SearchIcon() {
   return <ShellIcon icon={Search} />;
 }
 
+/** Search's scope reaching every workspace on the device: workspaces stacked. */
+export function AllWorkspacesIcon() {
+  return <ShellIcon icon={Layers} />;
+}
+
 /** Reference passages from a knowledge catalog. */
 export function KnowledgeIcon() {
   return <ShellIcon icon={BookOpen} />;
@@ -275,6 +284,19 @@ export function JournalIcon() {
 
 export function DictateIcon() {
   return <ShellIcon icon={Mic} />;
+}
+
+/** Home's modules: features that are off until the person adds them. */
+export function AiIcon() {
+  return <ShellIcon icon={Sparkles} />;
+}
+
+export function NarrationIcon() {
+  return <ShellIcon icon={AudioLines} />;
+}
+
+export function QuickJotIcon() {
+  return <ShellIcon icon={StickyNote} />;
 }
 
 export function AttachmentIcon() {

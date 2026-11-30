@@ -35,7 +35,7 @@ async function jot(page: Page, text: string, as: keyof typeof JOT_BUTTONS = 'tas
 }
 
 /**
- * Set up a kind of folder from Home's Get started cards; Quick Jot then offers it.
+ * Set up a kind of folder from Home's Modules; Quick Jot then offers it.
  * Its make buttons show only once the box has something in it, so this jots a
  * probe to see the offer, then clears it.
  */
@@ -307,10 +307,17 @@ test('a task in another workspace is ticked off from Home', async ({ page }) => 
   await expect(tick).toBeEnabled({ timeout: 15_000 });
   await tick.click();
   // Done in its own workspace: the row leaves Home here, and the file moved there.
-  await expect(elsewhere.getByRole('button', { name: 'Renew library card' })).toHaveCount(0);
+  await expect(elsewhere.getByRole('checkbox', { name: /Renew library card/ })).toHaveCount(0);
+  // Written just now, so it leads that workspace's recently edited documents.
+  const recent = elsewhere.getByRole('list', { name: 'Recently edited in My Documents' });
+  await expect(recent.getByRole('button').first()).toHaveText('Renew library card');
 
-  await page.getByRole('button', { name: /Switch workspace/ }).click();
-  await page.getByRole('button', { name: 'My Documents', exact: true }).click();
+  // The workspace's name opens it, at its own Home.
+  await elsewhere.getByRole('button', { name: 'Open My Documents' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Switch workspace, current: My Documents' }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/:home$/);
   await treeRow(page, 'Tasks').click();
   await treeRow(page, 'Tasks/Done').click();
   await expect(treeRow(page, 'Tasks/Done/Renew library card.md')).toBeVisible();

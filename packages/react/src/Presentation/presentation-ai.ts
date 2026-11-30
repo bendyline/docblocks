@@ -11,9 +11,12 @@
  */
 import type { AiResponseFormat, DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 import {
+  suggestPresentationDesign,
   wordPresentationPlan,
   type PresentationModel,
   type PresentationPlan,
+  type SuggestPresentationDesignOptions,
+  type SuggestPresentationDesignResult,
   type WordPresentationOptions,
   type WordPresentationResult,
 } from '@bendyline/squisq/transform';
@@ -58,4 +61,21 @@ export function refinePresentationPlan(
   options: RefinePresentationOptions = {},
 ): Promise<WordPresentationResult> {
   return wordPresentationPlan(plan, presentationModel(ai), options);
+}
+
+export type SuggestDocumentSlidesOptions = SuggestPresentationDesignOptions;
+export type SuggestDocumentSlidesResult = SuggestPresentationDesignResult;
+
+/**
+ * Word a whole document's deck with the host's model and return the document
+ * with the result saved in it (Squisq's `suggestPresentationDesign`): the
+ * summary style becomes Custom, AI wording replaces earlier AI wording, and
+ * slides the author worded or hid are left as they are.
+ */
+export function suggestDocumentSlides(
+  ai: Pick<DocBlocksHostAiAPI, 'chat'>,
+  source: string,
+  options: SuggestDocumentSlidesOptions = {},
+): Promise<SuggestDocumentSlidesResult> {
+  return suggestPresentationDesign(source, presentationModel(ai), options);
 }

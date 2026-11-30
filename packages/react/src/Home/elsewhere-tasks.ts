@@ -24,7 +24,7 @@ import {
 import type { DueValue, LocalDate } from '@bendyline/docblocks/properties';
 import { completeTask, createProviderTaskGateway, reopenTask } from '../Tasks/task-operations.js';
 import type { TaskItem } from '../Tasks/task-model.js';
-import type { HomeDigest } from './home-digest.js';
+import { promoteRecent, type HomeDigest } from './home-digest.js';
 
 /** What changed when a task in another workspace was ticked or unticked. */
 export interface ElsewhereToggle {
@@ -128,5 +128,11 @@ export function amendDigestAfterToggle(
       lastModified,
     });
   }
-  return { ...digest, items };
+  if (!digest.recent) return { ...digest, items };
+  // Both files were written just now, so they lead its recently edited documents.
+  const edited = [
+    ...(change.next ? [{ path: change.next.path, title: item.title, lastModified }] : []),
+    { path: change.path, title: item.title, lastModified },
+  ];
+  return { ...digest, items, recent: promoteRecent(digest.recent, edited, [item.path]) };
 }

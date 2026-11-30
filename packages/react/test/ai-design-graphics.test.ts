@@ -329,6 +329,16 @@ describe('AiIllustratePanel design graphics', () => {
     expect(requests).to.have.length(1);
     expect(requests[0]?.model).to.equal(MING.id);
     expect(container.textContent).to.contain('Check that the picture spells this text exactly');
+    // The picture is rated before it can be inserted; this model gives no score.
+    await waitFor(
+      () =>
+        Array.from(container.querySelectorAll('button')).some(
+          (candidate) => candidate.textContent?.trim() === 'Insert' && !candidate.disabled,
+        ),
+      'the rating',
+    );
+    expect(chats.filter((chat) => chat.responseFormat?.type === 'json_schema')).to.have.length(1);
+    expect(container.querySelector('.db-ai-illustrate-card--low')).to.equal(null);
 
     await click('Insert');
     await waitFor(() => edits.length === 1, 'the insertion');

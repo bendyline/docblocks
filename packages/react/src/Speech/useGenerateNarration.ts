@@ -1,28 +1,15 @@
 /**
- * Generate narration for the open document and save it the way a recorded
- * take is saved: an audio file and v3 timing sidecar in `<doc>_files/`, plus
- * the document-anchored `{[audio … anchor=document]}` preamble line. Play mode,
- * block timing and video export then use it with no special casing.
- *
- * Audio streams straight into Squisq's encoder as each sentence arrives, so a
- * long document never sits in memory as raw float samples.
- *
- * The screen stays on while it runs. If the app leaves the screen anyway (the
- * power button, another app), a phone stops speech; generation then waits
- * and picks up after the last sentence it heard once the app is back.
+ * Generate narration for the open document (`generate-narration.ts` does the
+ * work) and report where it stands. The screen stays on while it runs.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useEditorContext } from '@bendyline/squisq-editor-react';
-import {
-  buildNarrationSavePlan,
-  executeNarrationSave,
-} from '@bendyline/squisq-editor-react/teleprompter';
 import type { DocBlocksHostSpeechAPI } from '@bendyline/docblocks/host';
 import { useScreenWakeLock } from '../hooks/screen-wake-lock.js';
-import { synthesizeResumably, watchPageInterruptions } from './resumable-synthesis.js';
-import { planSpeech } from './speakable-text.js';
-import { buildTtsAlignment, spokenSpanForChunk, type SpokenSpan } from './tts-narration.js';
+import { generateNarration } from './generate-narration.js';
+
+export { hasDocumentNarration, TTS_NARRATION_GENERATOR } from './generate-narration.js';
 
 export type GenerateNarrationState =
   | { readonly phase: 'idle' }
@@ -36,14 +23,6 @@ export type GenerateNarrationState =
   | { readonly phase: 'saving' }
   | { readonly phase: 'done'; readonly durationSec: number }
   | { readonly phase: 'error'; readonly message: string };
-
-/** The provenance stamped into the sidecar's `generator`. */
-export const TTS_NARRATION_GENERATOR = { name: 'docblocks-kokoro', method: 'tts' } as const;
-
-/** A document already carries a document-anchored narration line. */
-export function hasDocumentNarration(markdown: string): boolean {
-  return /\{\[audio\b[^\]]*\banchor=document\b[^\]]*\]\}/u.test(markdown);
-}
 
 export interface GenerateNarration {
   readonly state: GenerateNarrationState;
@@ -81,93 +60,36 @@ export function useGenerateNarration(speech: DocBlocksHostSpeechAPI): GenerateNa
     const current = new AbortController();
     const { signal } = current;
     run.current = current;
-    const page = watchPageInterruptions(document);
     setState({ phase: 'generating', done: 0, total: 1, resuming: false });
-
-    void (async () => {
-      const [plan, { createAudioFileEncoder }] = await Promise.all([
-        planSpeech(sourceRef.current),
-        import('@bendyline/squisq-video-react/encoder'),
-      ]);
-      if (signal.aborted) return;
-      if (plan.segments.length === 0) throw new Error('There is nothing to narrate yet.');
-      const encoder = await createAudioFileEncoder({
-        format: 'opus-webm',
-        sampleRate: 24_000,
-        channels: 1,
-      });
-      try {
-        const spans: SpokenSpan[] = [];
-        let elapsed = 0;
-        // Appends are ordered: each waits for the one before it.
-        let appending: Promise<void> = Promise.resolve();
-        const total = plan.segments.length;
-        for (const [index, segment] of plan.segments.entries()) {
-          if (signal.aborted) return;
-          setState({ phase: 'generating', done: index, total, resuming: false });
-          let resuming = false;
-          await synthesizeResumably({
-            text: segment.text,
-            synthesize,
-            page,
-            signal,
-            onInterrupted: () => {
-              resuming = true;
-              setState({ phase: 'generating', done: index, total, resuming: true });
-            },
-            onChunk: (chunk) => {
-              if (resuming) {
-                resuming = false;
-                setState({ phase: 'generating', done: index, total, resuming: false });
-              }
-              spans.push(spokenSpanForChunk(chunk, segment, elapsed));
-              elapsed += chunk.durationSec;
-              const samples = new Float32Array(chunk.pcm);
-              appending = appending.then(() => encoder.append([samples]));
-            },
-          });
-          if (signal.aborted) return;
-        }
-        await appending;
-        if (signal.aborted) return;
-        setState({ phase: 'saving' });
-        const audio = await encoder.finish();
-        const savePlan = buildNarrationSavePlan({
-          script: plan.script,
-          alignment: buildTtsAlignment(plan.script, spans, elapsed),
-          durationSec: elapsed,
-          // Squisq's recorder extensions carry the dot (".webm").
-          audioExt: `.${encoder.extension}`,
-          cameraExt: null,
-          generator: TTS_NARRATION_GENERATOR,
-        });
-        await executeNarrationSave(
-          savePlan,
-          { audioBlob: audio, audioMime: encoder.mimeType, cameraBlob: null, cameraMime: null },
-          {
-            mediaProvider,
-            container: workspaceContainer,
-            getMarkdownSource: () => sourceRef.current,
-            setMarkdownSource,
-            bumpMediaRevision,
-          },
-        );
-        if (signal.aborted) return;
+    generateNarration({
+      synthesize,
+      mediaProvider,
+      container: workspaceContainer,
+      getMarkdownSource: () => sourceRef.current,
+      setMarkdownSource,
+      bumpMediaRevision,
+      signal,
+      onProgress: (progress) => {
+        if (!signal.aborted) setState({ phase: 'generating', ...progress });
+      },
+      onSaving: () => {
+        if (!signal.aborted) setState({ phase: 'saving' });
+      },
+    }).then(
+      (made) => {
+        if (signal.aborted || !made) return;
         run.current = null;
-        setState({ phase: 'done', durationSec: elapsed });
-      } finally {
-        if (signal.aborted) await encoder.cancel().catch(() => undefined);
-      }
-    })()
-      .catch((error: unknown) => {
+        setState({ phase: 'done', durationSec: made.durationSec });
+      },
+      (error: unknown) => {
         if (signal.aborted) return;
         run.current = null;
         setState({
           phase: 'error',
           message: error instanceof Error ? error.message : 'Generating narration failed.',
         });
-      })
-      .finally(() => page.dispose());
+      },
+    );
   }, [bumpMediaRevision, mediaProvider, setMarkdownSource, speech, workspaceContainer]);
 
   const reset = useCallback(() => {

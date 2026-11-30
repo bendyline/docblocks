@@ -23,7 +23,11 @@ import type {
   AiChatRequest,
   AiModelInfo,
   DocBlocksHostAiAPI,
+  DocBlocksHostSpeechAPI,
 } from '@bendyline/docblocks/host';
+import type { FfmpegWasmLoadConfig } from '@bendyline/squisq-video';
+import type { MediaEditRenderManager } from '@bendyline/squisq-video-react/media-edit';
+import { useSpeechStatus } from '../Speech/useSpeechStatus.js';
 
 import { Dialog } from '../components/Dialog.js';
 import { CloseIcon } from '../icons.js';
@@ -70,6 +74,25 @@ import { STUDY_AID_KINDS, STUDY_AID_LABELS, type StudyAidKind } from './study-ai
 const AiStudyDialog = lazy(() =>
   import('./AiStudyDialog.js').then((module) => ({ default: module.AiStudyDialog })),
 );
+// So does Auto-create presentation video, with the video encoder it renders with.
+const AutoVideoDialog = lazy(() =>
+  import('../AutoVideo/AutoVideoDialog.js').then((module) => ({
+    default: module.AutoVideoDialog,
+  })),
+);
+
+/**
+ * What Auto-create presentation video needs beyond AI: the host's narration,
+ * and how a finished video is saved and mixed. Offered only when a narration
+ * voice is downloaded.
+ */
+export interface AiAutoVideoHost {
+  speech: DocBlocksHostSpeechAPI;
+  /** Saves the finished video where the person picks; without one the browser downloads it. */
+  saveVideo?: (blob: Blob, filename: string) => Promise<boolean | void>;
+  mediaEditRenders?: MediaEditRenderManager | null;
+  ffmpegWasm?: FfmpegWasmLoadConfig;
+}
 
 /** The AI side panels; at most one is open at a time. */
 export type AiPanel = 'review' | 'illustrate' | 'images' | 'ask';
@@ -92,6 +115,8 @@ export interface AiToolbarControlProps {
   onAcceptInvite?: () => void;
   /** The person declined the invitation. */
   onDeclineInvite?: () => void;
+  /** Offer Auto-create presentation video, when the host can narrate. */
+  autoVideo?: AiAutoVideoHost;
 }
 
 export interface AiReviewPanelProps {
@@ -109,6 +134,7 @@ export function AiToolbarControl({
   invite = false,
   onAcceptInvite,
   onDeclineInvite,
+  autoVideo,
 }: AiToolbarControlProps) {
   const {
     activeView,
@@ -118,6 +144,7 @@ export function AiToolbarControl({
     insertBlockAfterCursor,
     layoutMode,
     markdownSource,
+    mediaProvider,
     replaceSelection,
     selectionVersion,
     setActiveView,
@@ -130,6 +157,8 @@ export function AiToolbarControl({
   const [capturedSelection, setCapturedSelection] = useState<EditorSelectionInfo | null>(null);
   const [diagramSelection, setDiagramSelection] = useState<EditorSelectionInfo | null>(null);
   const [studyKind, setStudyKind] = useState<StudyAidKind | null>(null);
+  const [autoVideoOpen, setAutoVideoOpen] = useState(false);
+  const speechStatus = useSpeechStatus(autoVideo?.speech);
   const rootRef = useRef<HTMLDivElement>(null);
   const {
     menuRef,
@@ -174,6 +203,8 @@ export function AiToolbarControl({
   // dialog belongs to the document it opened on, so switching documents
   // closes it, which cancels a run before it could save into the wrong one.
   useEffect(() => setStudyKind(null), [workspaceContainer]);
+  // The same holds for Auto-create presentation video: closing it stops the run.
+  useEffect(() => setAutoVideoOpen(false), [workspaceContainer]);
 
   const ready = status?.kind === 'ready' && status.model !== null;
   const needsModel = status?.kind === 'ready' && status.model === null;
@@ -236,6 +267,16 @@ export function AiToolbarControl({
   // the sidecar and a writable document, not a selection.
   const canStudy =
     ready && !readOnly && workspaceContainer !== null && markdownSource.trim().length > 0;
+  // Auto-create presentation video is offered once a narration voice is
+  // downloaded; it then needs a model, a writable document with text, and a
+  // folder for the narration and pictures.
+  const autoVideoOffered =
+    autoVideo !== undefined &&
+    Boolean(autoVideo.speech.synthesize) &&
+    speechStatus?.tts.state === 'ready';
+  const autoVideoFolder = mediaProvider !== null && workspaceContainer !== null;
+  const canAutoVideo =
+    autoVideoOffered && ready && !readOnly && autoVideoFolder && markdownSource.trim().length > 0;
   const canCompose = editableSelection?.empty === true;
   const canRewrite =
     editableSelection?.empty === false &&
@@ -398,6 +439,21 @@ export function AiToolbarControl({
           {openPanel === 'images' ? 'Show image generation' : 'Generate image…'}
         </button>
       )}
+      {autoVideoOffered && (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="db-toolbar-menu-item"
+          disabled={!canAutoVideo}
+          onClick={() => {
+            closeMenu(false);
+            setAutoVideoOpen(true);
+          }}
+        >
+          Auto-create presentation video…
+        </button>
+      )}
       <div className="db-toolbar-menu-divider" role="separator" />
       {STUDY_AID_KINDS.map((kind) => (
         <button
@@ -443,6 +499,11 @@ export function AiToolbarControl({
       )}
       {ready && layoutMode !== 'document' && (
         <div className="db-ai-toolbar-status">Switch to the Document layout to illustrate.</div>
+      )}
+      {ready && autoVideoOffered && !autoVideoFolder && (
+        <div className="db-ai-toolbar-status">
+          Save the document in a folder to make a presentation video.
+        </div>
       )}
     </>
   );
@@ -514,6 +575,18 @@ export function AiToolbarControl({
             documentName={(fileName ?? '').split('/').pop() || 'Untitled.md'}
             container={workspaceContainer}
             onClose={() => setStudyKind(null)}
+          />
+        </Suspense>
+      )}
+      {autoVideoOpen && autoVideo && (
+        <Suspense fallback={null}>
+          <AutoVideoDialog
+            ai={ai}
+            speech={autoVideo.speech}
+            {...(autoVideo.saveVideo ? { saveVideo: autoVideo.saveVideo } : {})}
+            mediaEditRenders={autoVideo.mediaEditRenders ?? null}
+            {...(autoVideo.ffmpegWasm ? { ffmpegWasm: autoVideo.ffmpegWasm } : {})}
+            onClose={() => setAutoVideoOpen(false)}
           />
         </Suspense>
       )}

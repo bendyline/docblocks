@@ -1010,10 +1010,23 @@ test('Illustrate finds ideas, draws them when asked, and inserts them as one und
         contentType: 'image/png',
       });
 
+      // Each picture is rated after it is drawn; the fake rates both well.
+      if (!upstream) await expect(panel.locator('.db-ai-illustrate-card--low')).toHaveCount(0);
       if (count > 1) {
         await panel.getByRole('button', { name: `Insert all (${String(count)})` }).click();
       } else {
         await ready.first().getByRole('button', { name: 'Insert', exact: true }).click();
+      }
+      // A real model may rate a picture low, and inserting it then asks first.
+      const lowRated = window.getByRole('dialog', { name: /rated low\?$/u });
+      if (
+        upstream &&
+        (await lowRated.waitFor({ timeout: 3_000 }).then(
+          () => true,
+          () => false,
+        ))
+      ) {
+        await lowRated.getByRole('button', { name: /^Insert (anyway|all \d+)$/u }).click();
       }
       await expect.poll(() => diagramCount(file)).toBe(count);
       expect(readDocument(file)).toContain('Customers are notified by email.');
@@ -1022,8 +1035,16 @@ test('Illustrate finds ideas, draws them when asked, and inserts them as one und
       await expect.poll(() => diagramCount(file)).toBe(0);
       expect(readDocument(file)).toContain('moved to monthly releases in 2023.');
 
-      // One plan call, then one call per idea, all marked as illustration work.
-      if (!upstream) expect(fake.chats.length).toBe(3);
+      // One plan call, then per idea a drawing call and a rating of what it drew.
+      if (!upstream) {
+        expect(fake.chats.map((chat) => chat.responseFormat ?? null)).toEqual([
+          null,
+          null,
+          'picture_rating',
+          null,
+          'picture_rating',
+        ]);
+      }
     },
   );
 });

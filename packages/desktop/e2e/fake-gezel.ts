@@ -229,6 +229,16 @@ function scriptedStudyCards(messages: readonly ChatMessage[], kind: 'flashcard' 
 function scriptedAnswer(messages: readonly ChatMessage[], format?: string): string {
   if (format === 'study_flashcards') return scriptedStudyCards(messages, 'flashcard');
   if (format === 'study_quiz') return scriptedStudyCards(messages, 'quiz');
+  // Illustrate's second look at a drawn picture: rated well, so nothing is flagged.
+  if (format === 'picture_rating') {
+    return JSON.stringify({
+      fits: true,
+      central: true,
+      faithful: true,
+      reason: 'It shows the passage’s main point.',
+      score: 80,
+    });
+  }
   const system = messages.find((message) => message.role === 'system')?.content ?? '';
   if (system.includes('You summarize documents')) {
     return `${FAKE_SUMMARY_OVERVIEW}\n\n- It compares wiki tools.\n- It favours plain Markdown files.`;

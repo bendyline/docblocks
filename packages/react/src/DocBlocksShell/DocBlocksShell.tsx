@@ -1,5 +1,5 @@
 import { dismissTopmostDialog } from '../components/dialog-stack.js';
-import type { AiPanel } from '../Ai/AiEditorAssistant.js';
+import type { AiAutoVideoHost, AiPanel } from '../Ai/AiEditorAssistant.js';
 import type { HostFileSystemProvider } from '@bendyline/docblocks/filesystem/host';
 import { prepareHostLifecycle } from './host-lifecycle.js';
 import {
@@ -279,6 +279,7 @@ const SpeechMenuBridge = lazy(() =>
   })),
 );
 import { createSpeechInputProvider } from '../Speech/speech-input-provider.js';
+import { useSpeechStatus } from '../Speech/useSpeechStatus.js';
 import {
   loadVersioningPreference,
   resolveVersioningEnabled,
@@ -425,7 +426,7 @@ import { DOCUMENT_PROPERTY_KEYS, localDateOf } from '@bendyline/docblocks/proper
 import { createPageActions, describeActionError } from '../Home/page-actions.js';
 import { amendDigestAfterToggle, toggleTaskElsewhere } from '../Home/elsewhere-tasks.js';
 import { keepDocumentVersion } from '../Home/keep-version.js';
-import type { ShellPageContext } from '../Home/page-context.js';
+import type { FeatureOffers, ShellPageContext } from '../Home/page-context.js';
 import {
   describeChoice,
   type FolderChoice,
@@ -467,6 +468,7 @@ import {
   type WorkspaceIndexMode,
   type WorkspaceIndexWorkerOption,
 } from '../WorkspaceIndex/useWorkspaceIndex.js';
+import { useOtherWorkspaceIndexes } from '../WorkspaceIndex/useOtherWorkspaceIndexes.js';
 import { useHostSemanticSearch } from '../WorkspaceIndex/host-embedder.js';
 import {
   findTextForPassage,
@@ -478,7 +480,7 @@ import {
 import type { AskNotice } from '../Ai/AiAskPanel.js';
 import type { AskActions } from '../Ai/ask-proposals.js';
 import { useAiInvitation } from '../Ai/ai-invitation.js';
-import { useAiOffered } from '../Ai/ai-status.js';
+import { isAiOffered, isAiOptedOut, useOptionalAiStatus } from '../Ai/ai-status.js';
 import type { AskChat, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
 import type { ChatStore } from '../Ai/ask-chats.js';
 import type { AskChats } from '../Ai/AskChatList.js';
@@ -497,6 +499,7 @@ import {
   loadSemanticSearchEnabled,
   saveSemanticSearchEnabled,
 } from '../preferences/semantic-search.js';
+import { loadSearchAllWorkspaces, saveSearchAllWorkspaces } from '../preferences/search-scope.js';
 import {
   forgetRecentDocuments,
   loadRecentDocuments,
@@ -1258,7 +1261,8 @@ export function DocBlocksShell({
   // AI Squisq's views offer — "Suggest with AI" in the Custom summary designer
   // (Write › Summarize) and Generate in Write › Study cards — only while AI is
   // on, or this device is invited to turn it on: hidden AI is not shown disabled.
-  const aiOffered = useAiOffered(ai, aiInvitation.invite);
+  const aiStatus = useOptionalAiStatus(ai);
+  const aiOffered = isAiOffered(aiStatus, aiInvitation.invite);
   const presentationAssistant = useMemo(
     () => (ai && aiOffered ? createPresentationAssistant(ai) : undefined),
     [ai, aiOffered],
@@ -1273,6 +1277,7 @@ export function DocBlocksShell({
     await hostAi?.setPreferences({ enabled: true }).catch(() => undefined);
     openAiSettings();
   }, [hostAi, dismissAiInvitation, openAiSettings]);
+  const speechStatus = useSpeechStatus(speech);
   // Squisq re-resolves a changed capability and cancels any session in
   // progress, so the provider must keep one identity for the bridge's life.
   const speechInput = useMemo(
@@ -2066,6 +2071,12 @@ export function DocBlocksShell({
   const [sidebarView, setSidebarView] = useState<'files' | 'search'>('files');
   const [searchMounted, setSearchMounted] = useState(false);
   const [searchFocusRequest, setSearchFocusRequest] = useState(0);
+  // Search covers every workspace on the device, or only the open one.
+  const [searchAllWorkspaces, setSearchAllWorkspaces] = useState(loadSearchAllWorkspaces);
+  const handleSearchAllWorkspacesChange = useCallback((all: boolean) => {
+    setSearchAllWorkspaces(all);
+    saveSearchAllWorkspaces(all);
+  }, []);
   // Every way of opening a document (explorer, quick-open, pins, links, restore)
   // ends in `selectedFile`, so recency and index priority follow it here.
   useEffect(() => {
@@ -3659,6 +3670,20 @@ export function DocBlocksShell({
   // the video export so both see the same renders. Loaded on demand so the
   // shell bundle never carries the render engine.
   const [mediaEditRenders, setMediaEditRenders] = useState<MediaEditRenderManager | null>(null);
+  // Auto-create presentation video narrates with the host's voices, renders
+  // as Export video does, and saves through the same destination flow.
+  const autoVideoHost = useMemo<AiAutoVideoHost | undefined>(
+    () =>
+      speech && hostSupports('speechOutput')
+        ? {
+            speech,
+            ...(saveRenderedImageOutput ? { saveVideo: saveRenderedImageOutput } : {}),
+            mediaEditRenders,
+            ...(ffmpegWasm ? { ffmpegWasm } : {}),
+          }
+        : undefined,
+    [speech, saveRenderedImageOutput, mediaEditRenders, ffmpegWasm],
+  );
   useEffect(() => {
     setMediaEditRenders(null);
     if (!mediaProvider) return;
@@ -4737,6 +4762,23 @@ export function DocBlocksShell({
     setSearchMounted(true);
     setSearchFocusRequest((request) => request + 1);
   }, [ensureWorkspaceIndex, singlePane, sidebarPreference, updateSidebarPreference]);
+  /**
+   * The header's Search button: shows search, or the files again when search
+   * already shows there. A hidden sidebar (a phone drawer that is closed, a
+   * collapsed split view) cannot be showing it, so there it always opens.
+   */
+  const toggleWorkspaceSearch = useCallback(() => {
+    const sidebarShown = singlePane ? !mobileShowEditor : sidebarPreference !== 'collapsed';
+    if (sidebarShown && searchMounted && sidebarView === 'search') setSidebarView('files');
+    else openWorkspaceSearch();
+  }, [
+    singlePane,
+    mobileShowEditor,
+    sidebarPreference,
+    searchMounted,
+    sidebarView,
+    openWorkspaceSearch,
+  ]);
   const canBrowseWorkspace =
     provider !== null && activeWorkspaceId !== null && workspaceIndexMode !== 'off';
 
@@ -5342,15 +5384,21 @@ export function DocBlocksShell({
       },
       async openSilently(workspaceId) {
         const workspace = await getWorkspace(workspaceId);
-        if (!workspace) return null;
+        if (!workspace) throw new Error('That workspace is no longer on this device.');
         let opened: FileSystemProvider | null = null;
         if (workspace.type === 'indexeddb') {
           opened = await createIndexedDbFileSystemProvider(workspace.id, workspace.name);
+        } else if (workspace.type === 'native') {
+          // A browser folder is read while the browser still allows it; asking
+          // again never happens in the background, only from a click.
+          opened = await (
+            await loadNativeFileSystem()
+          ).restoreNativeFolder(workspace.id, { prompt: false });
+          if (!opened) return null;
         } else if (workspace.type === 'host-native' && hostSupports('nativeWorkspaces')) {
           opened = await createHostProviderFromWorkspace(workspace);
         }
-        // A browser-granted folder may ask for permission again: never in the background.
-        if (!opened) return null;
+        if (!opened) throw new Error(`${workspace.name} could not be opened here.`);
         const provider = opened;
         return {
           provider,
@@ -5372,6 +5420,40 @@ export function DocBlocksShell({
   const otherWorkspaces = homeDigests.summaries;
   const amendHomeDigest = homeDigests.amend;
   const refreshHomeDigest = homeDigests.refresh;
+
+  // The other workspaces' indexes, for search over all of them: listed once
+  // search is open (to offer All workspaces), opened only while it shows with
+  // All workspaces on, and released a minute after.
+  const keepsWorkspaceIndex = useCallback(
+    (workspaceId: string) => keepsSearchIndex(searchIndexChoices, workspaceId),
+    [searchIndexChoices],
+  );
+  const otherWorkspaceIndexes = useOtherWorkspaceIndexes({
+    listing: searchMounted && canBrowseWorkspace,
+    enabled: searchMounted && sidebarView === 'search' && searchAllWorkspaces && canBrowseWorkspace,
+    activeWorkspaceId,
+    sources: homeDigestSources,
+    worker: workspaceIndexWorker ?? null,
+    embedder: workspaceEmbedder,
+    persist: keepsWorkspaceIndex,
+    listKey: descriptorRefreshKey,
+  });
+  const otherWorkspaceIndexesRef = useRef(otherWorkspaceIndexes);
+  otherWorkspaceIndexesRef.current = otherWorkspaceIndexes;
+  const searchScope = useMemo(
+    () => ({
+      all: searchAllWorkspaces,
+      onAllChange: handleSearchAllWorkspacesChange,
+      workspaceName: activeWorkspaceLabel ?? 'This workspace',
+      others: otherWorkspaceIndexes,
+    }),
+    [
+      searchAllWorkspaces,
+      handleSearchAllWorkspacesChange,
+      activeWorkspaceLabel,
+      otherWorkspaceIndexes,
+    ],
+  );
 
   /**
    * Storage for any workspace on this device: the open one's own, or one
@@ -5447,6 +5529,62 @@ export function DocBlocksShell({
       }
     },
     [otherWorkspaces, withWorkspaceStorage, amendHomeDigest, showToast],
+  );
+
+  /** Another workspace, from Home's list of them, opened at its own Home. */
+  const openWorkspaceHome = useCallback(
+    async (workspaceId: string) => {
+      const name =
+        otherWorkspaces.find((summary) => summary.workspaceId === workspaceId)?.name ??
+        'that workspace';
+      const requestId = ++navigationRequestRef.current;
+      let opened: FileSystemProvider | null = null;
+      try {
+        opened = await openFromIds(workspaceId, null, false, undefined, requestId);
+      } catch {
+        opened = null;
+      }
+      // A later click or link took over: it is that one's to show.
+      if (requestId !== navigationRequestRef.current) return;
+      if (opened) {
+        setPendingShellRoute({ workspaceId, route: { kind: 'home' } });
+        return;
+      }
+      showToast(
+        'error',
+        `DocBlocks couldn't open “${name}”. It may have been moved or removed, or need access granted again.`,
+      );
+    },
+    [otherWorkspaces, openFromIds, showToast],
+  );
+
+  /**
+   * Another workspace read again for Home, from a click: a browser folder
+   * whose access lapsed is asked for here, which a background read never may.
+   */
+  const readWorkspaceAgain = useCallback(
+    async (workspaceId: string) => {
+      const name =
+        otherWorkspaces.find((summary) => summary.workspaceId === workspaceId)?.name ??
+        'that workspace';
+      try {
+        const outcome = await withWorkspaceStorage(workspaceId, async () => undefined);
+        if (!('result' in outcome)) {
+          showToast(
+            'error',
+            outcome.unavailable === null
+              ? `“${name}” is no longer on this device.`
+              : `DocBlocks couldn't open “${outcome.unavailable}”. It may have been moved or removed, or access wasn't allowed.`,
+          );
+          return;
+        }
+      } catch (error: unknown) {
+        showToast('error', `Couldn't read “${name}”. ${describeActionError(error)}`);
+        return;
+      }
+      refreshHomeDigest(workspaceId);
+    },
+    [otherWorkspaces, withWorkspaceStorage, refreshHomeDigest, showToast],
   );
 
   /**
@@ -5772,6 +5910,36 @@ export function DocBlocksShell({
     ],
   );
 
+  // Home offers each feature that is off, and could be turned on here, as a module.
+  const offersAi = hostAi !== undefined && isAiOptedOut(aiStatus);
+  const offersDictation =
+    allowDictation &&
+    speechInput !== null &&
+    speech?.transcribe !== undefined &&
+    speechStatus?.stt.state === 'download-required';
+  const offersNarration =
+    speech?.synthesize !== undefined && speechStatus?.tts.state === 'download-required';
+  const offersQuickJot = !quickJotVisible && quickJotActions !== null;
+  const showQuickJot = quickJotSetting.onChange;
+  const featureOffers = useMemo<FeatureOffers>(
+    () => ({
+      ...(offersAi ? { ai: () => void acceptAiInvitation() } : {}),
+      ...(offersDictation ? { dictation: openDictationSettings } : {}),
+      ...(offersNarration ? { narration: openNarrationSettings } : {}),
+      ...(offersQuickJot ? { quickJot: () => showQuickJot(true) } : {}),
+    }),
+    [
+      offersAi,
+      offersDictation,
+      offersNarration,
+      offersQuickJot,
+      acceptAiInvitation,
+      openDictationSettings,
+      openNarrationSettings,
+      showQuickJot,
+    ],
+  );
+
   const shellPageContext = useMemo<ShellPageContext | null>(() => {
     if (!shellPagesAvailable || !activeWorkspaceId) return null;
     const actions = pageActions;
@@ -5789,6 +5957,8 @@ export function DocBlocksShell({
       openFolder: (path) => void showShellRouteRef.current({ kind: 'folder', path }),
       openRoute: (route) => void showShellRouteRef.current(route),
       otherWorkspaces,
+      openWorkspace: (workspaceId) => void openWorkspaceHome(workspaceId),
+      readWorkspaceAgain: (workspaceId) => void readWorkspaceAgain(workspaceId),
       openInWorkspace: (workspaceId, path) => void openFromIds(workspaceId, `/${path}`, true),
       toggleInWorkspace: toggleTaskInWorkspace,
       ...(workspaceFolderSource ? { folderSource: workspaceFolderSource } : {}),
@@ -5806,6 +5976,7 @@ export function DocBlocksShell({
       reminders: notificationsHost
         ? { preferences: reminderPreferences, change: changeReminderPreferences }
         : null,
+      featureOffers,
       ...(actions && provider
         ? {
             importToUnfiled: async (files: readonly File[]) => {
@@ -5819,6 +5990,8 @@ export function DocBlocksShell({
     activeWorkspaceId,
     activeWorkspaceDescriptor?.name,
     otherWorkspaces,
+    openWorkspaceHome,
+    readWorkspaceAgain,
     openFromIds,
     toggleTaskInWorkspace,
     workspaceFolderSource,
@@ -5830,6 +6003,7 @@ export function DocBlocksShell({
     notificationsHost,
     reminderPreferences,
     changeReminderPreferences,
+    featureOffers,
     provider,
     importFilesToUnfiled,
     workspaceIndex.index,
@@ -6184,13 +6358,39 @@ export function DocBlocksShell({
       setSearchFind(request === null ? null : { path: open.path, request });
       // Another document opens Find once it is selected (the effect above);
       // the open one stays put in handleSelect, so its Find opens here.
-      const openFile = selectedFileRef.current;
-      if (request !== null && openFile !== null && sameProviderPath(openFile, open.path)) {
-        setFindMode(true);
+      const findInOpenFile = () => {
+        const openFile = selectedFileRef.current;
+        if (request !== null && openFile !== null && sameProviderPath(openFile, open.path)) {
+          setFindMode(true);
+        }
+      };
+      if (open.workspaceId === undefined || open.workspaceId === activeWorkspaceId) {
+        findInOpenFile();
+        void handleSelect(open.path, 'file');
+        return;
       }
-      void handleSelect(open.path, 'file');
+      // A match in another workspace: that workspace opens on the document,
+      // and the results stay beside it (now listing the one left as another).
+      const workspaceId = open.workspaceId;
+      void openFromIds(workspaceId, `/${open.path}`, true).then((opened) => {
+        if (!opened) {
+          const name = otherWorkspaceIndexesRef.current.find(
+            (other) => other.workspaceId === workspaceId,
+          )?.name;
+          showToast(
+            'error',
+            name
+              ? `DocBlocks could not open “${name}”.`
+              : 'DocBlocks could not open that workspace.',
+          );
+          return;
+        }
+        // The same path in both workspaces leaves `selectedFile` unchanged.
+        findInOpenFile();
+        if (singlePane) setMobileShowEditor(true);
+      });
     },
-    [handleSelect, singlePane],
+    [handleSelect, singlePane, activeWorkspaceId, openFromIds, showToast],
   );
 
   // Ask: the conversation is the shell's, so it outlives the panel when the
@@ -8011,12 +8211,21 @@ export function DocBlocksShell({
                 settingsRequest={settingsRequest.count}
                 settingsRequestSection={settingsRequest.section}
               />
-              {/* Home, Tasks, Ask and the kind folders, as icons right after the logo. */}
-              {shellNavItems.length > 0 && (
+              {/* Home, Search, Tasks, Ask and the kind folders, as icons right after the logo. */}
+              {(shellNavItems.length > 0 || canBrowseWorkspace) && (
                 <ShellNav
                   items={shellNavItems}
                   current={currentNavKey}
                   onNavigate={(route) => void showShellRoute(route)}
+                  search={
+                    canBrowseWorkspace
+                      ? {
+                          showing: searchMounted && sidebarView === 'search',
+                          shortcut: searchShortcut,
+                          onToggle: toggleWorkspaceSearch,
+                        }
+                      : null
+                  }
                 />
               )}
               <input
@@ -8057,8 +8266,7 @@ export function DocBlocksShell({
               loading={workspaceStarting}
               // Hidden, not unmounted, while search shows: it keeps its expanded folders.
               className={sidebarView === 'search' ? 'db-sidebar-view--hidden' : undefined}
-              onShowSearch={canBrowseWorkspace ? openWorkspaceSearch : undefined}
-              searchShortcutLabel={searchShortcut}
+              // Search is in the header beside Home: it can cover every workspace.
               provider={provider}
               outsideInRender={outsideInRenderRef.current}
               defaultNewFileFormat={defaultNewFileFormat}
@@ -8139,6 +8347,7 @@ export function DocBlocksShell({
                   onOpen={handleSearchOpen}
                   onShowFiles={() => setSidebarView('files')}
                   semantic={semanticSearchEnabled ? workspaceIndex.semantic : null}
+                  scope={searchScope}
                 />
               </Suspense>
             )}
@@ -8482,6 +8691,7 @@ export function DocBlocksShell({
                                         invite={aiInvitation.invite}
                                         onAcceptInvite={() => void acceptAiInvitation()}
                                         onDeclineInvite={declineAiInvitation}
+                                        {...(autoVideoHost ? { autoVideo: autoVideoHost } : {})}
                                       />
                                     </Suspense>
                                   )}

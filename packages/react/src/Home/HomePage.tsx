@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { findJournalEntry, kindFoldersOf, type FolderKind } from '@bendyline/docblocks/folders';
+import { findJournalEntry, kindFoldersOf } from '@bendyline/docblocks/folders';
 import { daysBetween, dueDate } from '@bendyline/docblocks/properties';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { loadLaunchView, saveLaunchView } from '../preferences/launch-view.js';
 import { loadRecentDocuments } from '../WorkspaceIndex/recent-documents.js';
+import { HomeModules, type HomeModule } from './HomeModules.js';
+import { folderModulesToOffer } from './module-offers.js';
 import { PageFrame, PageSection } from './PageFrame.js';
 import type { ShellPageContext } from './page-context.js';
 import { PhoneInboxOffer } from './PhoneInboxOffer.js';
@@ -21,16 +23,44 @@ function madeAgo(madeAt: string, now: number): string {
   return days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
-/** What is due now in the other workspaces, from their last digests. */
+/**
+ * How current another workspace's lines are. One with no digest yet is
+ * read in the background in turn, so it says so until a read fails.
+ */
+function readState(summary: WorkspaceSummary, now: number): string {
+  if (summary.refreshing) return 'Reading…';
+  if (summary.digest) return `As of ${madeAgo(summary.digest.madeAt, now)}`;
+  if (summary.problem === 'needs-permission') {
+    return 'DocBlocks needs your permission to read this folder again.';
+  }
+  if (summary.problem === 'unreadable') return "DocBlocks couldn't read it just now.";
+  return 'Reading…';
+}
+
+/** Each other workspace, with what is due there now, from its last digest. */
 function dueElsewhere(summaries: readonly WorkspaceSummary[], today: string) {
-  return summaries
-    .map((summary) => {
-      const items = summary.digest
-        ? sectionTasks(summary.digest.items, today)
-        : { overdue: [], today: [] };
-      return { summary, due: [...items.overdue, ...items.today] };
-    })
-    .filter((entry) => entry.due.length > 0 || !entry.summary.digest);
+  return summaries.map((summary) => {
+    const items = summary.digest
+      ? sectionTasks(summary.digest.items, today)
+      : { overdue: [], today: [] };
+    return { summary, due: [...items.overdue, ...items.today] };
+  });
+}
+
+/** Where a document sits in its workspace, for a line under its title. */
+function folderOf(path: string): string {
+  return path.split('/').slice(0, -1).join(' › ');
+}
+
+/** When a document was edited: how long ago, or the day once that is weeks back. */
+function editedWhen(lastModified: string, now: number): string {
+  const at = Date.parse(lastModified);
+  if (now - at < 14 * 24 * 60 * 60_000) return madeAgo(lastModified, now);
+  return new Intl.DateTimeFormat(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}),
+  }).format(at);
 }
 
 function RemindersControl({
@@ -89,28 +119,6 @@ const SOON_DAYS = 7;
 const SOON_LIMIT = 8;
 const RECENT_LIMIT = 6;
 
-/** Ask sets up its chats folder itself, on the first answer. */
-const START_CARDS: Record<
-  Exclude<FolderKind, 'chats'>,
-  { title: string; text: string; action: string }
-> = {
-  tasks: {
-    title: 'Keep a task list',
-    text: 'Each task is a note in a folder, with a due date. Finished tasks move to Done.',
-    action: 'Add a tasks folder',
-  },
-  journal: {
-    title: 'Keep a journal',
-    text: 'One note for each day, filed by year, with the tasks you finished beside it.',
-    action: 'Start a journal',
-  },
-  unfiled: {
-    title: 'Catch everything',
-    text: 'Notes from Quick Jot and things you drop here wait in one place until you file them.',
-    action: 'Add your Unfiled drawer',
-  },
-};
-
 function longDate(date: string): string {
   const [year, month, day] = date.split('-').map(Number) as [number, number, number];
   return new Intl.DateTimeFormat(undefined, {
@@ -158,9 +166,22 @@ export function HomePage({ context }: { context: ShellPageContext }) {
     ? (item: TaskItem) => (item.done ? actions.reopen(item) : actions.complete(item))
     : null;
   const open = (item: TaskItem) => context.openDocument(`/${item.path}`);
-  const missing = (['tasks', 'journal', 'unfiled'] as const).filter(
-    (kind) => !kindFoldersOf(kindFolders, kind).length,
-  );
+  const modules = useMemo(() => {
+    const offers: HomeModule[] = [];
+    // Absent folders may simply be unseen while the workspace is listed.
+    if (actions && !context.listing) {
+      const here = kindFolders.map((folder) => folder.settings.kind);
+      for (const kind of folderModulesToOffer(here, context.otherWorkspaces)) {
+        offers.push({ id: kind, onAdd: () => void actions.setUp(kind) });
+      }
+    }
+    const features = context.featureOffers;
+    if (features?.ai) offers.push({ id: 'ai', onAdd: features.ai });
+    if (features?.dictation) offers.push({ id: 'dictation', onAdd: features.dictation });
+    if (features?.narration) offers.push({ id: 'narration', onAdd: features.narration });
+    if (features?.quickJot) offers.push({ id: 'quick-jot', onAdd: features.quickJot });
+    return offers;
+  }, [actions, context.listing, kindFolders, context.otherWorkspaces, context.featureOffers]);
 
   const [openHomeAtLaunch, setOpenHomeAtLaunch] = useState(() => loadLaunchView() === 'home');
   const elsewhere = useMemo(
@@ -335,39 +356,34 @@ export function HomePage({ context }: { context: ShellPageContext }) {
         </div>
       )}
 
-      {actions && missing.length > 0 && !context.listing && (
-        <PageSection title="Get started">
-          <div className="db-home-starts">
-            {missing.map((kind) => (
-              <div key={kind} className="db-home-start">
-                <h3 className="db-home-start-title">{START_CARDS[kind].title}</h3>
-                <p className="db-home-start-text">{START_CARDS[kind].text}</p>
-                <button
-                  type="button"
-                  className="db-page-secondary"
-                  onClick={() => void actions.setUp(kind)}
-                >
-                  {START_CARDS[kind].action}
-                </button>
-              </div>
-            ))}
-          </div>
-        </PageSection>
-      )}
-
       {elsewhere.length > 0 && (
         <PageSection title="Other workspaces">
           {elsewhere.map(({ summary, due }) => (
             <div key={summary.workspaceId} className="db-home-elsewhere">
               <h3 className="db-home-elsewhere-title">
-                <span>{summary.name}</span>
-                <span className="db-page-count">
-                  {summary.refreshing
-                    ? 'Reading…'
-                    : summary.digest
-                      ? `As of ${madeAgo(summary.digest.madeAt, Date.now())}`
-                      : 'Not read yet. Open it once to see its tasks here.'}
-                </span>
+                <button
+                  type="button"
+                  className="db-home-elsewhere-open"
+                  aria-label={`Open ${summary.name}`}
+                  onClick={() => context.openWorkspace(summary.workspaceId)}
+                >
+                  {summary.name}
+                </button>
+                <span className="db-page-count">{readState(summary, Date.now())}</span>
+                {summary.problem && !summary.refreshing && context.readWorkspaceAgain && (
+                  <button
+                    type="button"
+                    className="db-page-link"
+                    aria-label={
+                      summary.problem === 'needs-permission'
+                        ? `Allow access to ${summary.name}`
+                        : `Read ${summary.name} again`
+                    }
+                    onClick={() => context.readWorkspaceAgain?.(summary.workspaceId)}
+                  >
+                    {summary.problem === 'needs-permission' ? 'Allow access' : 'Try again'}
+                  </button>
+                )}
               </h3>
               {due.length > 0 && (
                 <ul className="db-task-list">
@@ -380,6 +396,29 @@ export function HomePage({ context }: { context: ShellPageContext }) {
                       onToggle={context.toggleInWorkspace ?? null}
                       onOpen={() => context.openInWorkspace(summary.workspaceId, item.path)}
                     />
+                  ))}
+                </ul>
+              )}
+              {summary.digest?.recent && summary.digest.recent.length > 0 && (
+                <ul
+                  className="db-home-recent db-home-elsewhere-recent"
+                  aria-label={`Recently edited in ${summary.name}`}
+                >
+                  {summary.digest.recent.map((document) => (
+                    <li key={document.path} className="db-home-elsewhere-document">
+                      <button
+                        type="button"
+                        className="db-task-title"
+                        onClick={() => context.openInWorkspace(summary.workspaceId, document.path)}
+                      >
+                        {document.title}
+                      </button>
+                      <span className="db-task-where">
+                        {[folderOf(document.path), editedWhen(document.lastModified, Date.now())]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </li>
                   ))}
                 </ul>
               )}
@@ -422,6 +461,7 @@ export function HomePage({ context }: { context: ShellPageContext }) {
           Drop files here, or paste with nothing selected, to keep them in Unfiled.
         </p>
       )}
+      <HomeModules modules={modules} />
     </PageFrame>
   );
 }

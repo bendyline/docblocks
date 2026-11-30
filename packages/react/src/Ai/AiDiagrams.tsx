@@ -23,6 +23,7 @@ import { LinearDocView } from '@bendyline/squisq-react/page';
 import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 
 import { Dialog } from '../components/Dialog.js';
+import { useConfirmDialog } from '../components/useConfirmDialog.js';
 import { CloseIcon } from '../icons.js';
 import { AiReportButton } from './AiOutputReport.js';
 import { AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
@@ -42,15 +43,16 @@ import {
 } from './illustrate-passages.js';
 import {
   chooseKind,
-  drawDiagram,
+  drawIdea,
   findIdeas,
   realizeDiagram,
   specSummaryForAvoid,
+  usableDesignModel,
 } from './illustrate-pipeline.js';
 import { canDrawIllustrations, realizeIllustration, type PictureOutcome } from './illustration.js';
 import { imageProgressText, useImageAccess } from './ai-image-access.js';
-import { realizeDesign } from './design-brief.js';
 import { saveGeneratedImage } from './insert-generated-image.js';
+import { PICTURE_MIN_SCORE, ratePicture, type PictureRatingOutcome } from './picture-rating.js';
 import {
   AI_DIAGRAM_DESCRIPTION_CHARACTERS,
   inferKind,
@@ -454,6 +456,56 @@ interface DrawnPicture {
   readonly outcome: Exclude<PictureOutcome, { readonly status: 'cancelled' }>;
   /** The idea's {@link ideaSignature} when drawn, to tell when it changed since. */
   readonly drawnFrom: string;
+  readonly check: PictureCheck;
+}
+
+/**
+ * What the model made of a drawn picture beside its passage ({@link ratePicture}).
+ * `unchecked`: the person wrote the idea, so the picture is what they asked
+ * for; or the model gave no score; or drawing was stopped first.
+ */
+type PictureCheck =
+  | { readonly status: 'checking' }
+  | { readonly status: 'rated'; readonly score: number; readonly reason: string }
+  | { readonly status: 'unchecked' };
+
+const CHECKING: PictureCheck = { status: 'checking' };
+const UNCHECKED: PictureCheck = { status: 'unchecked' };
+
+function checkOf(rating: PictureRatingOutcome): PictureCheck {
+  return rating.status === 'rated'
+    ? { status: 'rated', score: rating.score, reason: rating.reason }
+    : UNCHECKED;
+}
+
+interface LowRating {
+  readonly score: number;
+  readonly reason: string;
+}
+
+/** The model's low rating of the idea's current picture, or null. */
+function lowRating(idea: Idea): LowRating | null {
+  const check = idea.picture?.check;
+  return freshPicture(idea) && check?.status === 'rated' && check.score < PICTURE_MIN_SCORE
+    ? check
+    : null;
+}
+
+/** The model's reason as a sentence: capitalized, with closing punctuation. */
+function reasonSentence(reason: string): string {
+  const text = reason.trim();
+  if (!text) return 'The AI thinks it adds little to its passage.';
+  const sentence = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/u.test(sentence) ? sentence : `${sentence}.`;
+}
+
+/** "A", "A and B", "A, B and C", "A, B, C and 2 more". */
+function listOf(items: readonly string[]): string {
+  const shown =
+    items.length > 4 ? [...items.slice(0, 3), `${String(items.length - 3)} more`] : items;
+  return shown.length < 2
+    ? (shown[0] ?? '')
+    : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]!}`;
 }
 
 type IdeaEdit = Partial<Pick<Idea, 'passage' | 'kind' | 'title' | 'prompt'>>;
@@ -690,11 +742,17 @@ function PictureCard({
   const label = kind ? kindLabel(kind) : 'Auto';
   const outcome = idea.picture?.outcome ?? null;
   const prompt = idea.prompt.trim();
+  // Shown only while the picture can still be inserted.
+  const low = idea.inserted ? null : lowRating(idea);
+  const checking = Boolean(compiled) && idea.picture?.check.status === 'checking';
   return (
-    <li className="db-ai-review-finding db-ai-illustrate-card">
+    <li
+      className={`db-ai-review-finding db-ai-illustrate-card${low ? ' db-ai-illustrate-card--low' : ''}`}
+    >
       <div className="db-ai-review-finding-meta">
         <span className="db-ai-review-severity db-ai-illustrate-kind">{label}</span>
         {idea.passage.heading && <span>{clip(idea.passage.heading, 48)}</span>}
+        {low && <span className="db-ai-review-severity db-ai-illustrate-low">Rated low</span>}
       </div>
       <h3>{compiled?.title || idea.title.trim() || label}</h3>
       {prompt && <p>{prompt}</p>}
@@ -719,7 +777,17 @@ function PictureCard({
           {!outcome && <p className="db-ai-note">Not drawn yet.</p>}
           {outcome?.status === 'ready' && (
             <>
+              {low && (
+                <p className="db-ai-picture-rating">
+                  <strong>Rated low: {low.score} of 100.</strong> {reasonSentence(low.reason)}
+                </p>
+              )}
               <DiagramPreview compiled={outcome.compiled} />
+              {checking && (
+                <p className="db-ai-note">
+                  <span className="db-ai-spinner" aria-hidden="true" /> Checking how much it helps…
+                </p>
+              )}
               {compiled ? (
                 <>
                   {outcome.notes.map((note) => (
@@ -796,7 +864,9 @@ export interface AiIllustratePanelProps {
  * Illustrate document, in two steps. Ideas: the model suggests where a
  * picture would help and what each should show, and the person edits those
  * ideas or adds their own. Pictures: each idea is drawn, checked, and
- * inserted. Nothing is drawn until the person asks.
+ * inserted. Nothing is drawn until the person asks. A picture of a suggested
+ * idea is also rated for how much it helps ({@link ratePicture}); one rated
+ * low is flagged with the model's reason, and inserting it asks first.
  */
 export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
   const { markdownSource, applySourceEdits, getSelection, mediaProvider, bumpMediaRevision } =
@@ -826,7 +896,12 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
   const [findError, setFindError] = useState<string | null>(null);
   // With every idea removed there are no pictures to show.
   const step: IllustrateStep = ideas.length === 0 ? 'ideas' : chosenStep;
-  const [drawProgress, setDrawProgress] = useState<{ done: number; total: number } | null>(null);
+  const [drawProgress, setDrawProgress] = useState<{
+    done: number;
+    total: number;
+    /** Rating the picture just drawn rather than drawing it. */
+    checking?: boolean;
+  } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [sourceOpen, setSourceOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -841,6 +916,7 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
   // Finding ideas reads the whole document; each picture reads one passage.
   const { knowledge: findKnowledge, ai: findAi, reset: resetFindKnowledge } = useAiKnowledge(ai);
   const { knowledge: drawKnowledge, ai: drawAi } = useAiKnowledge(ai);
+  const { confirm: confirmAction, confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
     ideasRef.current = ideas;
@@ -857,20 +933,9 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
       return;
     }
     let live = true;
-    void Promise.all([images.getPreferences(), images.models()])
-      .then(([preferences, models]) => {
-        if (!live) return;
-        const id = preferences.designModel;
-        const usable =
-          models.ok &&
-          models.value.some(
-            (model) => model.id === id && model.state === 'installed' && model.rendersText,
-          );
-        setDesignModel(usable ? id : null);
-      })
-      .catch(() => {
-        if (live) setDesignModel(null);
-      });
+    void usableDesignModel(images).then((id) => {
+      if (live) setDesignModel(id);
+    });
     return () => {
       live = false;
     };
@@ -954,73 +1019,32 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
   }, [findAi, resetFindKnowledge, contextWindow, markdownSource, newKey, drawsDesign]);
 
   const drawOne = useCallback(
-    async (idea: Idea, avoid: string | undefined, signal: AbortSignal): Promise<PictureOutcome> => {
-      const title = idea.title.trim();
-      const prompt = idea.prompt.trim();
-      // A redraw keeps the kind Auto chose, so only the picture changes.
-      let kind = settledKind(idea) ?? freshPicture(idea)?.kind ?? null;
-      if (kind === null) {
-        const picked = await chooseKind({
-          ai,
-          description: prompt,
-          material: idea.passage.plain,
-          signal,
-        });
-        if (picked.status === 'cancelled') return { status: 'cancelled' };
-        kind = picked.kind;
-      }
-      if (kind === 'design') {
-        if (!images || typeof designModel !== 'string') {
-          return {
-            status: 'failed',
-            message:
-              'Choose a model for design graphics under Settings, AI assistance, to draw this.',
-          };
-        }
-        setDesignProgress(null);
-        return realizeDesign({
-          ai: drawAi,
-          images,
-          model: designModel,
-          material: idea.passage.plain,
-          title,
-          prompt,
-          personTitle: idea.edited && title.length > 0,
-          signal,
-          onProgress: (progress) =>
-            setDesignProgress(imageProgressText(progress, 'the design model')),
-        }).finally(() => setDesignProgress(null));
-      }
-      if (kind === 'illustration') {
-        if (contextWindow === null || !canDrawIllustrations(contextWindow)) {
-          return {
-            status: 'failed',
-            message: 'This model cannot draw illustrations. Choose a diagram kind instead.',
-          };
-        }
-        return realizeIllustration({
-          ai: drawAi,
-          material: idea.passage.plain,
-          description: prompt,
-          title,
+    (idea: Idea, avoid: string | undefined, signal: AbortSignal): Promise<PictureOutcome> => {
+      setDesignProgress(null);
+      return drawIdea(
+        {
+          passage: idea.passage,
+          kind: idea.kind,
+          title: idea.title,
+          prompt: idea.prompt,
+          personPrompt: idea.personPrompt,
+          personTitle: idea.edited,
+          // A redraw keeps the kind Auto chose, so only the picture changes.
+          previousKind: freshPicture(idea)?.kind ?? null,
           avoid,
-          ground: true,
-          descriptionFacts: idea.personPrompt,
-          contextWindow,
-          signal,
-        });
-      }
-      return drawDiagram(
-        { passage: idea.passage, kind, title, prompt },
+        },
         {
           ai: drawAi,
-          budget: promptBudget(contextWindow),
+          chooser: ai,
+          contextWindow,
           validateMermaid: validateMermaidSource,
-          personPrompt: idea.personPrompt,
-          avoid,
+          images,
+          designModel: designModel ?? null,
+          onDesignProgress: (progress) =>
+            setDesignProgress(imageProgressText(progress, 'the design model')),
           signal,
         },
-      );
+      ).finally(() => setDesignProgress(null));
     },
     [ai, drawAi, contextWindow, images, designModel],
   );
@@ -1055,8 +1079,32 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
         );
         if (generationRef.current !== generation) return;
         if (outcome.status === 'cancelled') break;
-        const picture: DrawnPicture = { outcome, drawnFrom: ideaSignature(idea) };
+        // A picture of the person's own idea is what they asked for. Any other
+        // is correct by its checks, but may still add little: the model rates
+        // how much it helps, as Auto-create does, so a weak one stands out.
+        const rate = outcome.status === 'ready' && !idea.personPrompt;
+        const picture: DrawnPicture = {
+          outcome,
+          drawnFrom: ideaSignature(idea),
+          check: rate ? CHECKING : UNCHECKED,
+        };
         update(key, (current) => ({ ...current, status: 'idle', picture }));
+        if (outcome.status !== 'ready' || !rate) continue;
+        setDrawProgress({ done: index, total: keys.length, checking: true });
+        const rating = await ratePicture({
+          ai,
+          title: documentTitle(sourceRef.current),
+          passage: idea.passage,
+          picture: outcome.compiled,
+          signal: controller.signal,
+        });
+        if (generationRef.current !== generation) return;
+        update(key, (current) =>
+          current.picture === picture
+            ? { ...current, picture: { ...picture, check: checkOf(rating) } }
+            : current,
+        );
+        if (rating.status === 'cancelled') break;
       }
       if (generationRef.current !== generation) return;
       drawRef.current = null;
@@ -1065,7 +1113,7 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
         current.map((idea) => (idea.status === 'idle' ? idea : { ...idea, status: 'idle' })),
       );
     },
-    [drawOne, update],
+    [ai, drawOne, update],
   );
 
   const stop = useCallback(() => {
@@ -1200,6 +1248,44 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
     [applySourceEdits, mediaProvider, bumpMediaRevision],
   );
 
+  /** Insert `items`, asking first when the model rated any of them low. */
+  const insertChecked = useCallback(
+    async (items: readonly Idea[]) => {
+      const low = items.flatMap((idea) => {
+        const rating = lowRating(idea);
+        const title = freshPicture(idea)?.title || idea.title.trim() || 'Untitled';
+        return rating ? [{ ...rating, title }] : [];
+      });
+      if (low.length > 0) {
+        const only = items.length === 1 ? low[0] : undefined;
+        const accepted = await confirmAction(
+          only
+            ? {
+                title: 'Insert a picture rated low?',
+                message:
+                  `The AI rated “${only.title}” ${String(only.score)} of 100. ` +
+                  `${reasonSentence(only.reason)} A picture that adds little can pull attention ` +
+                  'from your text.',
+                confirmLabel: 'Insert anyway',
+              }
+            : {
+                title:
+                  low.length === 1
+                    ? 'Insert a picture rated low?'
+                    : `Insert ${String(low.length)} pictures rated low?`,
+                message:
+                  `The AI rated ${listOf(low.map((entry) => `“${entry.title}” ${String(entry.score)} of 100`))}. ` +
+                  'Pictures that add little can pull attention from your text. Each card says why.',
+                confirmLabel: `Insert all ${String(items.length)}`,
+              },
+        );
+        if (!accepted) return;
+      }
+      await insert(items);
+    },
+    [confirmAction, insert],
+  );
+
   const drawing = drawProgress !== null;
   const busy = finding || drawing;
   const placed = (idea: Idea) => placements.get(idea.key) != null;
@@ -1209,6 +1295,12 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
   const insertable = ideas.filter(
     (idea) => !idea.inserted && freshPicture(idea) !== null && placed(idea),
   );
+  const ratedLow = ideas.filter((idea) => !idea.inserted && lowRating(idea) !== null);
+  // "Insert all" asks before inserting a picture rated low; when only some
+  // are, a second button inserts the rest without asking.
+  const insertableWell = insertable.filter((idea) => lowRating(idea) === null);
+  const mixed =
+    insertable.length > 1 && insertableWell.length > 0 && insertableWell.length < insertable.length;
   const drawn = ideas.flatMap((idea) => {
     const compiled = freshPicture(idea);
     return compiled ? [compiled] : [];
@@ -1232,6 +1324,7 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
             <span className="db-ai-review-count">
               {plural(ideas.length, 'idea')}
               {drawn.length > 0 && ` · ${String(drawn.length)} drawn`}
+              {ratedLow.length > 0 && ` · ${String(ratedLow.length)} rated low`}
             </span>
           )}
         </div>
@@ -1353,8 +1446,8 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
       ) : (
         <section aria-label="Pictures">
           <p className="db-ai-illustrate-intro">
-            Check each picture against your text, then insert the ones you want. To change a
-            picture, edit its idea and redraw it.
+            Check each picture against your text, then insert the ones you want. The AI flags a
+            picture it thinks adds little. To change a picture, edit its idea and redraw it.
           </p>
           {notice && (
             <div className="db-ai-review-stale" role="status">
@@ -1388,7 +1481,7 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
                   setFocusKey(idea.key);
                 }}
                 onDraw={() => void draw([idea.key])}
-                onInsert={() => void insert([idea])}
+                onInsert={() => void insertChecked([idea])}
               />
             ))}
           </ol>
@@ -1416,8 +1509,9 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
               <div className="db-ai-illustrate-progress" role="status">
                 <span className="db-ai-spinner" aria-hidden="true" />
                 <span>
-                  Drawing picture {Math.min(drawProgress.done + 1, drawProgress.total)} of{' '}
-                  {drawProgress.total}…{designProgress ? ` ${designProgress}` : ''}
+                  {drawProgress.checking ? 'Checking' : 'Drawing'} picture{' '}
+                  {Math.min(drawProgress.done + 1, drawProgress.total)} of {drawProgress.total}…
+                  {designProgress ? ` ${designProgress}` : ''}
                 </span>
                 {/* One picture has no "so far": the bar would sit empty until
                     the run ends and the footer goes away. */}
@@ -1470,16 +1564,26 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
               {insertable.length > 1 && (
                 <button
                   type="button"
-                  className="db-ai-illustrate-primary"
-                  onClick={() => void insert(insertable)}
+                  className={mixed ? undefined : 'db-ai-illustrate-primary'}
+                  onClick={() => void insertChecked(insertable)}
                 >
                   Insert all ({insertable.length})
+                </button>
+              )}
+              {mixed && (
+                <button
+                  type="button"
+                  className="db-ai-illustrate-primary"
+                  onClick={() => void insert(insertableWell)}
+                >
+                  Insert all but low-rated ({insertableWell.length})
                 </button>
               )}
             </>
           )}
         </div>
       )}
+      {confirmDialog}
     </aside>
   );
 }

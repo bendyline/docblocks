@@ -6,7 +6,10 @@ import { createWorkspaceIndex, type WorkspaceIndex } from '@bendyline/docblocks/
 import {
   WorkspaceSearchPanel,
   type WorkspaceSearchOpenRequest,
+  type WorkspaceSearchScope,
 } from '../src/WorkspaceSearch/WorkspaceSearchPanel.js';
+import type { OtherWorkspaceIndex } from '../src/WorkspaceIndex/other-workspace-indexes.js';
+import { IDLE_WORKSPACE_INDEX_STATUS } from '../src/WorkspaceIndex/useWorkspaceIndex.js';
 
 // The root Mocha/tsx loader does not inherit the package's react-jsx setting.
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
@@ -26,14 +29,17 @@ async function settle(ms = 300): Promise<void> {
   });
 }
 
-async function analyzedIndex(files: Record<string, string>): Promise<WorkspaceIndex> {
+async function analyzedIndex(
+  files: Record<string, string>,
+  workspaceId = 'ws',
+): Promise<WorkspaceIndex> {
   const provider = new MemoryFileSystemProviderV2('search-panel', 'Search panel');
   for (const [path, text] of Object.entries(files)) {
     await provider.writeFile(parseWorkspacePath(path), new TextEncoder().encode(text), {
       createParents: true,
     });
   }
-  const index = createWorkspaceIndex({ workspaceId: 'ws', source: provider });
+  const index = createWorkspaceIndex({ workspaceId, source: provider });
   index.start();
   for (let attempt = 0; attempt < 200 && index.getStatus().phase !== 'ready'; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -61,6 +67,7 @@ describe('WorkspaceSearchPanel', () => {
     opened: WorkspaceSearchOpenRequest[],
     hidden = false,
     semantic: { total: number; embedded: number } | null = null,
+    scope: WorkspaceSearchScope | null = null,
   ) {
     await act(async () => {
       root.render(
@@ -72,6 +79,7 @@ describe('WorkspaceSearchPanel', () => {
           onOpen: (request: WorkspaceSearchOpenRequest) => opened.push(request),
           onShowFiles: () => undefined,
           semantic,
+          scope,
         }),
       );
     });
@@ -293,6 +301,129 @@ describe('WorkspaceSearchPanel', () => {
         expect(opened.at(-1)?.match?.line).to.equal(3);
       } finally {
         literal.dispose();
+      }
+    });
+  });
+
+  describe('all workspaces', () => {
+    function other(
+      workspaceId: string,
+      name: string,
+      index: WorkspaceIndex | null,
+    ): OtherWorkspaceIndex {
+      return {
+        workspaceId,
+        name,
+        index,
+        state: index ? 'open' : 'unavailable',
+        status: index ? index.getStatus() : IDLE_WORKSPACE_INDEX_STATUS,
+      };
+    }
+
+    function scopeOf(
+      all: boolean,
+      others: readonly OtherWorkspaceIndex[],
+      changes: boolean[] = [],
+    ): WorkspaceSearchScope {
+      return { all, onAllChange: (next) => changes.push(next), workspaceName: 'Mine', others };
+    }
+
+    it('is offered only when there are other workspaces, and turns on from its toggle', async () => {
+      const index = await analyzedIndex({ 'alpha.md': 'needle\n' });
+      try {
+        await render(index, [], false, null, scopeOf(false, []));
+        expect(container.querySelector('button[aria-label="All workspaces"]')).to.equal(null);
+
+        const changes: boolean[] = [];
+        await render(index, [], false, null, scopeOf(false, [other('b', 'B', null)], changes));
+        const toggle = container.querySelector<HTMLButtonElement>(
+          'button[aria-label="All workspaces"]',
+        )!;
+        expect(toggle.getAttribute('aria-pressed')).to.equal('false');
+        // Off, the open workspace alone is searched, as before.
+        expect(container.querySelector('section')?.getAttribute('data-search-scope')).to.equal(
+          'workspace',
+        );
+        await act(async () => toggle.click());
+        expect(changes).to.deep.equal([true]);
+      } finally {
+        index.dispose();
+      }
+    });
+
+    it('groups matches under each workspace, the open one first, and opens them where they are', async () => {
+      const mine = await analyzedIndex({ 'alpha.md': 'one needle\n' }, 'mine');
+      const theirs = await analyzedIndex({ 'notes/beta.md': '# Beta\n\na needle\n' }, 'theirs');
+      const opened: WorkspaceSearchOpenRequest[] = [];
+      try {
+        const scope = scopeOf(true, [
+          other('theirs', 'Theirs', theirs),
+          other('locked', 'Locked', null),
+        ]);
+        await render(mine, opened, false, null, scope);
+        const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+        expect(input.getAttribute('aria-label')).to.equal('Search all workspaces');
+        await act(async () => typeInto(input, 'needle'));
+        await settle();
+
+        const workspaces = [...container.querySelectorAll<HTMLElement>('.db-search-workspace')];
+        expect(
+          workspaces.map((row) => row.querySelector('.db-search-workspace-name')?.textContent),
+        ).to.deep.equal(['Mine', 'Theirs']);
+        expect(workspaces.map((row) => row.getAttribute('aria-level'))).to.deep.equal(['1', '1']);
+        expect(
+          [...container.querySelectorAll('.db-search-document')].map((row) =>
+            row.getAttribute('aria-level'),
+          ),
+        ).to.deep.equal(['2', '2']);
+        expect(container.querySelector('[role="status"]')?.textContent).to.equal(
+          '2 results in 2 documents across 2 workspaces. Not searched: “Locked”.',
+        );
+
+        const lines = [...container.querySelectorAll<HTMLElement>('.db-search-line')];
+        expect(lines.map((line) => line.getAttribute('aria-level'))).to.deep.equal(['3', '3']);
+        await act(async () => lines[1]!.click());
+        expect(opened.at(-1)).to.include({ workspaceId: 'theirs', path: 'notes/beta.md' });
+        expect(opened.at(-1)?.match?.line).to.equal(3);
+        await act(async () => lines[0]!.click());
+        expect(opened.at(-1)).to.include({ path: 'alpha.md' });
+        expect(opened.at(-1)).to.not.have.property('workspaceId');
+      } finally {
+        mine.dispose();
+        theirs.dispose();
+      }
+    });
+
+    it('walks from a document up to its workspace and folds the workspace away', async () => {
+      const mine = await analyzedIndex({ 'alpha.md': 'needle\n' }, 'mine');
+      const theirs = await analyzedIndex({ 'beta.md': 'needle\n' }, 'theirs');
+      try {
+        await render(mine, [], false, null, scopeOf(true, [other('theirs', 'Theirs', theirs)]));
+        const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+        await act(async () => typeInto(input, 'needle'));
+        await settle();
+
+        const tree = container.querySelector<HTMLElement>('[role="tree"]')!;
+        const key = (name: string) =>
+          act(async () => {
+            tree.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+          });
+        // Workspace, then its document: collapse the document, then step up to its workspace.
+        await key('ArrowDown');
+        await key('ArrowLeft');
+        await key('ArrowLeft');
+        const first = container.querySelector<HTMLElement>('.db-search-workspace')!;
+        expect(document.activeElement).to.equal(first);
+        await key('Enter');
+        expect(first.getAttribute('aria-expanded')).to.equal('false');
+        expect(
+          [...container.querySelectorAll('.db-search-document-title')].map(
+            (node) => node.textContent,
+          ),
+        ).to.deep.equal(['beta']);
+      } finally {
+        mine.dispose();
+        theirs.dispose();
       }
     });
   });

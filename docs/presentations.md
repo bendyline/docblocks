@@ -20,8 +20,9 @@ For PowerPoint exports, choose **Transform → None** in the export dialog to us
 the document's content and slide layouts without summarization. This overrides
 saved presentation settings for that export without changing the document.
 
-Choose a **Summary length**, a preferred layout per section, and whether to add
-supporting visual slides (on by default). The dropdown lists the lengths from the
+Choose a **Summary length**, a preferred layout per section, whether to add
+supporting visual slides (on by default), and whether to **Add section title
+slides** (off by default). The dropdown lists the lengths from the
 fewest slides to the most, each with the number of slides it makes of the current
 document:
 
@@ -67,6 +68,13 @@ opening sentences of a passage followed by the document image that illustrates
 it. They share that passage's narration interval; they do not add spoken filler
 or extend the take. Layout preferences apply where the source has enough
 material for that layout.
+
+**Add section title slides** opens each section after the first on a slide that
+shows only its heading, on screen while the heading is read and held for at least
+two seconds (by delaying the next slide, never past a recorded slide time). A
+section that is only a heading gets none. A title slide is never worded by AI and
+carries no pictures; hide one like any other slide, or edit the heading to change
+it.
 
 The summary layouts are Title, Section break, Statement, Big statement (only the
 headline, when it is 60 characters or fewer), Quote (one sentence of the section,
@@ -136,8 +144,15 @@ slide already carries four things — it gets a slide of its own as if shown as
 authored, and the designer says why beside the layout choice. Nothing narrated
 changes, so recorded narration still fits and switching back restores the deck.
 
-Automatic slides are titled with their section heading and show the section's
-own sentences beneath it, so a slide never repeats its title as its body. Each
+A section's first automatic slide is titled with its heading; each later slide
+gets a headline of its own from its passage, so a section's slides do not all
+repeat its title. That headline is a line that sets the slide up (a question the
+passage answers, or one that introduces what follows with a colon), else the
+passage's opening sentence when it fits whole, else the sentence that best carries
+it; that sentence then leaves the slide's points. A slide that follows the text,
+with no sentence short enough, keeps the heading rather than a sentence cut short.
+Slides show the section's own sentences beneath the headline, never the headline
+again as their body. Each
 document image appears once, on a slide from the section that contains it. In a
 key-points deck a picture keeps the section's points: it takes a supporting slide
 of its own when the passage is long enough to share and supporting slides are on,
@@ -180,18 +195,21 @@ the deck). A section's features move to its shown slides, and its music
 bed still plays. Hidden slides stay in the designer's list, struck through, and
 still preview, so they can be shown again; AI never suggests wording for them. At
 least one slide must stay shown. A hidden slide is remembered by a short key for
-its exact passage, so editing that passage, or a change of summary length, slide
-count or layout that splits the section differently, shows it again — the summary that hid it is listed
-as **not in use**, and hides the slide again if the passage returns.
+its passage and the sentence its slide begins at, so it stays with its slide when
+the text is edited or the section is cut differently. It belongs to the summary
+length it was made at: at another length it waits, and hides the slide again when
+you switch back. Only when a section now makes fewer slides than it has summaries
+are the extra ones listed as **not in use**.
 
 **Customize slide wording (slides only)** overrides a section's opening headline
 or highlights. Your wording stays when you edit the section's text; **Use automatic
 wording** removes it. With an AI model connected, **Suggest with AI** proposes headlines,
-condensed points, and layouts one slide at a time. A deck of 3 to 16 slides to
-suggest is first planned as a whole: one request chooses every slide's layout
-together, so the deck varies by design (no layout on more than a third of the
-slides), and each slide's request then uses its planned layout where the passage
-can fill it. Each accepted suggestion appears in the
+condensed points, and layouts one slide at a time. A deck of three or more
+slides to suggest is first planned as a whole: one request chooses every slide's
+layout together, so the deck varies by design (no layout on more than a third of
+the slides), and each slide's request then uses its planned layout where the
+passage can fill it. A deck of more than 16 slides is planned in windows of
+nearly equal size, at most 16 slides each, which a small model can see at once. Each accepted suggestion appears in the
 slide list and preview as soon as it arrives, marked **AI**; the footer shows which
 slide is being suggested, and **Stop** keeps everything suggested so far. On a
 slide that carries a feature, AI is asked for at most two short points. A slide
@@ -237,12 +255,17 @@ length; `-- --density balanced` plans them as runs before key points did. The
 docbench presentation task (`packages/bench/src/tasks/presentation.ts`) stays on
 `balanced`, so its scores remain comparable with recorded rounds.
 
-Saved wording is tied to its exact source passage (the whole section for a manual
-opening override). If “The sky is pink” changes to “The sky is blue,” the old AI or
-customized wording stops applying and a fresh automatic summary is used. An
-unrelated section edit can retain matching AI summaries. Changing the summary
-length, a section's slide count or the supporting-slide design can change passage
-boundaries and therefore which AI summaries still match. AI headlines may paraphrase and need editorial review.
+Saved wording stays with its slide (the whole section for a manual opening
+override). A slide summary goes to the slide made from exactly its passage; when
+the text has changed and none is, to the slide that now begins where it began, or
+the nearest slide of its section without one. So editing “The sky is pink” to “The
+sky is blue” keeps that slide's AI or customized wording, which may then need
+rewording or **Suggest with AI** again. Changing a slide's wording never changes
+which slides there are. Summaries made at another summary length wait and apply
+again when you switch back. Summaries saved before slides recorded where they
+begin still apply only while their passage is unchanged; the designer records
+that for each that still matches the next time it saves. AI headlines may
+paraphrase and need editorial review.
 Body points may condense the passage, but their numbers and most of their
 distinctive words must come from it, and a point that restates the headline is
 dropped; a suggestion whose every point does so is rejected. Models cannot
@@ -262,6 +285,82 @@ uses estimated reading time.
 Keep the Markdown and its `<document>_files/` folder together; audio and adjacent
 `<audio>.timing.json` sidecars live there. CLI video uses the same projection.
 
+## Auto-create presentation video
+
+**AI → Auto-create presentation video…** runs the tools above on the open
+document in one go and ends on the finished video. It is offered on desktop
+once a narration voice is downloaded (Settings → Speech), and needs an AI
+model, a document with text, and a folder to save the narration and pictures
+beside the document. The dialog asks for two things: a **Theme** (the same
+picker as the preview's; the document keeps its own theme unless you change
+it) and a **Voice** (any voice of an installed narration model; the Settings
+voice is chosen first). It then runs four steps, each shown as it goes:
+
+1. **Add illustrations.** Illustrate document's planner picks the passages a
+   picture would help, and each idea is drawn as the planner wrote it. One
+   planning request shows the model eight candidate passages, so a long
+   document is planned a stretch of sections at a time and its later sections
+   are considered too. Only pictures that pass the checks the Illustrate panel
+   applies are inserted, and since no one reviews the ideas first, two of the
+   planner's own rules are enforced: a timeline needs dates its passage states
+   (years or months), and a cycle, funnel, pyramid, Venn diagram or matrix needs
+   its passage to say the ideas have that shape. A correct picture can still
+   add little (steps drawn for tips done in no order, a head count), which a
+   person would simply not insert (the Illustrate panel flags one with the
+   same score and asks before inserting it), so the model then scores each drawn picture
+   from 0 to 100 against its passage. It is shown the passage and what the
+   picture shows, not who drew it, and first answers whether the picture's kind
+   fits (one question per kind, such as "does the passage say these are done
+   in this order?"), whether it is central, and whether it is faithful. A
+   picture scoring under 60 is left out, and of the rest only the best go in,
+   up to one picture per 250 words of prose (at least one). A picture the
+   model gives no score is judged by its checks alone. A section that already
+   shows a picture (an image, a diagram fence, a drawing) is left out and
+   counts against that room, so running it again piles none on; it may retry
+   a section whose picture failed or was left out. With a model
+   whose docbench `visuals` score is below 65 (Qwen 3.5 2B scores 50.5) no
+   pictures are added and the video is made from the slides; the dialog says
+   so before it starts.
+   A drawing goes on the last slide of the section it illustrates rather than
+   on a slide of its own, which would last only as long as its title is read.
+2. **Summarize each section on slides.** The summary style becomes Custom at
+   the **Key points** length and every slide is worded with AI as **Suggest
+   with AI** words it. AI wording from an earlier run is replaced; a slide you
+   worded yourself, a hidden slide, and a section's own layout or slide count
+   are left as they are, and your slides are not sent to the model.
+3. **Narrate the document** with the chosen voice, as **Generate narration**
+   does. The document's narration is kept when it still matches the text: a
+   recorded take always, a generated one when it was made with the same voice
+   (DocBlocks records the voice in the timing file). Otherwise it is replaced,
+   and the old audio file stays in the document's folder. The dialog says
+   which before it starts.
+4. **Make the video** from the same projection **Export video** renders, at
+   1080p landscape, 30 fps, with the narration. The dialog then plays it and
+   offers **Save as MP4…**.
+
+Narration comes after pictures and summaries on purpose. Slides follow the
+narration's word timings whenever the deck is compiled, so it does not matter
+which was made first; summaries are never narrated, so wording slides cannot
+make a take stale; but a drawing is inserted as headings, which are narrated,
+so pictures must be in place before the take is made.
+
+Each step changes the document as the tool would on its own, as one undo
+step. **Stop** keeps what finished. A failed or stopped run offers **Try
+again** or **Continue**, which resumes at the step it ended in. A step that
+partly fails says so and the run goes on: a picture that fails its checks is
+left out (a warning), a picture left out for a low score is counted in the
+step's summary ("Left out 2 weaker ones"), and a slide whose AI wording is
+refused keeps its automatic summary.
+A document longer than one presentation allows (40,000 narrated characters)
+is refused before any model call.
+
+The pipeline is `runAutoVideo` (`packages/react/src/AutoVideo/`), exported
+without UI from `@bendyline/docblocks-react/ai`. Its pieces are the panels'
+own: `illustrateDocument` and `drawIdea` (Illustrate), Squisq's
+`suggestPresentationDesign` (Suggest with AI, through
+`suggestDocumentSlides`), `generateNarration` (Generate narration), and
+`buildVideoExportDoc` (Export video).
+
 ## Storage and shared implementation
 
 Squisq owns the `dynamic-slides` transform style, `PresentationHints` schema,
@@ -275,8 +374,9 @@ document, where it can be read and edited by hand (Squisq's `readPresentationHin
 and `writePresentationHints`):
 
 - **Document settings** are frontmatter keys: `squisq-summary-density` (`section`,
-  `keypoints`, `detailed`, `balanced` or `concise`) and
-  `squisq-summary-supporting-slides: false`. The density is left out at
+  `keypoints`, `detailed`, `balanced` or `concise`),
+  `squisq-summary-supporting-slides: false` and
+  `squisq-summary-section-titles: true`. The density is left out at
   `keypoints` unless the document holds summaries keyed to a passage, which are
   always written with it. A document with such summaries and no density was
   designed when `balanced` was the default, and is read as `balanced`, so its
@@ -290,8 +390,11 @@ and `writePresentationHints`):
 - **Slide designs** are `{[summary]}` accessory blocks under the section. The
   heading is the slide's headline and the first list its points. A summary
   without `passage=` words the section's opening slide; `passage=<key>` names one
-  slide by a short key of its exact passage; `origin=ai` marks an AI suggestion;
-  `hidden=true` hides the slide; `points=none` shows no points.
+  slide by a short key of its passage; `at=<n>` is the sentence its slide begins
+  at (0 for a section title slide), where it goes after a text edit;
+  `length=<name>` marks one made at another summary length, waiting for it;
+  `origin=ai` marks an AI suggestion; `hidden=true` hides the slide;
+  `points=none` shows no points.
 
 Accessory blocks are never slides, narration, captions, or exported content. Write
 folds a section's summaries into one **Slide summaries** row; Source folds each.

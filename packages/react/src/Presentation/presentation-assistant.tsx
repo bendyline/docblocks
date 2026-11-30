@@ -26,9 +26,14 @@ export function createPresentationAssistant(ai: DocBlocksHostAiAPI): Summarizati
       return unavailableSentence(status) || 'AI is not available.';
     },
     onReadinessChange: (listener) => ai.onStatus(() => listener()),
-    suggestSlides: async (plan, { signal, onProgress, onBeat }) => {
+    suggestSlides: async (plan, { signal, onProgress, onBeat, skip }) => {
       const { refinePresentationPlan } = await import('./presentation-ai.js');
-      await refinePresentationPlan(ai, plan, { signal, onProgress, onBeat });
+      await refinePresentationPlan(ai, plan, {
+        signal,
+        onProgress,
+        onBeat,
+        ...(skip ? { skip } : {}),
+      });
     },
     renderReport: (output) => (
       <Suspense fallback={null}>

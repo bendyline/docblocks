@@ -21,7 +21,7 @@ test.describe('workspace search in the phone drawer', () => {
 
     await page.getByRole('button', { name: 'Show file list' }).click();
     await expect(shell).toHaveAttribute('data-db-drawer', 'open');
-    await page.getByRole('button', { name: 'Search workspace' }).click();
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
 
     const input = page.getByRole('searchbox', { name: 'Search workspace' });
     await expect(input).toBeVisible();

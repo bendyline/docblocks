@@ -143,7 +143,7 @@ describe('FileExplorer new item failures', () => {
   });
 
   it('shows the native workspace button only when its host action is provided', async () => {
-    expect(container.querySelector('[aria-label="Open this folder"]')).to.equal(null);
+    expect(container.querySelector('[aria-label^="Open this folder in "]')).to.equal(null);
     let openCalls = 0;
 
     await act(async () => {
@@ -158,9 +158,10 @@ describe('FileExplorer new item failures', () => {
     });
 
     const openButton = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open this folder"]',
+      '[aria-label^="Open this folder in "]',
     );
     expect(openButton).to.not.equal(null);
+    expect(openButton?.title).to.equal(openButton?.getAttribute('aria-label'));
     await act(async () => openButton?.click());
     expect(openCalls).to.equal(1);
   });

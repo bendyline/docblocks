@@ -1,6 +1,7 @@
 /**
  * What Home needs to know about a workspace that is not open: its tasks and
- * dated documents, its kind folders, and how much waits in Unfiled. Projected
+ * dated documents, its kind folders, how much waits in Unfiled, and the
+ * documents edited most recently. Projected
  * from a workspace's index whenever it is open, kept on this device, and shown
  * "as of" when it was made for workspaces that are not.
  *
@@ -27,6 +28,8 @@ export const HOME_DIGEST_LIMITS = {
   maxText: 512,
   /** Finished tasks kept, by how recently. */
   doneDays: 30,
+  /** Most recently edited documents kept. */
+  recent: 5,
 } as const;
 
 export interface DigestFolder {
@@ -34,6 +37,14 @@ export interface DigestFolder {
   readonly kind: FolderKind;
   /** Documents waiting, for an Unfiled drawer. */
   readonly waiting?: number;
+}
+
+/** A document among the workspace's most recently edited. */
+export interface DigestDocument {
+  readonly path: string;
+  readonly title: string;
+  /** When it was last changed, as an ISO instant. */
+  readonly lastModified: string;
 }
 
 export interface HomeDigest {
@@ -45,10 +56,50 @@ export interface HomeDigest {
   readonly items: readonly TaskItem[];
   /** Items left out to stay within bounds. */
   readonly dropped: number;
+  /**
+   * The most recently edited documents, newest first. Absent from a digest
+   * made before they were kept, which is read again before it is relied on.
+   */
+  readonly recent?: readonly DigestDocument[];
 }
 
 const REPEATS: readonly RepeatRule[] = ['daily', 'weekly', 'monthly', 'yearly'];
 const KINDS: readonly FolderKind[] = ['tasks', 'journal', 'unfiled'];
+
+/** The workspace's most recently edited documents, newest first, within bounds. */
+export function recentDocuments(documents: readonly IndexedDocument[]): DigestDocument[] {
+  return documents
+    .map((document) => ({ document, at: Date.parse(document.lastModified) }))
+    .filter(
+      ({ document, at }) =>
+        Number.isFinite(at) && document.path.length <= HOME_DIGEST_LIMITS.maxText,
+    )
+    .sort(
+      (left, right) => right.at - left.at || left.document.path.localeCompare(right.document.path),
+    )
+    .slice(0, HOME_DIGEST_LIMITS.recent)
+    .map(({ document, at }) => ({
+      path: document.path,
+      title: (document.title || document.path).slice(0, HOME_DIGEST_LIMITS.maxText),
+      lastModified: new Date(at).toISOString(),
+    }));
+}
+
+/**
+ * `recent` with `edited` (a document changed from here) moved to the front
+ * and `gone` (paths it no longer has) left out, still within bounds.
+ */
+export function promoteRecent(
+  recent: readonly DigestDocument[],
+  edited: readonly DigestDocument[],
+  gone: readonly string[] = [],
+): DigestDocument[] {
+  const leave = new Set([...gone, ...edited.map((document) => document.path)]);
+  return [...edited, ...recent.filter((document) => !leave.has(document.path))].slice(
+    0,
+    HOME_DIGEST_LIMITS.recent,
+  );
+}
 
 /** The digest of a workspace's current tasks and folders. */
 export function projectHomeDigest(input: {
@@ -92,6 +143,7 @@ export function projectHomeDigest(input: {
     folders,
     items: kept.map((item) => ({ ...item, workspaceId, pending: false })),
     dropped: keep.length - kept.length,
+    recent: recentDocuments(documents),
   };
 }
 
@@ -161,6 +213,16 @@ function parseItem(value: unknown, workspaceId: string): TaskItem {
   };
 }
 
+function parseRecent(value: unknown): DigestDocument[] {
+  if (!Array.isArray(value) || value.length > HOME_DIGEST_LIMITS.recent) throw new Error();
+  return value.map((document): DigestDocument => {
+    if (!isRecord(document)) throw new Error();
+    const lastModified = text(document.lastModified)!;
+    if (!Number.isFinite(Date.parse(lastModified))) throw new Error();
+    return { path: text(document.path)!, title: text(document.title)!, lastModified };
+  });
+}
+
 /** A stored digest, or null when it is not one this version wrote. */
 export function parseHomeDigest(value: unknown, workspaceId: string): HomeDigest | null {
   try {
@@ -187,6 +249,7 @@ export function parseHomeDigest(value: unknown, workspaceId: string): HomeDigest
     });
     const dropped = value.dropped;
     if (!(Number.isInteger(dropped) && (dropped as number) >= 0)) return null;
+    const recent = value.recent === undefined ? undefined : parseRecent(value.recent);
     return {
       format: HOME_DIGEST_FORMAT,
       workspaceId,
@@ -194,6 +257,7 @@ export function parseHomeDigest(value: unknown, workspaceId: string): HomeDigest
       folders,
       items: value.items.map((item) => parseItem(item, workspaceId)),
       dropped: dropped as number,
+      ...(recent ? { recent } : {}),
     };
   } catch {
     return null;

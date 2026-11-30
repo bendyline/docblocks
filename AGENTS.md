@@ -500,7 +500,12 @@ through Squisq's `applySourceEdits` / `insertBlockAfterCursor`, so each insert
 and "Insert all" is one undo step, and a heading block lands at its section's
 end at a depth that cannot capture the text after it. `npm run
 eval:ai-diagrams` measures the pipeline against a real model (not part of
-`npm run all`).
+`npm run all`). Correct is not the same as useful: after drawing, the panel
+has the model rate each picture of a suggested idea 0–100 against its passage
+(`picture-rating.ts`, the call Auto-create presentation video uses to drop
+pictures). One under 60 is flagged with the model's reason, "Insert all but
+low-rated" leaves it out, and inserting it asks first. A picture of the
+person's own idea is not rated.
 
 The one exception is **Illustration** in Insert diagram (`illustration.ts`):
 the model writes the SVG itself, so it is offered only when the model's context

@@ -104,6 +104,59 @@ describe('home digest', () => {
     expect(parseHomeDigest(stored, 'other')).to.equal(null);
   });
 
+  it('keeps the most recently edited documents, newest first', () => {
+    const edited = (path: string, lastModified: string) => doc(path, { lastModified });
+    const recent = projectHomeDigest({
+      workspaceId: 'w1',
+      kindFolders: [],
+      documents: [
+        edited('a.md', '2026-11-20T10:00:00.000Z'),
+        edited('b.md', '2026-11-22T10:00:00.000Z'),
+        edited('c.md', '2026-11-21T10:00:00.000Z'),
+        edited('d.md', '2026-11-19T10:00:00.000Z'),
+        edited('e.md', '2026-11-23T10:00:00.000Z'),
+        edited('f.md', '2026-11-18T10:00:00.000Z'),
+        edited('g.md', 'not a date'),
+        doc('Notes/Kept.md', { lastModified: '2026-11-22T10:00:00.000Z', title: 'Kept' }),
+      ],
+      items: [],
+      today: '2026-11-23',
+      now: new Date('2026-11-23T12:00:00Z'),
+    }).recent;
+    expect(recent?.map((document) => document.path)).to.deep.equal([
+      'e.md',
+      'b.md',
+      'Notes/Kept.md',
+      'c.md',
+      'a.md',
+    ]);
+    expect(recent?.[2]).to.deep.equal({
+      path: 'Notes/Kept.md',
+      title: 'Kept',
+      lastModified: '2026-11-22T10:00:00.000Z',
+    });
+  });
+
+  it('reads recently edited documents back, and an older digest without them', () => {
+    const stored = JSON.parse(JSON.stringify(digest));
+    expect(stored.recent).to.have.length(HOME_DIGEST_LIMITS.recent);
+    expect(parseHomeDigest(stored, 'w1')?.recent).to.deep.equal(digest.recent);
+    const { recent: _recent, ...older } = stored;
+    const parsed = parseHomeDigest(older, 'w1');
+    expect(parsed).to.not.equal(null);
+    expect(parsed).to.not.have.property('recent');
+    const entry = stored.recent[0];
+    for (const recent of [
+      'Notes/plain.md',
+      [{ ...entry, lastModified: 'yesterday' }],
+      [{ ...entry, title: 7 }],
+      [{ path: entry.path, title: entry.title }],
+      new Array(HOME_DIGEST_LIMITS.recent + 1).fill(entry),
+    ]) {
+      expect(parseHomeDigest({ ...stored, recent }, 'w1')).to.equal(null);
+    }
+  });
+
   it('reads a workspace that is not open, once, and digests it', async () => {
     const v2 = new MemoryFileSystemProviderV2('digest-once', 'Digest');
     const files: Record<string, string> = {

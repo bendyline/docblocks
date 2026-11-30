@@ -7,6 +7,18 @@ import type { PageActions } from './page-actions.js';
 import type { WorkspaceSummary } from './useHomeDigests.js';
 import type { ShellRoute } from './shell-routes.js';
 
+/**
+ * App features that are off, which Home offers as modules. Each is present
+ * only while its feature is off and could be turned on here, and turns it on
+ * (or opens the Settings section that does).
+ */
+export interface FeatureOffers {
+  readonly ai?: () => void;
+  readonly dictation?: () => void;
+  readonly narration?: () => void;
+  readonly quickJot?: () => void;
+}
+
 /** What the shell hands every page: the active workspace, its index, and how to act. */
 export interface ShellPageContext {
   readonly workspaceId: string;
@@ -27,6 +39,13 @@ export interface ShellPageContext {
   readonly openRoute: (route: ShellRoute) => void;
   /** The person's other workspaces, as their last digests describe them. */
   readonly otherWorkspaces: readonly WorkspaceSummary[];
+  /** Open another workspace at its own Home. Reports its own outcome. */
+  readonly openWorkspace: (workspaceId: string) => void;
+  /**
+   * Read another workspace again now, from a click, after its last read
+   * failed: a browser folder asks for access first. Reports its own outcome.
+   */
+  readonly readWorkspaceAgain?: (workspaceId: string) => void;
   /** Open a document in another workspace. */
   readonly openInWorkspace: (workspaceId: string, path: string) => void;
   /**
@@ -62,6 +81,8 @@ export interface ShellPageContext {
   };
   /** Bring dropped or pasted files into the Unfiled drawer; absent where that cannot work. */
   readonly importToUnfiled?: (files: readonly File[]) => Promise<void>;
+  /** Features Home offers to turn on; absent where none can be. */
+  readonly featureOffers?: FeatureOffers;
   /** Reminders when tasks come due; null where this device cannot show them. */
   readonly reminders: {
     readonly preferences: ReminderPreferences;

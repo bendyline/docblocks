@@ -2,6 +2,9 @@
  * Sidebar workspace search: literal matches across every indexed document,
  * grouped by document with line snippets. Results stay visible while matches
  * are opened, and the panel keeps its state while the Files view is shown.
+ *
+ * With All workspaces on, the device's other workspaces are searched too and
+ * each workspace's matches are grouped under it, the open workspace first.
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -13,17 +16,39 @@ import type {
   WorkspaceSearchResult,
 } from '@bendyline/docblocks/workspace-index';
 import { HighlightedText } from '../components/HighlightedText.js';
-import { DisclosureIcon, FilesIcon } from '../icons.js';
+import { AllWorkspacesIcon, DisclosureIcon, FilesIcon } from '../icons.js';
+import type {
+  OtherWorkspaceIndex,
+  OtherWorkspaceIndexState,
+} from '../WorkspaceIndex/other-workspace-indexes.js';
 import { matchedWord } from './ranked-results.js';
-import { useWorkspaceSearch, type WorkspaceSearchMode } from './useWorkspaceSearch.js';
+import {
+  useWorkspacesSearch,
+  type WorkspaceSearchMode,
+  type WorkspaceSearchSource,
+  type WorkspaceSearchState,
+} from './useWorkspaceSearch.js';
 
 export interface WorkspaceSearchOpenRequest {
+  /** The workspace the document is in; absent for the open workspace. */
+  readonly workspaceId?: string;
   readonly path: string;
   /** The line chosen, or null when the document row itself was opened. */
   readonly match: WorkspaceSearchLineMatch | null;
   readonly query: string;
   readonly matchCase: boolean;
   readonly wholeWord: boolean;
+}
+
+/** Searching the device's other workspaces besides the open one. */
+export interface WorkspaceSearchScope {
+  /** Every workspace is searched, not only the open one. */
+  readonly all: boolean;
+  readonly onAllChange: (all: boolean) => void;
+  /** The open workspace's name, over its own matches. */
+  readonly workspaceName: string;
+  /** The other workspaces, with their indexes while `all` is on. None: nothing to offer. */
+  readonly others: readonly OtherWorkspaceIndex[];
 }
 
 export interface WorkspaceSearchPanelProps {
@@ -36,25 +61,63 @@ export interface WorkspaceSearchPanelProps {
   readonly onShowFiles: () => void;
   /** Semantic search's coverage, while Best matches also ranks by meaning. */
   readonly semantic?: { readonly total: number; readonly embedded: number } | null;
+  /** Offers All workspaces when there are others to search. */
+  readonly scope?: WorkspaceSearchScope | null;
+}
+
+/** The open workspace's key among the searched sources. */
+const OPEN_WORKSPACE = '';
+
+interface Source {
+  readonly key: string;
+  /** Null for the open workspace. */
+  readonly workspaceId: string | null;
+  readonly name: string;
+  readonly index: WorkspaceIndex | null;
+  readonly status: WorkspaceIndexStatus;
+  readonly state: OtherWorkspaceIndexState;
+}
+
+interface Group {
+  readonly source: Source;
+  readonly result: WorkspaceSearchResult;
 }
 
 type Row =
   | {
+      readonly kind: 'workspace';
+      readonly key: string;
+      readonly group: Group;
+      readonly level: number;
+      readonly position: number;
+      readonly setSize: number;
+      readonly parentKey: null;
+    }
+  | {
       readonly kind: 'document';
       readonly key: string;
+      readonly group: Group;
       readonly document: WorkspaceSearchDocument;
+      readonly level: number;
       readonly position: number;
+      readonly setSize: number;
+      readonly parentKey: string | null;
     }
   | {
       readonly kind: 'line';
       readonly key: string;
+      readonly group: Group;
       readonly document: WorkspaceSearchDocument;
       readonly match: WorkspaceSearchLineMatch;
+      readonly level: number;
       readonly position: number;
+      readonly setSize: number;
+      readonly parentKey: string;
     };
 
 function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+  if (count === 1) return `${count} ${noun}`;
+  return `${count} ${noun}${/(?:ch|sh|s|x)$/u.test(noun) ? 'es' : 's'}`;
 }
 
 function statusText(
@@ -97,6 +160,58 @@ function statusText(
   return `${found}${shown}.${indexing}`;
 }
 
+/** The status line over every workspace: what was found, and what is not searched yet. */
+function allStatusText(
+  sources: readonly Source[],
+  states: ReadonlyMap<string, WorkspaceSearchState>,
+  query: string,
+  mode: WorkspaceSearchMode,
+): string {
+  const open = sources.filter((source) => source.index !== null && !source.status.error);
+  const opening = sources.filter(
+    (source) => source.state === 'waiting' || source.state === 'opening',
+  ).length;
+  const notSearched = sources
+    .filter((source) => source.state === 'unavailable' || source.status.error)
+    .map((source) => `“${source.name}”`);
+  const documents = open.reduce((sum, source) => sum + source.status.documentCount, 0);
+  const pending = open.reduce((sum, source) => sum + source.status.pendingCount, 0);
+  const notes = [
+    opening > 0 ? `Opening ${plural(opening, 'more workspace')}…` : '',
+    pending > 0 ? `Indexing ${documents - pending} of ${documents}…` : '',
+    notSearched.length > 0 ? `Not searched: ${notSearched.join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .map((note) => ` ${note}`)
+    .join('');
+  if (!query.trim()) {
+    return open.some((source) => source.status.listed)
+      ? `Search ${plural(documents, 'document')} in ${plural(open.length, 'workspace')}.${notes}`
+      : `Listing workspaces…${notes}`;
+  }
+  let totalDocuments = 0;
+  let totalMatches = 0;
+  let workspaces = 0;
+  let truncated = false;
+  let searching = false;
+  for (const source of open) {
+    const state = states.get(source.key);
+    if (state?.searching) searching = true;
+    const result = state?.result;
+    if (!result || result.totalDocuments === 0) continue;
+    totalDocuments += result.totalDocuments;
+    totalMatches += result.totalMatches;
+    workspaces += 1;
+    if (result.truncated) truncated = true;
+  }
+  if (totalDocuments === 0) return searching ? 'Searching…' : `No results.${notes}`;
+  const across = `in ${plural(totalDocuments, 'document')} across ${plural(workspaces, 'workspace')}`;
+  if (mode === 'ranked') {
+    return `${plural(totalMatches, 'passage')} ${across}, best first in each.${notes}`;
+  }
+  return `${plural(totalMatches, 'result')} ${across}${truncated ? ' (more not shown)' : ''}.${notes}`;
+}
+
 function folderOf(path: string): string {
   const slash = path.lastIndexOf('/');
   return slash < 0 ? '' : path.slice(0, slash);
@@ -110,6 +225,7 @@ export function WorkspaceSearchPanel({
   onOpen,
   onShowFiles,
   semantic = null,
+  scope = null,
 }: WorkspaceSearchPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
@@ -122,7 +238,41 @@ export function WorkspaceSearchPanel({
   // Ranking needs the index's full-text store; without it the toggle is not offered.
   const mode: WorkspaceSearchMode = bestMatches && status.ranked === true ? 'ranked' : 'literal';
   const query = useMemo(() => ({ text, matchCase, wholeWord }), [text, matchCase, wholeWord]);
-  const { result, searching } = useWorkspaceSearch(index, status.generation, query, mode);
+  const searchAll = scope !== null && scope.all && scope.others.length > 0;
+
+  const sources = useMemo<readonly Source[]>(() => {
+    const own: Source = {
+      key: OPEN_WORKSPACE,
+      workspaceId: null,
+      name: scope?.workspaceName ?? '',
+      index,
+      status,
+      state: index ? 'open' : 'unavailable',
+    };
+    if (!searchAll || !scope) return [own];
+    return [
+      own,
+      ...scope.others.map((other) => ({
+        key: other.workspaceId,
+        workspaceId: other.workspaceId,
+        name: other.name,
+        index: other.index,
+        status: other.status,
+        state: other.state,
+      })),
+    ];
+  }, [index, status, scope, searchAll]);
+  const searchSources = useMemo<readonly WorkspaceSearchSource[]>(
+    () =>
+      sources.map((source) => ({
+        key: source.key,
+        index: source.index,
+        generation: source.status.generation,
+      })),
+    [sources],
+  );
+  const states = useWorkspacesSearch(searchSources, query, mode);
+  const own = states.get(OPEN_WORKSPACE);
 
   useEffect(() => {
     if (focusRequest === 0) return;
@@ -133,25 +283,66 @@ export function WorkspaceSearchPanel({
   // A new query starts with every document expanded.
   useEffect(() => {
     setCollapsed(new Set());
-  }, [text, matchCase, wholeWord, mode]);
+  }, [text, matchCase, wholeWord, mode, searchAll]);
+
+  const groups = useMemo<Group[]>(
+    () =>
+      sources.flatMap((source) => {
+        const result = states.get(source.key)?.result;
+        return result && result.documents.length > 0 ? [{ source, result }] : [];
+      }),
+    [sources, states],
+  );
 
   const rows = useMemo<Row[]>(() => {
     const flat: Row[] = [];
-    for (const [position, document] of (result?.documents ?? []).entries()) {
-      flat.push({ kind: 'document', key: `d:${document.path}`, document, position });
-      if (collapsed.has(document.path)) continue;
-      document.matches.forEach((match, matchPosition) =>
+    const base = searchAll ? 2 : 1;
+    for (const [groupPosition, group] of groups.entries()) {
+      let parentKey: string | null = null;
+      if (searchAll) {
+        parentKey = `w:${group.source.key}`;
         flat.push({
-          kind: 'line',
-          key: `l:${document.path}:${matchPosition}`,
+          kind: 'workspace',
+          key: parentKey,
+          group,
+          level: 1,
+          position: groupPosition,
+          setSize: groups.length,
+          parentKey: null,
+        });
+        if (collapsed.has(parentKey)) continue;
+      }
+      const { documents } = group.result;
+      for (const [position, document] of documents.entries()) {
+        const documentKey = `d:${group.source.key}:${document.path}`;
+        flat.push({
+          kind: 'document',
+          key: documentKey,
+          group,
           document,
-          match,
-          position: matchPosition,
-        }),
-      );
+          level: base,
+          position,
+          setSize: documents.length,
+          parentKey,
+        });
+        if (collapsed.has(documentKey)) continue;
+        document.matches.forEach((match, matchPosition) =>
+          flat.push({
+            kind: 'line',
+            key: `l:${group.source.key}:${document.path}:${matchPosition}`,
+            group,
+            document,
+            match,
+            level: base + 1,
+            position: matchPosition,
+            setSize: document.matches.length,
+            parentKey: documentKey,
+          }),
+        );
+      }
     }
     return flat;
-  }, [result, collapsed]);
+  }, [groups, collapsed, searchAll]);
 
   const tabStop = rows.some((row) => row.key === focusedKey) ? focusedKey : (rows[0]?.key ?? null);
 
@@ -160,24 +351,36 @@ export function WorkspaceSearchPanel({
     rowRefs.current.get(key)?.focus();
   };
 
-  const open = (document: WorkspaceSearchDocument, match: WorkspaceSearchLineMatch | null) =>
-    mode === 'ranked'
-      ? // Find lands on the word the passage matched; ranking ignores case and word edges.
-        onOpen({
-          path: document.path,
-          match,
-          query: matchedWord(match ?? document.matches[0] ?? null, text),
-          matchCase: false,
-          wholeWord: false,
-        })
-      : onOpen({ path: document.path, match, query: text, matchCase, wholeWord });
+  const open = (
+    group: Group,
+    document: WorkspaceSearchDocument,
+    match: WorkspaceSearchLineMatch | null,
+  ) => {
+    const where = group.source.workspaceId ? { workspaceId: group.source.workspaceId } : {};
+    onOpen(
+      mode === 'ranked'
+        ? // Find lands on the word the passage matched; ranking ignores case and word edges.
+          {
+            ...where,
+            path: document.path,
+            match,
+            query: matchedWord(match ?? document.matches[0] ?? null, text),
+            matchCase: false,
+            wholeWord: false,
+          }
+        : { ...where, path: document.path, match, query: text, matchCase, wholeWord },
+    );
+  };
 
-  const toggle = (path: string, expand?: boolean) =>
+  const expandable = (row: Row) =>
+    row.kind === 'workspace' || (row.kind === 'document' && row.document.matches.length > 0);
+
+  const toggle = (key: string, expand?: boolean) =>
     setCollapsed((current) => {
       const next = new Set(current);
-      const shouldExpand = expand ?? next.has(path);
-      if (shouldExpand) next.delete(path);
-      else next.add(path);
+      const shouldExpand = expand ?? next.has(key);
+      if (shouldExpand) next.delete(key);
+      else next.add(key);
       return next;
     });
 
@@ -185,8 +388,8 @@ export function WorkspaceSearchPanel({
     const position = rows.findIndex((row) => row.key === tabStop);
     const row = rows[position];
     if (!row) return;
-    const isExpandable = row.kind === 'document' && row.document.matches.length > 0;
-    const expanded = row.kind === 'document' && !collapsed.has(row.document.path);
+    const isExpandable = expandable(row);
+    const expanded = isExpandable && !collapsed.has(row.key);
     switch (event.key) {
       case 'ArrowDown':
         if (position < rows.length - 1) focusRow(rows[position + 1]!.key);
@@ -201,16 +404,17 @@ export function WorkspaceSearchPanel({
         focusRow(rows[rows.length - 1]!.key);
         break;
       case 'ArrowRight':
-        if (isExpandable && !expanded) toggle(row.document.path, true);
+        if (isExpandable && !expanded) toggle(row.key, true);
         else if (isExpandable && rows[position + 1]) focusRow(rows[position + 1]!.key);
         break;
       case 'ArrowLeft':
-        if (row.kind === 'line') focusRow(`d:${row.document.path}`);
-        else if (isExpandable && expanded) toggle(row.document.path, false);
+        if (isExpandable && expanded) toggle(row.key, false);
+        else if (row.parentKey) focusRow(row.parentKey);
         break;
       case 'Enter':
       case ' ':
-        open(row.document, row.kind === 'line' ? row.match : null);
+        if (row.kind === 'workspace') toggle(row.key);
+        else open(row.group, row.document, row.kind === 'line' ? row.match : null);
         break;
       default:
         return;
@@ -218,14 +422,15 @@ export function WorkspaceSearchPanel({
     event.preventDefault();
   };
 
-  const documentCount = result?.documents.length ?? 0;
+  const searchLabel = searchAll ? 'Search all workspaces' : 'Search workspace';
 
   return (
     <section
       className="db-search-panel"
       hidden={hidden}
-      aria-label="Search workspace"
+      aria-label={searchLabel}
       data-search-mode={mode}
+      data-search-scope={searchAll ? 'all' : 'workspace'}
       data-index-persistence={status.persistence ?? 'memory'}
     >
       <div className="db-explorer-toolbar">
@@ -247,8 +452,8 @@ export function WorkspaceSearchPanel({
           ref={inputRef}
           className="db-search-input"
           type="search"
-          aria-label="Search workspace"
-          placeholder="Search"
+          aria-label={searchLabel}
+          placeholder={searchAll ? 'Search all workspaces' : 'Search'}
           spellCheck={false}
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -293,12 +498,34 @@ export function WorkspaceSearchPanel({
             ≈
           </button>
         )}
+        {scope && scope.others.length > 0 && (
+          <button
+            type="button"
+            className="db-search-toggle db-search-toggle--scope"
+            aria-pressed={scope.all}
+            aria-label="All workspaces"
+            title="All workspaces: search every workspace on this device, not only the open one"
+            onClick={() => scope.onAllChange(!scope.all)}
+          >
+            <AllWorkspacesIcon />
+          </button>
+        )}
       </div>
       <p className="db-search-status" role="status">
-        {statusText(index, status, text, result, searching, mode, semantic)}
+        {searchAll
+          ? allStatusText(sources, states, text, mode)
+          : statusText(
+              index,
+              status,
+              text,
+              own?.result ?? null,
+              own?.searching ?? false,
+              mode,
+              semantic,
+            )}
       </p>
       <div
-        className="db-search-results"
+        className={searchAll ? 'db-search-results db-search-results--grouped' : 'db-search-results'}
         role="tree"
         aria-label="Search results"
         onKeyDown={onTreeKeyDown}
@@ -312,31 +539,55 @@ export function WorkspaceSearchPanel({
             role: 'treeitem',
             tabIndex: row.key === tabStop ? 0 : -1,
             onFocus: () => setFocusedKey(row.key),
+            'aria-level': row.level,
+            'aria-setsize': row.setSize,
+            'aria-posinset': row.position + 1,
           } as const;
+          if (row.kind === 'workspace') {
+            const { source, result } = row.group;
+            return (
+              <div
+                key={row.key}
+                {...common}
+                className="db-search-workspace"
+                aria-expanded={!collapsed.has(row.key)}
+                data-open-workspace={source.workspaceId === null ? 'true' : undefined}
+                onClick={() => toggle(row.key)}
+              >
+                <span className="db-search-chevron" aria-hidden="true">
+                  <DisclosureIcon />
+                </span>
+                <span className="db-search-workspace-name">{source.name}</span>
+                <span
+                  className="db-search-count"
+                  aria-label={plural(result.totalMatches, mode === 'ranked' ? 'passage' : 'match')}
+                >
+                  {result.totalMatches}
+                </span>
+              </div>
+            );
+          }
           if (row.kind === 'document') {
-            const { document } = row;
-            const expandable = document.matches.length > 0;
-            const expanded = expandable && !collapsed.has(document.path);
+            const { document, group } = row;
+            const hasMatches = document.matches.length > 0;
+            const expanded = hasMatches && !collapsed.has(row.key);
             return (
               <div
                 key={row.key}
                 {...common}
                 className="db-search-document"
-                aria-level={1}
-                aria-setsize={documentCount}
-                aria-posinset={row.position + 1}
-                aria-expanded={expandable ? expanded : undefined}
-                onClick={() => open(document, null)}
+                aria-expanded={hasMatches ? expanded : undefined}
+                onClick={() => open(group, document, null)}
               >
                 <span
                   className="db-search-chevron"
                   aria-hidden="true"
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (expandable) toggle(document.path);
+                    if (hasMatches) toggle(row.key);
                   }}
                 >
-                  {expandable ? <DisclosureIcon /> : null}
+                  {hasMatches ? <DisclosureIcon /> : null}
                 </span>
                 <span className="db-search-document-title">
                   <HighlightedText text={document.title} ranges={document.titleRanges} />
@@ -353,16 +604,13 @@ export function WorkspaceSearchPanel({
               </div>
             );
           }
-          const { match, document } = row;
+          const { match, document, group } = row;
           return (
             <div
               key={row.key}
               {...common}
               className="db-search-line"
-              aria-level={2}
-              aria-setsize={document.matches.length}
-              aria-posinset={row.position + 1}
-              onClick={() => open(document, match)}
+              onClick={() => open(group, document, match)}
             >
               <span className="db-search-line-number">{match.line}</span>
               <span className="db-search-snippet">
@@ -372,7 +620,7 @@ export function WorkspaceSearchPanel({
           );
         })}
       </div>
-      {(result?.documents ?? []).some((document) => document.moreMatches) && (
+      {groups.some((group) => group.result.documents.some((document) => document.moreMatches)) && (
         <p className="db-search-more">Some documents have more matches; open them to see all.</p>
       )}
     </section>

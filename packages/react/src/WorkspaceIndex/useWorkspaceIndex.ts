@@ -83,14 +83,14 @@ export interface WorkspaceIndexOptions {
   readonly semanticEnabled?: boolean;
 }
 
-type WorkspaceIndexModule = typeof import('@bendyline/docblocks/workspace-index');
+export type WorkspaceIndexModule = typeof import('@bendyline/docblocks/workspace-index');
 
 /**
  * The worker-backed engine with its larger limits, or null to index in page
  * memory as before. A worker that cannot start or open its store falls back
  * to the in-memory engine under page-sized text limits.
  */
-function workerStore(
+export function workerStore(
   module: WorkspaceIndexModule,
   option: WorkspaceIndexWorkerOption,
   workspaceId: string,
@@ -139,7 +139,7 @@ function requestPersistentStorage(): void {
 }
 
 let indexModule: Promise<WorkspaceIndexModule> | null = null;
-function loadWorkspaceIndexModule(): Promise<WorkspaceIndexModule> {
+export function loadWorkspaceIndexModule(): Promise<WorkspaceIndexModule> {
   indexModule ??= import('@bendyline/docblocks/workspace-index');
   return indexModule;
 }
@@ -148,7 +148,7 @@ const IDLE_START_TIMEOUT_MS = 3_000;
 const TOKENIZER_TIMEOUT_MS = 5_000;
 
 /** The embedder's tokenizer, or null when it has none, fails, or is slow: never blocks indexing long. */
-async function embedderTokenizer(
+export async function embedderTokenizer(
   embedder: WorkspaceIndexEmbedder | null,
 ): Promise<{ readonly definition: string; readonly config: string } | null> {
   if (!embedder?.tokenizer) return null;

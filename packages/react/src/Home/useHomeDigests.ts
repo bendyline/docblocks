@@ -8,8 +8,9 @@
  *   made, and are refreshed one at a time in the background while a page that
  *   shows them is open: a short-lived index over storage opened without any
  *   prompt, given a time budget, then disposed. A workspace that cannot be
- *   opened silently (a browser folder whose permission lapsed) keeps its last
- *   digest until it is next opened.
+ *   opened silently (a browser folder whose permission lapsed) or read keeps
+ *   its last digest and is marked with why, so a page can offer to ask for
+ *   access or to try again.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -29,12 +30,22 @@ export interface DigestWorkspace {
   readonly name: string;
 }
 
+/**
+ * Why the last background read of a workspace came back with nothing: its
+ * storage needs the person's permission first (a browser folder whose grant
+ * lapsed), or it could not be read (missing, failed, or out of time).
+ */
+export type WorkspaceReadProblem = 'needs-permission' | 'unreadable';
+
 export interface WorkspaceSummary {
   readonly workspaceId: string;
   readonly name: string;
+  /** Null until it is first read: it waits its turn while `problem` is null. */
   readonly digest: HomeDigest | null;
   /** Being read in the background now. */
   readonly refreshing: boolean;
+  /** Set when the last read failed; any digest shown is from before it. */
+  readonly problem: WorkspaceReadProblem | null;
 }
 
 export interface HomeDigestSources {
@@ -42,12 +53,20 @@ export interface HomeDigestSources {
   listWorkspaces(): Promise<readonly DigestWorkspace[]>;
   /**
    * Storage for a workspace that is not open, opened without asking the
-   * person anything; null when that is not possible. The caller releases it.
+   * person anything; null when only the person's permission would open it.
+   * Rejects when it cannot be opened at all. The caller releases it.
    */
   openSilently(workspaceId: string): Promise<{
     readonly provider: FileSystemProvider;
     release(): Promise<void>;
   } | null>;
+}
+
+function withoutKey<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
 }
 
 /** How long one background read may take before it is given up. */
@@ -128,9 +147,10 @@ export interface HomeDigests {
    */
   readonly amend: (workspaceId: string, change: (digest: HomeDigest) => HomeDigest) => void;
   /**
-   * Read a workspace again soon, after a change made to it from here that its
-   * digest cannot be amended for (a document filed into it). Its digest shows
-   * until the new one is read.
+   * Read a workspace again soon: after a change made to it from here that its
+   * digest cannot be amended for (a document filed into it), or once a read
+   * that failed may now succeed (the person allowed access, or asked to try
+   * again). Its digest shows until the new one is read.
    */
   readonly refresh: (workspaceId: string) => void;
 }
@@ -149,9 +169,14 @@ export function useHomeDigests(input: {
   const [workspaces, setWorkspaces] = useState<readonly DigestWorkspace[]>([]);
   const [stored, setStored] = useState<ReadonlyMap<string, HomeDigest>>(new Map());
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [problems, setProblems] = useState<ReadonlyMap<string, WorkspaceReadProblem>>(new Map());
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
   const attempted = useRef(new Set<string>());
+  /** The read under way, so it can be stopped. */
+  const reading = useRef<{ readonly workspaceId: string; readonly abort: AbortController } | null>(
+    null,
+  );
   /** Amendments made to each workspace's digest, so a read begun before one is not kept over it. */
   const amendments = useRef(new Map<string, number>());
 
@@ -169,6 +194,7 @@ export function useHomeDigests(input: {
 
   const refresh = useCallback<HomeDigests['refresh']>((workspaceId) => {
     attempted.current.delete(workspaceId);
+    setProblems((current) => withoutKey(current, workspaceId));
     // A read already under way may not have seen the change: it is not kept.
     amendments.current.set(workspaceId, (amendments.current.get(workspaceId) ?? 0) + 1);
     setStored((current) => {
@@ -235,39 +261,77 @@ export function useHomeDigests(input: {
     const next = workspaces.find((workspace) => {
       if (workspace.id === activeWorkspaceId || attempted.current.has(workspace.id)) return false;
       const digest = stored.get(workspace.id);
-      return !digest || now - Date.parse(digest.madeAt) > FRESH_MS;
+      // A digest made before recent documents were kept has none to show yet.
+      return !digest || !digest.recent || now - Date.parse(digest.madeAt) > FRESH_MS;
     });
     if (!next) return;
     attempted.current.add(next.id);
-    setRefreshing(next.id);
     const abort = new AbortController();
+    const read = { workspaceId: next.id, abort };
+    reading.current = read;
+    setRefreshing(next.id);
     const amendedBefore = amendments.current.get(next.id) ?? 0;
+    const settle = (problem: WorkspaceReadProblem | null) => {
+      if (abort.signal.aborted) return;
+      setProblems((current) =>
+        problem ? new Map(current).set(next.id, problem) : withoutKey(current, next.id),
+      );
+    };
     void (async () => {
       let opened: Awaited<ReturnType<HomeDigestSources['openSilently']>> = null;
       try {
         opened = await sourcesRef.current.openSilently(next.id);
-        if (!opened || abort.signal.aborted) return;
+        if (abort.signal.aborted) return;
+        if (!opened) {
+          settle('needs-permission');
+          return;
+        }
         const digest = await digestWorkspaceOnce(next.id, opened.provider, {
           signal: abort.signal,
         });
-        // A tick made while this read ran may be missing from what it saw.
-        const amendedSince = (amendments.current.get(next.id) ?? 0) !== amendedBefore;
-        if (digest && !abort.signal.aborted && !amendedSince) {
-          await writeWorkspaceDigest(next.id, digest).catch(() => undefined);
-          setStored((current) => new Map(current).set(next.id, digest));
+        if (abort.signal.aborted) return;
+        if (!digest) {
+          settle('unreadable');
+          return;
         }
+        // A tick made while this read ran may be missing from what it saw: read it again.
+        if ((amendments.current.get(next.id) ?? 0) !== amendedBefore) {
+          attempted.current.delete(next.id);
+          return;
+        }
+        await writeWorkspaceDigest(next.id, digest).catch(() => undefined);
+        setStored((current) => new Map(current).set(next.id, digest));
+        settle(null);
       } catch {
         // A workspace that cannot be read keeps its last digest.
+        settle('unreadable');
       } finally {
         await opened?.release().catch(() => undefined);
-        if (!abort.signal.aborted) setRefreshing(null);
+        if (reading.current === read) {
+          reading.current = null;
+          setRefreshing(null);
+        }
       }
     })();
+    // No cleanup: this effect runs again as `refreshing` changes, and the read
+    // it began must outlive that. Reads stop in the effect below.
+  }, [enabled, refreshOthers, refreshing, workspaces, stored, activeWorkspaceId]);
+
+  // Stop the read under way when no page shows other workspaces any more, or
+  // Home goes away (StrictMode's rehearsal too); that workspace is read again
+  // in full the next time one shows.
+  useEffect(() => {
+    if (!enabled || !refreshOthers) return;
+    const tried = attempted.current;
     return () => {
-      abort.abort();
+      const read = reading.current;
+      if (!read) return;
+      reading.current = null;
+      read.abort.abort();
+      tried.delete(read.workspaceId);
       setRefreshing(null);
     };
-  }, [enabled, refreshOthers, refreshing, workspaces, stored, activeWorkspaceId]);
+  }, [enabled, refreshOthers]);
 
   const summaries = useMemo(
     () =>
@@ -278,8 +342,9 @@ export function useHomeDigests(input: {
           name: workspace.name,
           digest: stored.get(workspace.id) ?? null,
           refreshing: refreshing === workspace.id,
+          problem: problems.get(workspace.id) ?? null,
         })),
-    [workspaces, stored, refreshing, activeWorkspaceId],
+    [workspaces, stored, refreshing, problems, activeWorkspaceId],
   );
   return useMemo(() => ({ summaries, amend, refresh }), [summaries, amend, refresh]);
 }

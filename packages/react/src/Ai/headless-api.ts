@@ -72,15 +72,34 @@ export { MAX_NARRATION_CHARACTERS } from '../Speech/narration-text.js';
 // Pictures
 export {
   drawDiagram,
+  drawIdea,
   findIdeas,
+  illustrateDocument,
   realizeDiagram,
   startIllustrationRun,
+  usableDesignModel,
   type DiagramOutcome,
+  type DrawIdeaOptions,
   type FindIdeasOutcome,
+  type IdeaToDraw,
+  type IllustratedPick,
+  type IllustrateDocumentEvent,
+  type IllustrateDocumentOptions,
+  type IllustrateDocumentResult,
   type IllustrationEvent,
   type IllustrationRun,
 } from './illustrate-pipeline.js';
 export { promptBudget, type PlanPick, type PromptBudget } from './illustrate-prompts.js';
+export {
+  PICTURE_MIN_SCORE,
+  WORDS_PER_PICTURE,
+  buildPictureRatingRequest,
+  parsePictureRating,
+  pictureAllowance,
+  ratePicture,
+  type PictureRating,
+  type PictureRatingOutcome,
+} from './picture-rating.js';
 export { segmentPassages, type Passage } from './illustrate-passages.js';
 export {
   ILLUSTRATION_MIN_CONTEXT,
@@ -121,8 +140,28 @@ export {
 // Presentations
 export {
   refinePresentationPlan,
+  suggestDocumentSlides,
   type RefinePresentationOptions,
+  type SuggestDocumentSlidesOptions,
+  type SuggestDocumentSlidesResult,
 } from '../Presentation/presentation-ai.js';
 
 // Narration
 export { rewriteNarration } from '../Speech/narration-rewrite.js';
+
+// Auto-create presentation video: the steps above, run one after another
+export {
+  AUTO_VIDEO_DENSITY,
+  AUTO_VIDEO_MIN_VISUALS,
+  AUTO_VIDEO_STEPS,
+  AUTO_VIDEO_STEP_LABELS,
+  presentationProblem,
+  runAutoVideo,
+  type AutoVideoDocument,
+  type AutoVideoEvent,
+  type AutoVideoOptions,
+  type AutoVideoPorts,
+  type AutoVideoResult,
+  type AutoVideoStep,
+  type AutoVideoStepReport,
+} from '../AutoVideo/auto-video-pipeline.js';

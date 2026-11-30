@@ -167,6 +167,12 @@ file, retry without redownload, and malformed manifests.
   segments from Squisq's narration script — headings and lines each become a
   sentence; fenced code, study cards and slide summaries are skipped — and streams them into a progressive Web
   Audio player using Gezel's auto-play rule.
+- **Generate narration** (`Speech/generate-narration.ts`) narrates the whole
+  document and saves it as a recorded take is saved. The sidecar's
+  `generator` names DocBlocks' engine (`method: 'tts'`) and the voice that
+  spoke it, so **Auto-create presentation video** (see
+  [presentations.md](presentations.md)) can keep a take made with the voice it
+  would use, and always keeps one a person recorded.
 - **Settings → Speech** downloads, updates, removes and chooses models, picks the voice
   and speed, and previews the voice. Model downloads continue while Settings is
   closed; reopening restores progress, cancellation and any download failure.

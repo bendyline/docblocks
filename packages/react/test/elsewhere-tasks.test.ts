@@ -127,6 +127,30 @@ describe('Ticking off a task in another workspace', () => {
       completedOn: TODAY,
       lastModified: now.toISOString(),
     });
+    // A digest made before recent documents were kept is left without them.
+    expect(amended.recent).to.equal(undefined);
+  });
+
+  it('puts the task at the front of recently edited documents, where it moved', async () => {
+    const ws = await workspace({
+      'Chores/.docblocks/folder.json': '{"version":1,"kind":"tasks"}',
+      'Chores/Active/Paint.md': '---\ndue: 2026-11-24\n---\n',
+    });
+    const item = task({ path: p('Chores/Active/Paint.md'), due: TODAY });
+    const change = await toggleTaskElsewhere(ws.provider, item, TODAY);
+    const now = new Date('2026-11-24T10:00:00.000Z');
+    const recent = [
+      'Notes/a.md',
+      'Chores/Active/Paint.md',
+      'Notes/b.md',
+      'Notes/c.md',
+      'Notes/d.md',
+    ].map((path) => ({ path, title: path, lastModified: '2026-11-23T09:00:00.000Z' }));
+    const amended = amendDigestAfterToggle({ ...digest([item]), recent }, item, change, TODAY, now);
+    expect(amended.recent).to.deep.equal([
+      { path: 'Chores/Done/Paint.md', title: 'Paint', lastModified: now.toISOString() },
+      ...recent.filter((document) => document.path !== 'Chores/Active/Paint.md'),
+    ]);
   });
 
   it('adds the next occurrence of a repeating task, due again with nothing ticked', async () => {

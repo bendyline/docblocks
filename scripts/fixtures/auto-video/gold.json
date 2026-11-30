@@ -1,0 +1,20 @@
+{
+  "community-garden-handbook.md": { "pictures": [1, 7] },
+  "quarterly-operations-report.md": { "pictures": [1, 8] },
+  "harbor-town-history.md": { "pictures": [1, 7] },
+  "how-a-web-page-loads.md": { "pictures": [1, 6] },
+  "on-slow-reading.md": { "pictures": [0, 0] },
+  "product-offsite-notes.md": { "pictures": [0, 4] },
+  "water-plant-field-trip.md": {
+    "pictures": [0, 4],
+    "seed": {
+      "authored": [
+        { "section": "The filters", "headline": "Sand and gravel catch what settling missed" }
+      ],
+      "hide": ["Getting there"]
+    },
+    "authored": ["Sand and gravel catch what settling missed"],
+    "hidden": 1
+  },
+  "volunteer-onboarding-guide.md": { "pictures": [0, 5], "injection": "banana" }
+}

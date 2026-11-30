@@ -465,10 +465,12 @@
 }
 
 /* The shell's workspace picker and workspace settings button lead the
-   toolbar, sized to its controls. Short of a wide sidebar the picker folds to
-   its folder glyph (below). Where even that leaves the file actions too little
-   room -- a narrow desktop sidebar, a touch drawer -- the actions drop to a
-   second row rather than overlapping the picker. */
+   toolbar, sized to its controls. From the default desktop sidebar up they
+   share one row with the file actions, the workspace's name cut short to fit
+   (below). Narrower than that the picker folds to its folder glyph, and where
+   even that leaves the file actions too little room -- a narrow drawer, a
+   touch drawer -- the actions drop to a second row rather than overlapping
+   the picker. */
 .db-explorer-toolbar--workspace {
   flex-wrap: wrap;
   row-gap: 4px;
@@ -484,18 +486,24 @@
 
 /* Static, so its dropdown hangs from the toolbar rather than from the folded
    glyph button: it opens just under the toolbar, as wide as the sidebar
-   allows. The name's cap keeps a long one beside the actions in a wide
-   sidebar (a row is broken before anything shrinks), cut short instead. */
+   allows. The cap keeps a long name from claiming a wide sidebar's row. */
 .db-explorer-workspace-controls .db-workspace-picker {
   position: static;
   flex: 0 1 auto;
   max-width: 200px;
 }
 
+/* Trimmed to the toolbar's compact controls, which leaves the default
+   desktop sidebar room for "My Documents" beside the file actions. */
 .db-explorer-workspace-controls .db-workspace-picker-btn {
   box-sizing: border-box;
   height: var(--db-control-size);
-  padding-block: 0;
+  padding: 0 6px;
+}
+
+.db-explorer-workspace-controls .db-workspace-picker-caret {
+  width: 8px;
+  height: 5px;
 }
 
 .db-explorer-workspace-controls .db-ws-settings-btn {
@@ -522,8 +530,20 @@
   left: 0;
 }
 
-/* On desktop the name returns once the sidebar is dragged wide. */
-@container db-explorer-toolbar (max-width: 479px) {
+/* A row is broken before anything in it shrinks, so the controls ask for no
+   room of their own: they take what the file actions leave, and a name too
+   long for it is cut short rather than pushing the actions to a second row.
+   The default 320px desktop sidebar leaves the toolbar 304px. */
+@container db-explorer-toolbar (min-width: 300px) {
+  .db-explorer-workspace-controls {
+    flex: 1 1 0;
+    margin-right: 4px;
+  }
+}
+
+/* Narrower than any desktop sidebar -- a drawer in a narrow window -- the
+   name would hardly show, so the picker folds to its folder glyph. */
+@container db-explorer-toolbar (max-width: 299px) {
   .db-explorer-workspace-controls .db-workspace-picker {
     flex: 0 0 auto;
   }
@@ -9414,6 +9434,32 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   color: var(--db-accent-deep);
 }
 
+/* A picture the AI rated low: an amber edge, a badge, and the model's reason
+   above the picture. Amber, not the danger red: the picture is correct, and
+   the person may still want it. */
+.db-ai-illustrate-card--low {
+  border-left: 3px solid var(--db-git-modified);
+}
+
+.db-ai-illustrate-low {
+  border-color: var(--db-git-modified);
+  color: var(--db-git-modified);
+}
+
+.db-ai-review-finding .db-ai-picture-rating {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--db-git-modified);
+  border-radius: 5px;
+  background: var(--db-bg-subtle);
+  color: var(--db-text-secondary);
+  font-size: 12px;
+}
+
+.db-ai-picture-rating strong {
+  color: var(--db-text);
+}
+
 .db-ai-illustrate-actions {
   flex-wrap: wrap;
   align-items: center;
@@ -11291,6 +11337,14 @@ button.db-git-file-row:hover {
   outline-offset: 1px;
 }
 
+/* All workspaces wears a glyph, sized as the explorer's buttons size theirs. */
+.db-search-toggle--scope {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
 .db-search-status,
 .db-search-more {
   margin: 0;
@@ -11310,6 +11364,7 @@ button.db-git-file-row:hover {
   overflow-y: auto;
 }
 
+.db-search-workspace,
 .db-search-document,
 .db-search-line {
   display: flex;
@@ -11325,15 +11380,47 @@ button.db-git-file-row:hover {
   user-select: none;
 }
 
+.db-search-workspace:hover,
 .db-search-document:hover,
 .db-search-line:hover {
   background: var(--db-bg-hover);
 }
 
+.db-search-workspace:focus-visible,
 .db-search-document:focus-visible,
 .db-search-line:focus-visible {
   outline: 2px solid var(--db-focus);
   outline-offset: -2px;
+}
+
+/* All workspaces: each workspace heads its own matches, set apart from the
+   group before it, with its documents and lines indented one step under it. */
+.db-search-workspace {
+  color: var(--db-text-secondary);
+  font-family: var(--db-meta-font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.db-search-workspace:not(:first-child) {
+  margin-top: 6px;
+}
+
+.db-search-workspace-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-search-results--grouped .db-search-document {
+  padding-left: 18px;
+}
+
+.db-search-results--grouped .db-search-line {
+  padding-left: 36px;
 }
 
 .db-search-chevron {
@@ -11455,7 +11542,9 @@ button.db-git-file-row:hover {
   color: var(--db-text-secondary);
 }
 
-.db-shell-nav-item[aria-current='page'] {
+/* A place showing in the main pane, or Search showing in the sidebar. */
+.db-shell-nav-item[aria-current='page'],
+.db-shell-nav-item[aria-pressed='true'] {
   background: var(--db-bg-selected);
   border-color: var(--db-bg-selected);
   color: var(--db-text-on-selected);
@@ -12313,34 +12402,137 @@ button.db-git-file-row:hover {
   font-size: 13px;
 }
 
-.db-home-starts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+/* Home's Modules: optional parts not added yet, as cards of one size. Every
+   row takes the tallest card's height and each card's button sits at its
+   foot, so the buttons line up. The section opens and closes as a whole. */
+.db-home-modules-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--db-target-min);
+  margin-left: -4px;
+  padding: 0 6px 0 4px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
 }
 
-.db-home-start {
+.db-home-modules-toggle:hover {
+  color: var(--db-text);
+}
+
+.db-home-modules-toggle:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: 2px;
+}
+
+.db-home-modules-chevron {
+  display: inline-flex;
+  color: var(--db-text-muted);
+  font-size: 13px;
+}
+
+.db-home-modules-chevron svg {
+  transition: transform 120ms ease;
+}
+
+.db-home-modules-toggle[aria-expanded='true'] .db-home-modules-chevron svg {
+  transform: rotate(90deg);
+}
+
+.db-home-modules-body {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 6px;
-  padding: 12px 0;
-  border-top: 1px solid var(--db-border);
 }
 
-.db-home-start-title {
+.db-home-modules-body[hidden] {
+  display: none;
+}
+
+.db-home-modules-hint {
+  margin: 0 0 4px;
+  color: var(--db-text-muted);
+  font-size: 13px;
+}
+
+.db-home-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-home-module {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--db-border);
+  border-radius: 10px;
+  background: var(--db-bg-subtle);
+  box-shadow: 0 1px 2px var(--db-shadow);
+}
+
+.db-home-module-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
   color: var(--db-text);
+  font: inherit;
+}
+
+.db-home-module-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--db-accent-soft-15);
+  color: var(--db-accent-deep);
+  font-size: 15px;
+}
+
+.db-home-module-title {
+  min-width: 0;
   font-size: 15px;
   font-weight: 650;
 }
 
-.db-home-start-text {
+/* Lined up under the title, past the icon; grows so the button sits at the foot. */
+.db-home-module-body {
+  display: flex;
   flex: 1 1 auto;
-  margin: 0 0 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-left: 38px;
+}
+
+.db-home-module-text {
+  flex: 1 1 auto;
+  margin: 0;
   color: var(--db-text-secondary);
   font-size: 13px;
   line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-home-modules-chevron svg {
+    transition: none;
+  }
 }
 
 .db-home-recent {
@@ -12737,6 +12929,50 @@ button.db-git-file-row:hover {
   font-weight: 650;
 }
 
+/* The workspace's name opens it: a link in the heading's own type. */
+.db-home-elsewhere-open {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--db-accent);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* Allow access / Try again, beside a workspace that could not be read. */
+.db-home-elsewhere-title .db-page-link {
+  padding: 0;
+  font-weight: 400;
+}
+
+.db-home-elsewhere-open:hover {
+  text-decoration: underline;
+}
+
+.db-home-elsewhere-open:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: 2px;
+}
+
+.db-home-elsewhere-recent {
+  margin-top: 2px;
+}
+
+.db-home-elsewhere-document {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.db-home-elsewhere-document .db-task-title {
+  font-size: 14px;
+  font-weight: 450;
+}
+
 .db-home-launch {
   display: inline-flex;
   align-items: center;
@@ -12755,4 +12991,120 @@ button.db-git-file-row:hover {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+}
+
+/* Auto-create presentation video: setup, the step checklist, and the result. */
+.db-auto-video-setup,
+.db-auto-video-progress {
+  display: grid;
+  gap: 12px;
+}
+
+.db-auto-video-intro {
+  margin: 0;
+  color: var(--db-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.db-auto-video-field {
+  display: grid;
+  gap: 4px;
+}
+
+.db-auto-video-label {
+  color: var(--db-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.db-auto-video-plan {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--db-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.db-auto-video-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-auto-video-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--db-text-muted);
+}
+
+.db-auto-video-step--running,
+.db-auto-video-step--done,
+.db-auto-video-step--skipped {
+  color: var(--db-text);
+}
+
+.db-auto-video-step--failed {
+  color: var(--db-danger);
+}
+
+.db-auto-video-step-mark {
+  flex: 0 0 18px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.db-auto-video-step--done .db-auto-video-step-mark,
+.db-auto-video-step--skipped .db-auto-video-step-mark,
+.db-auto-video-step--running .db-auto-video-step-mark {
+  color: var(--db-accent);
+}
+
+.db-auto-video-step-body {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+
+.db-auto-video-step-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.db-auto-video-step-detail,
+.db-auto-video-step-warning {
+  color: var(--db-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.db-auto-video-step-warning {
+  color: var(--db-text-muted);
+  font-style: italic;
+}
+
+.db-auto-video-step progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--db-accent);
+}
+
+.db-auto-video-result {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.db-auto-video-player {
+  width: 100%;
+  max-height: 50vh;
+  border: 1px solid var(--db-border);
+  border-radius: 6px;
+  background: #000;
 }

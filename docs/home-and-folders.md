@@ -73,9 +73,9 @@ folder when it holds `<folder>/.docblocks/folder.json`:
   conflict copies follow it.
 - A repeating task stays in Done when finished, and a fresh copy (checklist
   cleared, next due date) is created where it was.
-- A tasks folder is set up from Home ("Add a tasks folder", which reuses one
-  that exists), from a folder's right-click menu, or as a new list from the
-  New document gallery's "Tasks folder" card, which makes `Tasks` (or
+- A tasks folder is set up from Home's Modules ("Add a tasks folder", which
+  reuses one that exists), from a folder's right-click menu, or as a new list
+  from the New document gallery's "Tasks folder" card, which makes `Tasks` (or
   `Tasks 2`, …) inside the folder the gallery was opened for
   (`PageActions.createKindFolder`). The card is offered only where the pages
   work, which is wherever the workspace keeps an index.
@@ -160,7 +160,9 @@ service holds. `WorkspaceIndexStatus.upgrading` counts what is left.
 ## The shell
 
 - **Places.** Icon buttons right after the app menu in the sidebar header
-  (`packages/react/src/Home/ShellNav.tsx`): Home always, Tasks once there is a
+  (`packages/react/src/Home/ShellNav.tsx`): Home always, then Search (which
+  shows in the sidebar, pressed while it does, and can cover every workspace:
+  see [`workspace-search.md`](workspace-search.md)), Tasks once there is a
   tasks folder or a dated document, Ask whenever AI is on, then each journal
   and Unfiled drawer (a chats folder has no button: Ask is its page). Each
   button's tooltip and accessible name give its label and any count (tasks
@@ -193,6 +195,21 @@ service holds. `WorkspaceIndexStatus.upgrading` counts what is left.
 - **Launch.** DocBlocks reopens the last document. A checkbox on Home ("Show
   Home when DocBlocks opens", `preferences/launch-view.ts`) opens Home
   instead; an explicit link or open request still wins.
+- **Modules.** The last section of Home (`Home/HomeModules.tsx`) offers the
+  optional parts a person has not added yet, as cards of one size:
+  Tasks, Journal and the Unfiled drawer while no workspace on the device has
+  one (the open workspace's kind folders plus the other workspaces' digests,
+  `Home/module-offers.ts`; a workspace not read yet counts as having none),
+  and AI, Dictation, Narration and Quick Jot while they are off. AI is off
+  exactly while its host reports `opt-out`, and its card turns it on and
+  opens Settings › AI; Dictation and Narration are off while their model is
+  `download-required`, and their cards open their Settings section; Quick
+  Jot's card shows it again. The shell builds those four as
+  `ShellPageContext.featureOffers`, each present only where its feature could
+  be turned on, so the browser build offers Quick Jot alone. A card leaves the
+  list once its module is added. The section opens and closes from its
+  heading, which keeps the count of cards; a closed section is remembered per
+  browser profile (`preferences/home-modules.ts`) and it starts open.
 
 ## Quick Jot
 
@@ -219,7 +236,7 @@ Tasks, Journal and Unfiled pages keep theirs.
   Squisq's editor keeps inside the entry when the day is opened and saved; a
   plain indented line would be split out of the list. The task and journal
   buttons show only when the workspace has a tasks folder or a journal; set
-  one up from Home's Get started cards.
+  one up from Home's Modules.
 - **Attachments** are written into the new document's companion folder
   (`Note.md` → `Note_files/`) and referenced after the text, a picture as
   `![name](Note_files/name.png)`, anything else as a link
@@ -273,6 +290,21 @@ rebuildable at any time. The open workspace's digest follows its live index;
 the others are refreshed one at a time, read-only, by a short-lived index
 (`Home/useHomeDigests.ts`). Rows from another workspace open their document in
 that workspace.
+
+Home's Other workspaces section lists every other workspace on the device, each
+named by a link that opens it at its own Home (`#<workspace>/:home`). Under the
+name are what is due there and its five most recently edited documents, by
+last-modified time — any edit counts, including one made outside DocBlocks.
+They are kept in the digest's optional `recent` field. A digest saved before
+that field existed has none, so it counts as stale and is read again first.
+
+A workspace with no digest yet shows as being read: it is read in turn while
+Home or the Tasks page is open, whether or not it was ever opened here. A
+browser folder is read in the background only while the browser still allows
+it (`restoreNativeFolder(id, { prompt: false })`, which only queries); once
+that grant has lapsed, its line says DocBlocks needs permission and offers
+Allow access, which asks from the click and reads it again. A read that fails
+or runs out of time offers Try again. Either way its last digest stays shown.
 
 They can also be ticked off where they are (`Home/elsewhere-tasks.ts`). The
 task is finished or reopened on that workspace's storage by the same

@@ -9,7 +9,15 @@ test('shows native path actions in a file context menu', async ({ launchApp, wor
   await window.waitForSelector('.db-shell', { timeout: 30_000 });
   const row = window.locator('.db-tree-row').filter({ hasText: 'native-actions' });
   await expect(row).toBeVisible();
-  await expect(window.getByRole('button', { name: 'Open this folder' })).toBeVisible();
+  const fileManager =
+    process.platform === 'darwin'
+      ? 'Finder'
+      : process.platform === 'win32'
+        ? 'Explorer'
+        : 'your file manager';
+  await expect(
+    window.getByRole('button', { name: `Open this folder in ${fileManager}`, exact: true }),
+  ).toBeVisible();
   await row.click({ button: 'right' });
 
   const menu = window.getByRole('menu', { name: 'Actions for native-actions.md' });

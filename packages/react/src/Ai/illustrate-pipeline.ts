@@ -12,8 +12,15 @@
  */
 
 import { extractPlainText, parseMarkdown } from '@bendyline/squisq/markdown';
+import { shapeIsStated } from '@bendyline/squisq/recommend';
+import type { MarkdownSourceEdit } from '@bendyline/squisq-editor-react';
+import type { AiImageProgress, AiImagesAPI } from '@bendyline/docblocks/host';
 import { chatOnce, TRY_AGAIN, type ChatApi } from './chat-once.js';
-import { compileDiagram, type CompiledDiagram } from './diagram-compile.js';
+import { realizeDesign } from './design-brief.js';
+import { compileDiagram, type CompiledDiagram, type PictureKind } from './diagram-compile.js';
+import { canDrawIllustrations, realizeIllustration, type PictureOutcome } from './illustration.js';
+import { saveGeneratedImage, type GeneratedImageMedia } from './insert-generated-image.js';
+import { PICTURE_MIN_SCORE, pictureAllowance, ratePicture } from './picture-rating.js';
 import { checkGrounding } from './diagram-grounding.js';
 import {
   parseDiagramSpec,
@@ -23,7 +30,14 @@ import {
   type DiagramSpec,
 } from './diagram-spec.js';
 import { validateCompiledDiagram, type MermaidValidator } from './diagram-validate.js';
-import { segmentPassages, shortlistPassages, type Passage } from './illustrate-passages.js';
+import {
+  planInsertions,
+  planningWindows,
+  segmentPassages,
+  shortlistPassages,
+  type Passage,
+  type PendingInsertion,
+} from './illustrate-passages.js';
 import {
   buildKindRequest,
   buildPlanRequest,
@@ -33,6 +47,7 @@ import {
   namedKind,
   parseKindResponse,
   parsePlanResponse,
+  promptBudget,
   type PlanPick,
   type PromptBudget,
 } from './illustrate-prompts.js';
@@ -198,9 +213,17 @@ export async function findIdeas(options: {
   budget: PromptBudget;
   /** Offer design graphics in the plan. */
   design?: boolean;
+  /** Leave out passages in a section that already shows a picture. */
+  skipIllustratedSections?: boolean;
+  /** The passages to plan from, when the caller chose them (`source`'s own). */
+  passages?: readonly Passage[];
   signal?: AbortSignal;
 }): Promise<FindIdeasOutcome> {
-  const passages = segmentPassages(options.source);
+  const passages =
+    options.passages ??
+    segmentPassages(options.source, {
+      skipIllustratedSections: options.skipIllustratedSections === true,
+    });
   if (passages.length === 0) return { status: 'found', picks: [] };
   const shortlist = shortlistPassages(passages, options.budget.passageCharacters);
   const design = options.design === true;
@@ -377,6 +400,452 @@ export function startIllustrationRun(options: {
 /** Labels of a spec, for telling the model what to avoid on Regenerate. */
 export function specSummaryForAvoid(compiled: CompiledDiagram): string {
   return `${compiled.title}: ${compiled.summary}`;
+}
+
+/** One idea for a picture, as the Illustrate panel holds it or the planner wrote it. */
+export interface IdeaToDraw {
+  /** The passage the picture takes its facts from and goes after. */
+  readonly passage: Passage;
+  /** A picture kind, or `auto`: the kind the prompt names, else the model's choice. */
+  readonly kind: PictureKind | 'auto';
+  readonly title: string;
+  /** What the picture should show. */
+  readonly prompt: string;
+  /** The person wrote or changed the prompt, so its facts count as stated. */
+  readonly personPrompt?: boolean;
+  /** The person wrote the title, so it need not come from the passage. */
+  readonly personTitle?: boolean;
+  /** The kind an earlier picture of this idea drew as, so a redraw keeps Auto's choice. */
+  readonly previousKind?: PictureKind | null;
+  /** A summary of an earlier picture, so a redraw gives something different. */
+  readonly avoid?: string;
+}
+
+export interface DrawIdeaOptions {
+  /** Sends the drawing calls. */
+  readonly ai: ChatApi;
+  /** Sends the call that chooses Auto's kind; `ai` when left out. */
+  readonly chooser?: ChatApi;
+  /** The chat model's context window, which sizes the requests. */
+  readonly contextWindow: number | null;
+  readonly validateMermaid: MermaidValidator;
+  /** Renders design graphics, with {@link designModel}. */
+  readonly images?: Pick<AiImagesAPI, 'generate'> | null;
+  /** The installed image model that renders text, or null when none is usable. */
+  readonly designModel?: string | null;
+  readonly onDesignProgress?: (progress: AiImageProgress) => void;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Draw one idea as the kind it asks for: a diagram, an SVG illustration, or a
+ * design graphic. Auto takes the kind the prompt names, the kind an earlier
+ * picture drew as, or the model's choice.
+ */
+export async function drawIdea(
+  idea: IdeaToDraw,
+  options: DrawIdeaOptions,
+): Promise<PictureOutcome> {
+  const title = idea.title.trim();
+  const prompt = idea.prompt.trim();
+  const { signal } = options;
+  let kind: PictureKind | null =
+    (idea.kind === 'auto' ? namedKind(prompt) : idea.kind) ?? idea.previousKind ?? null;
+  if (kind === null) {
+    const picked = await chooseKind({
+      ai: options.chooser ?? options.ai,
+      description: prompt,
+      material: idea.passage.plain,
+      signal,
+    });
+    if (picked.status === 'cancelled') return { status: 'cancelled' };
+    kind = picked.kind;
+  }
+  if (kind === 'design') {
+    if (!options.images || typeof options.designModel !== 'string') {
+      return {
+        status: 'failed',
+        message: 'Choose a model for design graphics under Settings, AI assistance, to draw this.',
+      };
+    }
+    return realizeDesign({
+      ai: options.ai,
+      images: options.images,
+      model: options.designModel,
+      material: idea.passage.plain,
+      title,
+      prompt,
+      personTitle: idea.personTitle === true && title.length > 0,
+      signal,
+      ...(options.onDesignProgress ? { onProgress: options.onDesignProgress } : {}),
+    });
+  }
+  if (kind === 'illustration') {
+    if (options.contextWindow === null || !canDrawIllustrations(options.contextWindow)) {
+      return {
+        status: 'failed',
+        message: 'This model cannot draw illustrations. Choose a diagram kind instead.',
+      };
+    }
+    return realizeIllustration({
+      ai: options.ai,
+      material: idea.passage.plain,
+      description: prompt,
+      title,
+      avoid: idea.avoid,
+      ground: true,
+      descriptionFacts: idea.personPrompt === true,
+      contextWindow: options.contextWindow,
+      signal,
+    });
+  }
+  return drawDiagram(
+    { passage: idea.passage, kind, title, prompt },
+    {
+      ai: options.ai,
+      budget: promptBudget(options.contextWindow),
+      validateMermaid: options.validateMermaid,
+      personPrompt: idea.personPrompt === true,
+      avoid: idea.avoid,
+      signal,
+    },
+  );
+}
+
+/**
+ * The image model design graphics are drawn with: the one chosen in
+ * Settings, when it is installed and renders text. Null when there is none,
+ * or image generation is not allowed.
+ */
+export async function usableDesignModel(
+  images: Pick<AiImagesAPI, 'access' | 'getPreferences' | 'models'>,
+): Promise<string | null> {
+  try {
+    const access = await images.access();
+    if (access.kind !== 'ready') return null;
+    const [preferences, models] = await Promise.all([images.getPreferences(), images.models()]);
+    const id = preferences.designModel;
+    return models.ok &&
+      models.value.some(
+        (model) => model.id === id && model.state === 'installed' && model.rendersText,
+      )
+      ? id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Diagram kinds that assert how their ideas relate, which the passage must state. */
+const SHAPE_KINDS: ReadonlySet<string> = new Set(['cycle', 'funnel', 'pyramid', 'venn', 'matrix']);
+/** Years and month names: what places events on a timeline. */
+const TIMELINE_DATE =
+  /\b(?:1\d{3}|2\d{3}|January|February|March|April|May|June|July|August|September|October|November|December)\b/gu;
+
+/**
+ * Why an idea should not be drawn when no one reviews it first, or null.
+ * The Illustrate panel shows each idea to a person before anything is drawn;
+ * a run with no one choosing holds the planner to its own rules instead: a
+ * timeline needs dates the passage states (years or months, not "six
+ * weeks"), and a drawing that asserts a shape — a cycle, a funnel, a pyramid,
+ * a Venn diagram, a matrix — needs the passage to say its ideas have it
+ * (Squisq's `shapeIsStated`, the check slide layouts are held to). A shape
+ * the ideas do not have misleads more than no picture.
+ */
+export function unattendedProblem(pick: PlanPick): string | null {
+  const { heading, plain } = pick.passage;
+  if (pick.kind === 'timeline' && new Set(plain.match(TIMELINE_DATE) ?? []).size < 2)
+    return 'A timeline needs dates the passage states.';
+  if (
+    SHAPE_KINDS.has(pick.kind) &&
+    !shapeIsStated(pick.kind, { heading, passage: plain, items: [] })
+  )
+    return `The passage does not say its ideas form a ${pick.kind}.`;
+  return null;
+}
+
+export type IllustrateDocumentEvent =
+  | { readonly type: 'planning' }
+  | { readonly type: 'planned'; readonly picks: readonly PlanPick[] }
+  | {
+      readonly type: 'drawing';
+      readonly index: number;
+      readonly total: number;
+      readonly pick: PlanPick;
+    }
+  | { readonly type: 'design-progress'; readonly progress: AiImageProgress }
+  | {
+      readonly type: 'drawn';
+      readonly index: number;
+      readonly pick: PlanPick;
+      readonly outcome: PictureOutcome;
+    }
+  | {
+      readonly type: 'rating';
+      readonly index: number;
+      readonly total: number;
+      readonly pick: PlanPick;
+    };
+
+/** What became of one idea the planner suggested. */
+export interface IllustratedPick {
+  readonly pick: PlanPick;
+  /**
+   * `dropped`: drawn and correct, but it scored under the minimum, or lower
+   * than the pictures the document had room for.
+   */
+  readonly result: 'inserted' | 'failed' | 'dropped' | 'stale' | 'unplaceable' | 'not-drawn';
+  /** Why it was not inserted. */
+  readonly message?: string;
+  /** The picture, when one was drawn. */
+  readonly compiled?: CompiledDiagram;
+  /** The model's 0–100 score for the drawn picture, when it gave one. */
+  readonly score?: number;
+  /** The model's reason for {@link score}. */
+  readonly reason?: string;
+}
+
+export type IllustrateDocumentResult =
+  | {
+      readonly status: 'done';
+      /** The document with every inserted picture; `source` when none was. */
+      readonly source: string;
+      /** The edits that make it, against the source the run started from. */
+      readonly edits: readonly MarkdownSourceEdit[];
+      readonly picks: readonly IllustratedPick[];
+      /** How many pictures the document had room for; 0 means none were looked for. */
+      readonly room: number;
+      /** Stopped partway; the pictures drawn before it are inserted. */
+      readonly cancelled: boolean;
+    }
+  | { readonly status: 'failed'; readonly message: string };
+
+export interface IllustrateDocumentOptions extends Omit<DrawIdeaOptions, 'onDesignProgress'> {
+  readonly source: string;
+  readonly title: string;
+  /**
+   * Where design graphics are saved beside the document. Without it the
+   * plan offers none, since their Markdown points at a saved file.
+   */
+  readonly media?: GeneratedImageMedia | null;
+  /** Leave out sections that already show a picture (on by default). */
+  readonly skipIllustratedSections?: boolean;
+  /** The score a drawn picture needs to go in; {@link PICTURE_MIN_SCORE} by default. */
+  readonly minScore?: number;
+  /** The most pictures to add; by default what the document's length has room for ({@link pictureAllowance}). */
+  readonly maxPictures?: number;
+  readonly onEvent?: (event: IllustrateDocumentEvent) => void;
+}
+
+/** A picture drawn and scored, waiting to learn whether the document has room for it. */
+interface DrawnPicture {
+  readonly index: number;
+  readonly pick: PlanPick;
+  readonly compiled: CompiledDiagram;
+  readonly score: number | null;
+  readonly reason: string;
+}
+
+/**
+ * Illustrate a document with no one choosing in between: find ideas, draw
+ * each as the planner wrote it, have the model score each picture that
+ * passed its checks, and insert the best of those that score at least
+ * `minScore`, up to `maxPictures`. Calls run one at a time. Stopping keeps
+ * the pictures drawn so far.
+ */
+export async function illustrateDocument(
+  options: IllustrateDocumentOptions,
+): Promise<IllustrateDocumentResult> {
+  const emit = options.onEvent ?? (() => undefined);
+  const design = Boolean(options.media && options.images && options.designModel);
+  const minScore = options.minScore ?? PICTURE_MIN_SCORE;
+  const room = Math.max(0, options.maxPictures ?? pictureAllowance(options.source));
+  if (room === 0)
+    return {
+      status: 'done',
+      source: options.source,
+      edits: [],
+      picks: [],
+      room,
+      cancelled: false,
+    };
+  emit({ type: 'planning' });
+  // One planning call shows the model eight candidates, so a long document is
+  // planned a stretch of sections at a time; otherwise its later sections
+  // would never be considered.
+  const passages = segmentPassages(options.source, {
+    skipIllustratedSections: options.skipIllustratedSections !== false,
+  });
+  const picks: PlanPick[] = [];
+  const failures: string[] = [];
+  let cancelled = false;
+  for (const window of planningWindows(passages)) {
+    const found = await findIdeas({
+      ai: options.ai,
+      source: options.source,
+      title: options.title,
+      budget: promptBudget(options.contextWindow),
+      design,
+      passages: window,
+      signal: options.signal,
+    });
+    if (found.status === 'cancelled') {
+      cancelled = true;
+      break;
+    }
+    // A window the model could not plan costs only its own pictures.
+    if (found.status === 'failed') failures.push(found.message);
+    else picks.push(...found.picks);
+  }
+  if (!cancelled && picks.length === 0 && failures.length > 0)
+    return { status: 'failed', message: failures[0]! };
+  if (!cancelled) emit({ type: 'planned', picks });
+
+  const records = new Map<PlanPick, IllustratedPick>();
+  const drawn: DrawnPicture[] = [];
+  for (const [index, pick] of picks.entries()) {
+    if (cancelled || options.signal?.aborted) {
+      cancelled = true;
+      records.set(pick, { pick, result: 'not-drawn' });
+      continue;
+    }
+    const problem = unattendedProblem(pick);
+    if (problem) {
+      records.set(pick, { pick, result: 'failed', message: problem });
+      continue;
+    }
+    emit({ type: 'drawing', index, total: picks.length, pick });
+    const outcome = await drawIdea(
+      { passage: pick.passage, kind: pick.kind, title: pick.title, prompt: pick.prompt },
+      {
+        ...options,
+        onDesignProgress: (progress) => emit({ type: 'design-progress', progress }),
+      },
+    );
+    emit({ type: 'drawn', index, pick, outcome });
+    if (outcome.status === 'cancelled') {
+      cancelled = true;
+      records.set(pick, { pick, result: 'not-drawn' });
+      continue;
+    }
+    if (outcome.status === 'failed') {
+      records.set(pick, { pick, result: 'failed', message: outcome.message });
+      continue;
+    }
+    const compiled = outcome.compiled;
+    // Correct is not the same as worth showing: ask how much it helps.
+    emit({ type: 'rating', index, total: picks.length, pick });
+    const rating = await ratePicture({
+      ai: options.ai,
+      title: options.title,
+      passage: pick.passage,
+      picture: compiled,
+      signal: options.signal,
+    });
+    if (rating.status === 'cancelled') {
+      cancelled = true;
+      records.set(pick, { pick, result: 'not-drawn' });
+      continue;
+    }
+    const score = rating.status === 'rated' ? rating.score : null;
+    const reason = rating.status === 'rated' ? rating.reason : '';
+    if (score !== null && score < minScore) {
+      records.set(pick, {
+        pick,
+        result: 'dropped',
+        message: `It scored ${String(score)} of 100; a picture needs ${String(minScore)}.`,
+        compiled,
+        score,
+        reason,
+      });
+      continue;
+    }
+    drawn.push({ index, pick, compiled, score, reason });
+  }
+
+  // The best pictures the document has room for; a picture the model could
+  // not score ranks as if it had just passed. Models score in coarse steps,
+  // so a tie goes to the passage with more of what pictures show (dates,
+  // figures, ordered steps…), then to document order.
+  const ranked = [...drawn].sort(
+    (a, b) =>
+      (b.score ?? minScore) - (a.score ?? minScore) ||
+      b.pick.passage.score - a.pick.passage.score ||
+      a.index - b.index,
+  );
+  const kept = new Set(ranked.slice(0, room));
+  const pending: (PendingInsertion & DrawnPicture)[] = [];
+  for (const picture of drawn) {
+    const { pick, compiled, score, reason } = picture;
+    const scored = score === null ? {} : { score, reason };
+    if (!kept.has(picture)) {
+      records.set(pick, {
+        pick,
+        result: 'dropped',
+        message: `The document has room for ${String(room)} ${room === 1 ? 'picture' : 'pictures'}, and others scored higher.`,
+        compiled,
+        ...scored,
+      });
+      continue;
+    }
+    if (compiled.image && !compiled.image.mediaPath) {
+      if (!options.media) {
+        records.set(pick, {
+          pick,
+          result: 'failed',
+          message: 'Save the document in a folder to insert design graphics.',
+          compiled,
+          ...scored,
+        });
+        continue;
+      }
+      try {
+        compiled.image.mediaPath = await saveGeneratedImage(
+          options.media,
+          compiled.image,
+          compiled.title,
+        );
+      } catch {
+        records.set(pick, {
+          pick,
+          result: 'failed',
+          message: 'DocBlocks could not save the design graphic beside the document.',
+          compiled,
+          ...scored,
+        });
+        continue;
+      }
+    }
+    pending.push({ ...picture, key: String(picture.index), passage: pick.passage });
+  }
+
+  const plan = planInsertions(options.source, pending);
+  const stale = new Set(plan.stale);
+  const unplaceable = new Set(plan.unplaceable);
+  for (const item of pending) {
+    records.set(item.pick, {
+      pick: item.pick,
+      compiled: item.compiled,
+      ...(item.score === null ? {} : { score: item.score, reason: item.reason }),
+      ...(stale.has(item.key)
+        ? { result: 'stale', message: 'The passage changed while the picture was drawn.' }
+        : unplaceable.has(item.key)
+          ? {
+              result: 'unplaceable',
+              message:
+                'No heading level fits at the end of this section without capturing the text after it.',
+            }
+          : { result: 'inserted' }),
+    });
+  }
+  return {
+    status: 'done',
+    source: plan.next,
+    edits: plan.edits,
+    picks: picks.map((pick) => records.get(pick) ?? { pick, result: 'not-drawn' }),
+    room,
+    cancelled,
+  };
 }
 
 export type { Passage };

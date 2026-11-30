@@ -388,58 +388,64 @@ test.describe('DocBlocks App', () => {
     expect(bytes.toString('utf8')).toBe(WELCOME_DOCUMENT_CONTENT);
   });
 
-  test('leads the files toolbar with the workspace picker, folded short of a wide sidebar', async ({
-    page,
-  }) => {
+  test('leads the files toolbar with the named workspace picker, on one row', async ({ page }) => {
     const header = page.locator('.db-shell-sidebar-header');
     const toolbar = page.locator('.db-file-explorer > .db-explorer-toolbar');
     const picker = toolbar.getByRole('button', { name: /^Switch workspace, current:/ });
     const settings = toolbar.getByRole('button', { name: 'Workspace settings', exact: true });
     const label = toolbar.locator('.db-workspace-picker-label');
+    const labelCutShort = () =>
+      label.evaluate((element) => element.scrollWidth > element.clientWidth);
+
+    // The default 320px sidebar has room for the workspace's name beside the
+    // file actions.
+    await expect(picker).toHaveAccessibleName('Switch workspace, current: My Documents');
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText('My Documents');
+    expect(await labelCutShort()).toBe(false);
+    await expect(toolbar.locator('.db-workspace-picker-compact-icon')).toBeHidden();
+    await expect(settings).toBeVisible();
+    await expect(toolbar.locator('.db-explorer-workspace-name')).toHaveCount(0);
 
     // Both left the header for the toolbar, ahead of the file actions; the
     // places (Home, Tasks, ...) sit in the header above the toolbar.
     await expect(header.locator('.db-workspace-picker, .db-ws-settings')).toHaveCount(0);
-    const order = await toolbar.evaluate((element) => {
-      const left = (selector: string) =>
-        element.querySelector(selector)!.getBoundingClientRect().left;
-      const nav = document.querySelector('.db-shell-nav');
-      return {
-        picker: left('.db-workspace-picker-btn'),
-        settings: left('.db-ws-settings-btn'),
-        actions: left('.db-explorer-actions'),
-        rows: new Set(
-          [...element.querySelectorAll('button')]
-            .filter((button) => button.getBoundingClientRect().width > 0)
-            .map((button) => Math.round(button.getBoundingClientRect().top)),
-        ).size,
-        navAbove: nav
-          ? nav.getBoundingClientRect().bottom <= element.getBoundingClientRect().top
-          : true,
-      };
-    });
+    const layout = () =>
+      toolbar.evaluate((element) => {
+        const left = (selector: string) =>
+          element.querySelector(selector)!.getBoundingClientRect().left;
+        const nav = document.querySelector('.db-shell-nav');
+        return {
+          picker: left('.db-workspace-picker-btn'),
+          settings: left('.db-ws-settings-btn'),
+          actions: left('.db-explorer-actions'),
+          rows: new Set(
+            [...element.querySelectorAll('button')]
+              .filter((button) => button.getBoundingClientRect().width > 0)
+              .map((button) => Math.round(button.getBoundingClientRect().top)),
+          ).size,
+          navAbove: nav
+            ? nav.getBoundingClientRect().bottom <= element.getBoundingClientRect().top
+            : true,
+        };
+      });
+    const order = await layout();
     expect(order.picker).toBeLessThan(order.settings);
     expect(order.settings).toBeLessThan(order.actions);
     expect(order.rows).toBe(1);
     expect(order.navAbove).toBe(true);
 
-    // The default 320px sidebar shows the picker as its folder glyph.
-    await expect(picker).toHaveAccessibleName('Switch workspace, current: My Documents');
-    await expect(label).toBeHidden();
-    await expect(toolbar.locator('.db-workspace-picker-compact-icon')).toBeVisible();
-    await expect(settings).toBeVisible();
-
-    const resizer = page.getByRole('separator', { name: 'Resize sidebar' });
-    const box = await resizer.boundingBox();
-    if (!box) throw new Error('Sidebar resizer not found');
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 240, box.y + box.height / 2);
-    await page.mouse.up();
-
-    await expect(label).toBeVisible();
-    await expect(label).toHaveText('My Documents');
-    await expect(toolbar.locator('.db-explorer-workspace-name')).toHaveCount(0);
+    // A name too long for the room is cut short; the actions keep the row.
+    await picker.click();
+    await page
+      .locator('.db-workspace-dropdown')
+      .getByRole('button', { name: 'New Workspace' })
+      .click();
+    await page.getByLabel('Workspace name').fill('Quarterly planning notes and drafts');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(label).toHaveText('Quarterly planning notes and drafts');
+    expect(await labelCutShort()).toBe(true);
+    expect((await layout()).rows).toBe(1);
   });
 
   test('has toolbar with new file and new folder buttons', async ({ page }) => {
@@ -447,11 +453,18 @@ test.describe('DocBlocks App', () => {
     await expect(toolbar).toBeVisible();
 
     const buttons = toolbar.locator('.db-explorer-btn');
-    // Two sort controls, Search, +D, +F and Import. Clipboard capture is Quick Jot's.
-    await expect(buttons).toHaveCount(6);
+    // Two sort controls, +D, +F and Import. Clipboard capture is Quick Jot's.
+    await expect(buttons).toHaveCount(5);
+    // Search sits in the header, right after Home: it can cover every workspace.
+    await expect(toolbar.getByRole('button', { name: /^Search/ })).toHaveCount(0);
+    const places = page.getByRole('navigation', { name: 'Home and lists' });
     await expect(
-      toolbar.getByRole('button', { name: 'Search workspace' }).locator('svg.lucide-search'),
+      places.getByRole('button', { name: 'Search', exact: true }).locator('svg.lucide-search'),
     ).toBeVisible();
+    const placeNames = await places
+      .getByRole('button')
+      .evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
+    expect(placeNames.slice(0, 2)).toEqual(['Home', 'Search']);
     await expect(
       toolbar.getByRole('button', { name: 'Import files' }).locator('svg.lucide-file-up'),
     ).toBeVisible();

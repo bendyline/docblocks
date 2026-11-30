@@ -300,7 +300,7 @@ test.describe('a11y — quick-open and workspace search', () => {
 
   test('no WCAG A/AA violations in the search panel with results', async ({ page }, info) => {
     await waitForShell(page);
-    await page.getByRole('button', { name: 'Search workspace' }).click();
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
     await page.getByRole('searchbox', { name: 'Search workspace' }).fill('DocBlocks');
     await expect(page.locator('.db-search-line').first()).toBeVisible({ timeout: 20_000 });
 
