@@ -6,6 +6,7 @@ import {
   openInsertMenu,
   openViewMenu,
   selectUseMode,
+  selectWriteMode,
   viewButton,
 } from './helpers/toolbar.js';
 import {
@@ -779,6 +780,20 @@ test.describe('Welcome gateway', () => {
     await expect(viewButton(page)).toHaveAttribute('data-active-view', 'wysiwyg');
     await expect(viewButton(page)).toHaveAccessibleName('View: Write');
     await expect(editor).toContainText('Welcome to DocBlocks');
+  });
+
+  test('the tour names the menu paths for document Source and Slideshow', async ({ page }) => {
+    await openInitializedSite(page, { keepWelcome: true });
+    await page.getByRole('button', { name: 'Tour the welcome document' }).click();
+
+    const editor = page.locator('.ProseMirror');
+    await expect(editor).toContainText('Open Write in the top toolbar and choose Source');
+    await expect(editor).toContainText('Open Write in the top toolbar and choose Slideshow');
+    await selectWriteMode(page, 'Source');
+    await expect(page.getByTestId('raw-editor')).toBeVisible();
+    await selectWriteMode(page, 'Write');
+    await selectUseMode(page, 'Slideshow');
+    await expect(page.getByRole('button', { name: /Choose slide, current/ })).toBeVisible();
   });
 
   test('first run offers to create a document and stays up if that is cancelled', async ({

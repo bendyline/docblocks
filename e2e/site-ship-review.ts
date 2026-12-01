@@ -14,6 +14,8 @@
  * not a release gate: inspect results.json, including failed steps and axe's
  * incomplete checks, and review the screenshots before reaching a verdict.
  */
+import { createDocument as createNamedDocument } from './helpers/new-document.js';
+import { openDocumentAction, showSourceView, showWriteView } from './helpers/toolbar.js';
 import { chromium, firefox, webkit, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { docxToMarkdownDoc } from '@bendyline/squisq-formats/docx';
@@ -202,36 +204,9 @@ async function createDocument(
   text: string,
   mobile = false,
 ): Promise<void> {
-  if (mobile) {
-    await page.getByRole('button', { name: 'Create a document', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Document name', exact: true }).fill(name);
-    await page.getByRole('button', { name: 'Create', exact: true }).click();
-  } else {
-    await page.getByRole('button', { name: 'New File', exact: true }).click();
-    await page.getByRole('textbox', { name: 'New file name' }).fill(`${name}.md`);
-    await page.getByRole('textbox', { name: 'New file name' }).press('Enter');
-    await expect(page.getByRole('treeitem', { name: new RegExp(name) })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-  }
-  // Clicking Write while it is selected opens its mode menu over the page.
-  const writeTab = page.getByRole('tab', { name: 'Write', exact: true });
-  if ((await writeTab.getAttribute('aria-selected')) !== 'true') await writeTab.click();
-  const editor = page.locator('.ProseMirror');
-  await expect(editor).toHaveText(mobile ? name : '');
-  if (mobile) {
-    // Preserve the heading seeded by the creation dialog. Use keyboard input
-    // rather than replacing the contenteditable DOM of a structured document.
-    await editor.click();
-    await settleSelection(page);
-    await page.keyboard.press('Control+End');
-    await settleSelection(page);
-    await page.keyboard.press('Enter');
-    await page.keyboard.insertText(text);
-  } else {
-    await editor.fill(text);
-  }
+  if (mobile) await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+  const editor = await createNamedDocument(page, name, { openGallery: mobile });
+  await page.keyboard.insertText(text);
   await expect(editor).toContainText(text);
   // Reload is the durable-save assertion. Merely seeing text in the editor or
   // clicking two file rows back-to-back does not establish a completed transition.
@@ -240,7 +215,7 @@ async function createDocument(
   await expect(page.locator('.ProseMirror')).toContainText(text);
 }
 async function exportDialog(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Export and share' }).click();
+  await openDocumentAction(page, 'Export');
   await page.getByRole('menuitem', { name: 'Export document...' }).click();
   await page.getByRole('dialog', { name: 'Export Document' }).waitFor();
 }
@@ -254,8 +229,7 @@ async function saveExport(page: Page, label: string, fileName: string): Promise<
   await dialog.getByRole('button', { name: /Save .* to Downloads/ }).click();
   const destination = path.join(output, 'downloads', fileName);
   await (await pending).saveAs(destination);
-  // Export stays open after downloading. Close it before the next independent
-  // scenario so a fidelity assertion cannot leave a blocking modal behind.
+  // Earlier builds kept Export open after downloading.
   await dismiss(page);
   return destination;
 }
@@ -265,14 +239,29 @@ async function saveExport(page: Page, label: string, fileName: string): Promise<
  * surface and send ordinary user keystrokes.
  */
 async function replaceSource(page: Page, markdown: string): Promise<void> {
-  await page.getByRole('tab', { name: 'Source', exact: true }).click();
-  await page.locator('.monaco-editor .view-lines').click({ timeout: 45_000 });
+  await showSourceView(page);
+  // Let the source editor finish mounting before pasting a large fixture.
+  // A text area remains usable on builds where Monaco never loads.
+  const lines = page.locator('.monaco-editor .view-lines').first();
+  const ready = await lines.waitFor({ state: 'visible', timeout: 12_000 }).then(
+    () => true,
+    () => false,
+  );
+  const textarea = page.locator('textarea[data-testid="raw-editor"]');
+  if (!ready && (await textarea.isVisible())) {
+    await textarea.fill(markdown);
+    return;
+  }
+  await lines.click({ timeout: 45_000 });
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.insertText(markdown);
 }
 /** Source view's text. Monaco renders spaces as NBSP. */
 async function readSource(page: Page): Promise<string> {
-  await page.getByRole('tab', { name: 'Source', exact: true }).click();
+  await showSourceView(page);
+  const raw = page.getByTestId('raw-editor').first();
+  await raw.waitFor({ state: 'visible', timeout: 45_000 });
+  if (await raw.evaluate((element) => element.tagName === 'TEXTAREA')) return raw.inputValue();
   const lines = page.locator('.monaco-editor .view-lines').first();
   await lines.waitFor({ state: 'visible', timeout: 45_000 });
   return (await lines.innerText()).replace(/\u00a0/g, ' ');
@@ -407,18 +396,17 @@ try {
       'More actions',
       'Version history',
       'Custom layouts',
-      'View options',
+      'View: Write',
       'Document settings',
       'Attachments',
-      'Choose Use mode',
     ]) {
-      await step(`control-${name.replaceAll(' ', '-')}`, page, async () => {
+      await step(`control-${name.replace(/[^a-zA-Z0-9]+/g, '-')}`, page, async () => {
         const toolbar = page.getByRole('toolbar', { name: 'Formatting toolbar' });
         const control = toolbar
           .getByRole('button', { name, exact: true })
           .or(toolbar.getByRole('checkbox', { name, exact: true }));
         await control.click();
-        const detail = await capture(page, `control-${name.replaceAll(' ', '-')}`);
+        const detail = await capture(page, `control-${name.replace(/[^a-zA-Z0-9]+/g, '-')}`);
         await dismiss(page);
         if (name === 'Attachments') await control.click();
         return detail;
@@ -446,7 +434,7 @@ try {
         page,
         '# Ship review\n\nPersistence marker and **bold text**.\n\n## Checklist\n\n- First item\n- Second item\n\n| Item | Status |\n| --- | --- |\n| Export | Ready |\n\n```js\nconst answer = 42;\n```\n',
       );
-      await page.getByRole('tab', { name: 'Write', exact: true }).click();
+      await showWriteView(page);
       await expect(page.locator('[contenteditable="true"]').first()).toContainText(
         'Persistence marker',
       );
@@ -680,13 +668,11 @@ try {
       await ready(page);
       await page.locator('.db-welcome-gateway-cta').click();
       await createDocument(page, 'video-review', 'Video review.');
-      await page.getByRole('tab', { name: 'Source', exact: true }).click();
-      await page.locator('.monaco-editor .view-lines').click();
-      await page.keyboard.press('Control+A');
-      await page.keyboard.insertText(
+      await replaceSource(
+        page,
         '# Video review\n\nA clear opening sentence.\n\n## Second section\n\n- First item\n- Second item\n',
       );
-      await page.getByRole('tab', { name: 'Write', exact: true }).click();
+      await showWriteView(page);
       await expect(page.locator('.ProseMirror')).toContainText('A clear opening sentence.');
       for (const animations of ['enabled', 'disabled']) {
         await step(`video-${animations}`, page, async () => {
@@ -817,7 +803,7 @@ try {
           page,
           `# Unicode review\n\n${UNICODE_SAMPLES.map(([script, text]) => `${script}: ${text}`).join('\n\n')}\n`,
         );
-        await page.getByRole('tab', { name: 'Write', exact: true }).click();
+        await showWriteView(page);
         await expect(page.locator('.ProseMirror')).toContainText(UNICODE_SAMPLES[1][1]);
         // PDF import can read short aligned lines back as a table and drop the
         // spaces between words, so compare with all whitespace removed.
@@ -889,7 +875,7 @@ try {
         const checkboxesBefore = await checkboxes();
         await page.screenshot({ path: path.join(output, 'table-cell-list-before.png') });
         const markdown = await readSource(page);
-        await page.getByRole('tab', { name: 'Write', exact: true }).click();
+        await showWriteView(page);
         const after = await editor.locator('th, td').first().innerText();
         const checkboxesAfter = await checkboxes();
         await capture(page, 'table-cell-list', false);
@@ -916,7 +902,7 @@ try {
             `## Section ${index + 1}\n\nParagraph ${index + 1} has **bold**, _italic_, and \`code\`. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.\n\n- First item\n- Second item`,
         );
         await replaceSource(page, `# Long review\n\n${sections.join('\n\n')}\n`);
-        await page.getByRole('tab', { name: 'Write', exact: true }).click();
+        await showWriteView(page);
         await page
           .locator('.ProseMirror h2')
           .nth(LONG_DOCUMENT_SECTIONS - 1)
@@ -1020,10 +1006,7 @@ try {
           await page.goto(base);
           await ready(page);
           await page.getByRole('button', { name: 'Create a document', exact: true }).click();
-          await page
-            .getByRole('textbox', { name: 'Document name', exact: true })
-            .fill('First task');
-          await page.getByRole('button', { name: 'Create', exact: true }).click();
+          await createNamedDocument(page, 'First task', { openGallery: true });
           const editor = page.locator('.ProseMirror');
           await expect(editor.locator('h1')).toHaveText('First task');
           await page.waitForTimeout(PERSON_PAUSE_MS);

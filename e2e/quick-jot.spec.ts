@@ -117,6 +117,11 @@ test('fits the narrowest left pane, its buttons on one row', async ({ page }) =>
   await places(page).getByRole('button', { name: 'Home' }).click();
   const home = page.getByRole('region', { name: 'Home' });
   await home.getByRole('button', { name: 'Add a tasks folder' }).click();
+  // Setting up writes the folder and only then opens it. Going Home before it
+  // opens lets that late navigation take the page away from Home again.
+  await expect(page.getByRole('region', { name: 'Tasks, tasks' })).toBeVisible({
+    timeout: 15_000,
+  });
   await places(page).getByRole('button', { name: 'Home' }).click();
   await home.getByRole('button', { name: 'Start a journal' }).click();
   const jot = quickJot(page);
