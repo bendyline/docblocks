@@ -1,4 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
+import { e2eServer } from './scripts/e2e-server-ports.js';
+
+/**
+ * 5230 unless DOCBLOCKS_E2E_OFFLINE_PORT names a port the caller found free
+ * (`npm run all` does), in which case this run always starts its own server.
+ */
+const preview = e2eServer('offline');
 
 // Offline/PWA e2e. The service worker only exists in production builds
 // (devOptions is disabled in the site's VitePWA config), so this config runs
@@ -15,7 +22,7 @@ export default defineConfig({
   // playwright-report/ artifact.
   reporter: [['html', { outputFolder: 'playwright-report-offline', open: 'never' }]],
   use: {
-    baseURL: 'http://localhost:5230',
+    baseURL: preview.url,
     trace: 'on-first-retry',
   },
   projects: [
@@ -31,10 +38,10 @@ export default defineConfig({
     // self-contained (core/react must have been built at least once).
     command:
       process.env.CI || process.env.DOCBLOCKS_E2E_PREBUILT
-        ? 'npm run preview -w docblocks-site -- --port 5230 --strictPort'
-        : 'npm run build -w docblocks-site && npm run preview -w docblocks-site -- --port 5230 --strictPort',
-    url: 'http://localhost:5230',
-    reuseExistingServer: !process.env.CI,
+        ? `npm run preview -w docblocks-site -- --port ${preview.port} --strictPort`
+        : `npm run build -w docblocks-site && npm run preview -w docblocks-site -- --port ${preview.port} --strictPort`,
+    url: preview.url,
+    reuseExistingServer: preview.reuseExistingServer,
     timeout: 300_000,
   },
 });

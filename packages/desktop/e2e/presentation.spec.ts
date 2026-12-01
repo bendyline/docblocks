@@ -254,7 +254,8 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('An idea becomes a story');
     const saved = fs.readFileSync(file, 'utf8');
     // The wording is a summary block under its section, never the old JSON key.
-    expect(saved).toMatch(/^#{2,6} An idea becomes a story \{\[summary\]\}$/m);
+    // Squisq anchors the block to its passage (`passage=… at=… layout=…`).
+    expect(saved).toMatch(/^#{2,6} An idea becomes a story \{\[summary(?: [^\]]*)?\]\}$/m);
     expect(saved).not.toContain(PRESENTATION_HINTS_KEY);
     // Slide-only edits must leave what is narrated identical, so the recorded
     // take still fits.
@@ -292,11 +293,13 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     const parsed = markdownToDoc(parseMarkdown(saved));
     const hints = readPresentationHints(parsed).hints;
     expect(hints.inbetweens).toBe(true);
+    const slides = hints.blocks.flatMap((block) => block.slides ?? []);
+    // Your first change makes an AI slide yours: the reworded opening slide
+    // drops its AI origin while the other four keep theirs.
+    expect(slides.filter((slide) => slide.origin === 'ai')).toHaveLength(4);
     expect(
-      hints.blocks.flatMap((block) =>
-        (block.slides ?? []).filter((slide) => slide.origin === 'ai'),
-      ),
-    ).toHaveLength(5);
+      slides.find((slide) => slide.headline === 'An idea becomes a story')?.origin,
+    ).toBeUndefined();
     expect(parsed.frontmatter?.['squisq-presentation']).toBeUndefined();
     expect(parsed.frontmatter?.['squisq-transform']).toBe('dynamic-slides');
     const plan = createPresentationPlan(parsed, hints);

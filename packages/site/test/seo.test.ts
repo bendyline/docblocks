@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from 'chai';
+import { E2E_SERVERS } from '../../../scripts/e2e-server-ports.js';
 import { SITE_PRECACHE_EXTENSIONS } from '../../../scripts/site-precache-policy.js';
 
 const SITE_ROOT = path.join(process.cwd(), 'packages', 'site');
@@ -502,20 +503,22 @@ describe('site SEO surface', () => {
     }
   });
 
-  it('lets interactive development fall forward while keeping the E2E port fixed', async () => {
+  it('lets interactive development fall forward while keeping each E2E run on one port', async () => {
     const [viteConfig, playwrightConfig] = await Promise.all([
       read('vite.config.ts'),
       readFile(path.join(process.cwd(), 'playwright.config.ts'), 'utf8'),
     ]);
 
-    expect(viteConfig).to.include('port: 5220');
+    expect(viteConfig).to.include(`port: ${E2E_SERVERS.site.defaultPort}`);
     expect(viteConfig).to.include('strictPort: false');
     expect(viteConfig).to.include("name: 'serve-static-directory-indexes'");
     for (const route of MARKETING_ROUTES) {
       expect(viteConfig).to.include(`'/${route}/'`);
     }
-    expect(playwrightConfig).to.include('npm run dev -w docblocks-site -- --strictPort');
-    expect(playwrightConfig).to.include("url: 'http://localhost:5220'");
+    expect(playwrightConfig).to.include(
+      'npm run dev -w docblocks-site -- --port ${site.port} --strictPort',
+    );
+    expect(playwrightConfig).to.include('url: site.url');
   });
 
   it('ships a noindex custom 404 and a correctly sized social card', async () => {

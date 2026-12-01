@@ -110,6 +110,7 @@ async function readFirstPageTextShows(bytes: Uint8Array): Promise<TextShow[]> {
 test('backup ZIP restores in a fresh profile with media, history and original files intact', async ({
   page,
   browser,
+  baseURL,
   runtimeErrorAllowances,
 }, testInfo) => {
   await openInitializedSite(page);
@@ -141,7 +142,7 @@ test('backup ZIP restores in a fresh profile with media, history and original fi
   for (const file of snapshot.files)
     expect(Buffer.from(file.data)).toEqual(Buffer.from((await legacy.readFile(file.path))!));
 
-  const fresh = await browser.newContext({ baseURL: 'http://localhost:5220' });
+  const fresh = await browser.newContext({ baseURL });
   try {
     const restoredPage = await fresh.newPage();
     const readErrors = collectRuntimeErrors(restoredPage);

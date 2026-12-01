@@ -1,4 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
+import { e2eServer } from './scripts/e2e-server-ports.js';
+
+/**
+ * 5220 unless DOCBLOCKS_E2E_SITE_PORT names a port the caller found free
+ * (`npm run all` does), in which case this run always starts its own server.
+ */
+const site = e2eServer('site');
 
 /** Specs that run on the touch-emulating device projects instead of chromium. */
 const ADAPTIVE_SPECS = /adaptive-.*\.spec\.ts/;
@@ -29,7 +36,7 @@ export default defineConfig({
   // graph. Per-action assertions retain their tighter explicit timeouts.
   timeout: 90_000,
   use: {
-    baseURL: 'http://localhost:5220',
+    baseURL: site.url,
     trace: 'on-first-retry',
   },
   // Device projects are added here rather than behind a new `test:e2e:*`
@@ -82,10 +89,10 @@ export default defineConfig({
     // on every step after its own build, so it never pays for a second one.
     command:
       process.env.CI || process.env.DOCBLOCKS_E2E_PREBUILT
-        ? 'npm run dev -w docblocks-site -- --strictPort'
-        : 'npm run build && npm run dev -w docblocks-site -- --strictPort',
-    url: 'http://localhost:5220',
-    reuseExistingServer: !process.env.CI,
+        ? `npm run dev -w docblocks-site -- --port ${site.port} --strictPort`
+        : `npm run build && npm run dev -w docblocks-site -- --port ${site.port} --strictPort`,
+    url: site.url,
+    reuseExistingServer: site.reuseExistingServer,
     // A local build of every package, site PWA and mobile included, takes
     // about five minutes on an idle Windows machine and longer under load; the
     // dev server itself is ready in seconds.
