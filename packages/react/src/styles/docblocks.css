@@ -1676,8 +1676,8 @@
 }
 
 /* Hosts pass a light and a dark wordmark; the shell shows the one drawn for
-   its resolved appearance. The dark one is painted as on a hull (white faces,
-   black shade), which an inverted light logo can't reproduce. */
+   its resolved appearance. The dark one has its own hull paint (white faces,
+   tan shade), which an inverted light logo can't reproduce. */
 .db-app-menu-logo--dark,
 .db-shell[data-theme='dark'] .db-app-menu-logo--light {
   display: none;
@@ -2821,6 +2821,112 @@ body.db-resizing-sidebar * {
 .db-workspace-empty-content .db-workspace-empty-hint {
   margin-top: 18px;
   font-size: 12px;
+}
+
+/* The workspace's last-edited documents under the landing's actions, each a
+   card of its own (see Recent document cards). */
+.db-workspace-empty-recent {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 28px;
+  text-align: left;
+}
+
+.db-workspace-empty-recent-title {
+  margin: 0;
+  color: var(--db-text-secondary);
+  font-family: var(--db-meta-font);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Recent document cards: one per document, two lines. The title and when it
+   was edited, then the file's path in the meta face; the type glyph spans
+   both lines. The whole card opens the document. */
+.db-recent-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-recent-card {
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  grid-template-areas:
+    'glyph title when'
+    'glyph path path';
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--db-border);
+  border-radius: 8px;
+  background: var(--db-bg-subtle);
+  box-shadow: 0 1px 2px var(--db-shadow);
+  color: var(--db-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.db-recent-card:hover {
+  border-color: var(--db-border-strong);
+  background: var(--db-bg-hover);
+}
+
+.db-recent-card:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: 2px;
+}
+
+.db-recent-card .db-tree-glyph {
+  grid-area: glyph;
+  align-self: center;
+  margin-right: 0;
+  color: var(--db-text-muted);
+  font-size: 18px;
+}
+
+.db-recent-card-title,
+.db-recent-card-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-recent-card-title {
+  grid-area: title;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.db-recent-card:hover .db-recent-card-title {
+  color: var(--db-accent);
+}
+
+.db-recent-card-path {
+  grid-area: path;
+  color: var(--db-text-muted);
+  font-family: var(--db-meta-font);
+  font-size: 12px;
+}
+
+.db-recent-card-when {
+  grid-area: when;
+  color: var(--db-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* In folder/empty views, the back button sits as a standalone bar. Its 12px
@@ -12989,6 +13095,50 @@ button.db-git-file-row:hover {
   background: var(--db-accent-soft-08);
 }
 
+/* Home's search box: one field across the page, dressed like its cards. The
+   ring goes round the whole box, glyph included, while the field has focus. */
+.db-home-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--db-border-strong);
+  border-radius: 10px;
+  background: var(--db-bg-subtle);
+  box-shadow: 0 1px 2px var(--db-shadow);
+}
+
+.db-home-search:focus-within {
+  outline: 2px solid var(--db-focus);
+  outline-offset: -1px;
+}
+
+.db-home-search-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--db-text-muted);
+}
+
+.db-home-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--db-text);
+  font: inherit;
+  font-size: max(15px, var(--db-input-font-size));
+}
+
+.db-home-search-input::placeholder {
+  color: var(--db-text-muted);
+}
+
+.db-home-search-input:focus {
+  outline: none;
+}
+
 /* Home's Workspaces: one card each, the open one first, dressed like the
    Modules cards. The name leads; its recent documents sit a step quieter. */
 .db-home-workspaces {
@@ -13060,8 +13210,11 @@ button.db-git-file-row:hover {
   border-color: var(--db-accent-soft-25);
 }
 
-.db-home-elsewhere[aria-current='true'] .db-home-elsewhere-state {
-  color: var(--db-accent);
+/* Beside the open workspace's name, in the heading's line but not its weight. */
+.db-home-elsewhere-current {
+  color: var(--db-text-muted);
+  font-size: 14px;
+  font-weight: 400;
 }
 
 /* Allow access / Try again, beside a workspace that could not be read. */
@@ -13086,17 +13239,39 @@ button.db-git-file-row:hover {
 .db-home-elsewhere-document .db-task-title {
   flex: 0 1 auto;
   align-self: baseline;
-  min-width: 0;
-  overflow: hidden;
   color: var(--db-text-secondary);
   font-size: 14px;
   font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .db-home-elsewhere-document .db-task-title:hover {
   color: var(--db-accent);
+}
+
+/* A document on Home: its type's glyph, then its title on one line. The glyph
+   centres on the line and the title carries the baseline the row aligns to. */
+.db-home-document {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.db-home-document .db-tree-glyph {
+  align-self: center;
+  margin-right: 0;
+  color: var(--db-text-muted);
+}
+
+.db-home-document:hover .db-tree-glyph {
+  color: inherit;
+}
+
+.db-home-document-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .db-home-elsewhere-meta {
@@ -13260,4 +13435,26 @@ button.db-git-file-row:hover {
   border: 1px solid var(--db-border);
   border-radius: 6px;
   background: #000;
+}
+
+/* The video as it renders, in the finished player's place: each captured
+   frame is drawn in as it goes by. Letterboxed as the player is when the
+   dialog is short. */
+.db-auto-video-preview {
+  margin: 0;
+}
+
+.db-auto-video-preview[hidden] {
+  display: none;
+}
+
+canvas.db-auto-video-player {
+  height: auto;
+  object-fit: contain;
+}
+
+.db-auto-video-preview-caption {
+  color: var(--db-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }

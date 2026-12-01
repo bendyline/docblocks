@@ -3,6 +3,7 @@ import type { WorkspaceIndex } from '@bendyline/docblocks/workspace-index';
 import type { FolderChoice, WorkspaceFolderSource } from '../FolderPicker/folder-tree.js';
 import type { ReminderPreferences } from '../preferences/reminders.js';
 import type { TaskItem } from '../Tasks/task-model.js';
+import type { SearchTextStore } from '../WorkspaceSearch/search-text-store.js';
 import type { PageActions } from './page-actions.js';
 import type { WorkspaceSummary } from './useHomeDigests.js';
 import type { ShellRoute } from './shell-routes.js';
@@ -54,6 +55,18 @@ export interface ShellPageContext {
    * own outcome.
    */
   readonly toggleInWorkspace?: (item: TaskItem) => Promise<void>;
+  /**
+   * Home's search box, which shares the sidebar search pane's query. Absent
+   * where the workspace cannot be searched.
+   */
+  readonly workspaceSearch?: {
+    /** The query, as both fields show it. */
+    readonly store: SearchTextStore;
+    /** Typed in Home's box: the pane shows from the first character. */
+    readonly input: (text: string) => void;
+    /** Enter in Home's box: the pane shows, with its field focused. */
+    readonly submit: () => void;
+  };
   /**
    * The workspaces on this device and their folders, the open one first, for
    * choosing where something goes.

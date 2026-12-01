@@ -208,8 +208,17 @@ for (const name of documents) {
       const steps = dialog.getByRole('list', { name: 'Steps' });
       await expect(steps.getByRole('listitem')).toHaveCount(4);
       await expect(dialog.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+      // While it renders, the video shows frame by frame where it will play.
+      const preview = dialog.getByRole('img', { name: 'Preview of the video as it is made' });
+      await expect(preview).toBeVisible({ timeout: qualification ? 3_000_000 : 400_000 });
+      await expect(dialog).toContainText(/Preview, without sound · \d+:\d\d of \d+:\d\d/u);
+      await dialog.screenshot({
+        path: path.join(outputDir, `${name.replace(/\.md$/u, '')}-rendering.png`),
+      });
       const player = dialog.getByLabel('The finished video');
       await expect(player).toBeVisible({ timeout: qualification ? 3_000_000 : 400_000 });
+      // The finished video takes the preview's place.
+      await expect(preview).toHaveCount(0);
       await dialog.screenshot({
         path: path.join(outputDir, `${name.replace(/\.md$/u, '')}-done.png`),
       });

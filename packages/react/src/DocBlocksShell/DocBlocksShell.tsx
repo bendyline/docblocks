@@ -450,7 +450,9 @@ import {
 import { useReminderSync } from '../Home/useReminderSync.js';
 import { taskFacts } from '../Ai/task-context.js';
 import { useWorkspaceTasks } from '../Home/useWorkspaceTasks.js';
-import { parseHomeDigest, projectHomeDigest } from '../Home/home-digest.js';
+import { parseHomeDigest, projectHomeDigest, recentDocuments } from '../Home/home-digest.js';
+import { RecentDocumentCards } from '../Home/RecentlyEdited.js';
+import { createSearchTextStore } from '../WorkspaceSearch/search-text-store.js';
 import { useHomeDigests, type HomeDigestSources } from '../Home/useHomeDigests.js';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { createProviderTaskGateway, type TaskGateway } from '../Tasks/task-operations.js';
@@ -2074,6 +2076,8 @@ export function DocBlocksShell({
   const [sidebarView, setSidebarView] = useState<'files' | 'search'>('files');
   const [searchMounted, setSearchMounted] = useState(false);
   const [searchFocusRequest, setSearchFocusRequest] = useState(0);
+  // The query, shared by the search pane and Home's search box.
+  const [searchTextStore] = useState(createSearchTextStore);
   // Search covers every workspace on the device, or only the open one.
   const [searchAllWorkspaces, setSearchAllWorkspaces] = useState(loadSearchAllWorkspaces);
   const handleSearchAllWorkspacesChange = useCallback((all: boolean) => {
@@ -4757,14 +4761,47 @@ export function DocBlocksShell({
     setQuickOpenOpen(true);
     setQuickOpenFocusRequest((request) => request + 1);
   }, [ensureWorkspaceIndex]);
-  const openWorkspaceSearch = useCallback(() => {
-    ensureWorkspaceIndex();
-    if (singlePane) setMobileShowEditor(false);
-    else if (sidebarPreference === 'collapsed') updateSidebarPreference('pinned');
-    setSidebarView('search');
-    setSearchMounted(true);
-    setSearchFocusRequest((request) => request + 1);
-  }, [ensureWorkspaceIndex, singlePane, sidebarPreference, updateSidebarPreference]);
+  /** Show the search pane, moving to its field when `focus`. */
+  const showWorkspaceSearch = useCallback(
+    (focus: boolean) => {
+      ensureWorkspaceIndex();
+      if (singlePane) setMobileShowEditor(false);
+      else if (sidebarPreference === 'collapsed') updateSidebarPreference('pinned');
+      setSidebarView('search');
+      setSearchMounted(true);
+      if (focus) setSearchFocusRequest((request) => request + 1);
+    },
+    [ensureWorkspaceIndex, singlePane, sidebarPreference, updateSidebarPreference],
+  );
+  const openWorkspaceSearch = useCallback(() => showWorkspaceSearch(true), [showWorkspaceSearch]);
+  // Whether the pane shows now, for Home's box to decide whether to show it.
+  const searchShownRef = useRef(false);
+  searchShownRef.current =
+    searchMounted &&
+    sidebarView === 'search' &&
+    (singlePane ? !mobileShowEditor : sidebarPreference !== 'collapsed');
+  /**
+   * Home's search box. It shares the pane's query, so typing in either shows
+   * in both. From its first character the pane shows beside Home, searching
+   * every workspace, while typing goes on in Home's box; not on a phone, where
+   * the pane would cover the box. Enter shows the pane and moves to its field.
+   */
+  const homeSearch = useMemo(
+    () => ({
+      store: searchTextStore,
+      input(text: string) {
+        searchTextStore.set(text);
+        if (!text.trim() || singlePane || searchShownRef.current) return;
+        handleSearchAllWorkspacesChange(true);
+        showWorkspaceSearch(false);
+      },
+      submit() {
+        if (!searchShownRef.current) handleSearchAllWorkspacesChange(true);
+        showWorkspaceSearch(true);
+      },
+    }),
+    [searchTextStore, singlePane, handleSearchAllWorkspacesChange, showWorkspaceSearch],
+  );
   /**
    * The header's Search button: shows search, or the files again when search
    * already shows there. A hidden sidebar (a phone drawer that is closed, a
@@ -5177,6 +5214,11 @@ export function DocBlocksShell({
   );
   const kindFoldersRef = useRef(workspaceTasks.kindFolders);
   kindFoldersRef.current = workspaceTasks.kindFolders;
+  /** The workspace's last-edited documents, for its landing when nothing is open. */
+  const recentlyEditedHere = useMemo(
+    () => recentDocuments(workspaceTasks.documents),
+    [workspaceTasks.documents],
+  );
   /** Which folders the index knows to be empty, so the file tree can leave off their chevrons. */
   const indexedFolderContents = useMemo(
     () =>
@@ -5988,6 +6030,7 @@ export function DocBlocksShell({
       readWorkspaceAgain: (workspaceId) => void readWorkspaceAgain(workspaceId),
       openInWorkspace: (workspaceId, path) => void openFromIds(workspaceId, `/${path}`, true),
       toggleInWorkspace: toggleTaskInWorkspace,
+      ...(canBrowseWorkspace ? { workspaceSearch: homeSearch } : {}),
       ...(workspaceFolderSource ? { folderSource: workspaceFolderSource } : {}),
       ...(provider ? { fileInWorkspace } : {}),
       ...(phoneInbox.length > 0 && unfiledHere !== undefined
@@ -6021,6 +6064,8 @@ export function DocBlocksShell({
     readWorkspaceAgain,
     openFromIds,
     toggleTaskInWorkspace,
+    canBrowseWorkspace,
+    homeSearch,
     workspaceFolderSource,
     fileInWorkspace,
     phoneInbox,
@@ -8372,6 +8417,7 @@ export function DocBlocksShell({
                   status={workspaceIndex.status}
                   hidden={sidebarView !== 'search'}
                   focusRequest={searchFocusRequest}
+                  textStore={searchTextStore}
                   onOpen={handleSearchOpen}
                   onShowFiles={() => setSidebarView('files')}
                   semantic={semanticSearchEnabled ? workspaceIndex.semantic : null}
@@ -8902,6 +8948,16 @@ export function DocBlocksShell({
                       <p className="db-workspace-empty-hint">
                         Use the sidebar backup action to keep a portable copy of this workspace.
                       </p>
+                    )}
+                    {recentlyEditedHere.length > 0 && (
+                      <section className="db-workspace-empty-recent" aria-label="Recently edited">
+                        <h2 className="db-workspace-empty-recent-title">Recently edited</h2>
+                        <RecentDocumentCards
+                          name={activeWorkspaceDescriptor?.name ?? 'Workspace'}
+                          documents={recentlyEditedHere}
+                          onOpen={(path) => void handleSelect(`/${path}`, 'file')}
+                        />
+                      </section>
                     )}
                   </div>
                 </div>

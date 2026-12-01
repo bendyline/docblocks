@@ -16,7 +16,11 @@ import {
   usePreviewSettingsOptional,
   validateMermaidSource,
 } from '@bendyline/squisq-editor-react';
-import { useVideoExport, type VideoExportConfig } from '@bendyline/squisq-video-react';
+import {
+  useVideoExport,
+  type UseVideoExportOptions,
+  type VideoExportConfig,
+} from '@bendyline/squisq-video-react';
 import type { FfmpegWasmLoadConfig } from '@bendyline/squisq-video';
 import type { MediaEditRenderManager } from '@bendyline/squisq-video-react/media-edit';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
@@ -45,6 +49,10 @@ import {
   type AutoVideoStep,
   type AutoVideoStepReport,
 } from './auto-video-pipeline.js';
+import { clockTime, drawFramePreview, PREVIEW_EVERY_N_FRAMES } from './render-preview.js';
+
+/** The video's frame rate, which also turns a frame count into its length. */
+const VIDEO_FPS = 30;
 
 export interface AutoVideoDialogProps {
   ai: DocBlocksHostAiAPI;
@@ -160,7 +168,31 @@ export function AutoVideoDialog({
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const runRef = useRef<AbortController | null>(null);
-  const exportHook = useVideoExport();
+  // While the video renders, each captured frame is copied into a preview
+  // where the finished video will play. Drawn and labelled straight into the
+  // DOM: a React render per frame would only slow the capture down.
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const previewTimeRef = useRef<HTMLSpanElement>(null);
+  const previewShownRef = useRef(false);
+  const [previewShown, setPreviewShown] = useState(false);
+  const exportOptions = useMemo<UseVideoExportOptions>(
+    () => ({
+      previewEveryNFrames: PREVIEW_EVERY_N_FRAMES,
+      onFramePreview: ({ source, time, totalFrames }) => {
+        const canvas = previewCanvasRef.current;
+        if (!canvas || !drawFramePreview(canvas, source)) return;
+        const label = previewTimeRef.current;
+        if (label)
+          label.textContent = `${clockTime(time)} of ${clockTime(totalFrames / VIDEO_FPS)}`;
+        if (!previewShownRef.current) {
+          previewShownRef.current = true;
+          setPreviewShown(true);
+        }
+      },
+    }),
+    [],
+  );
+  const exportHook = useVideoExport(exportOptions);
   const { startExport, cancel: cancelExport, reset: resetExport } = exportHook;
   useScreenWakeLock(phase === 'running' || phase === 'rendering');
 
@@ -210,6 +242,8 @@ export function AutoVideoDialog({
   const render = useCallback(
     async (doc: Doc, signal: AbortSignal) => {
       setPhase('rendering');
+      previewShownRef.current = false;
+      setPreviewShown(false);
       if (mediaEditRenders) {
         try {
           await mediaEditRenders.whenReady(doc, signal);
@@ -221,7 +255,7 @@ export function AutoVideoDialog({
       const config: VideoExportConfig = {
         outputFormat: 'mp4',
         quality: 'normal',
-        fps: 30,
+        fps: VIDEO_FPS,
         orientation: 'landscape',
         captionMode: 'off',
         animationsEnabled: true,
@@ -551,6 +585,21 @@ export function AutoVideoDialog({
               );
             })}
           </ol>
+          {/* Mounted for the whole render so the first frame has somewhere to
+              go; shown once it has drawn one. */}
+          {phase === 'rendering' && (
+            <figure className="db-auto-video-result db-auto-video-preview" hidden={!previewShown}>
+              <canvas
+                ref={previewCanvasRef}
+                className="db-auto-video-player"
+                role="img"
+                aria-label="Preview of the video as it is made"
+              />
+              <figcaption className="db-auto-video-preview-caption">
+                Preview, without sound · <span ref={previewTimeRef} />
+              </figcaption>
+            </figure>
+          )}
           {phase === 'done' && exportHook.downloadUrl && (
             <div className="db-auto-video-result">
               <video

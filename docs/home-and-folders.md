@@ -294,8 +294,25 @@ that workspace.
 Home's Today section appears only when something is due; an empty day leaves
 it out rather than saying so.
 
-Home's Workspaces section lists every workspace on the device as a card, shown
-once there is more than one. The open workspace comes first, marked Open now:
+A search box heads Home. It and the sidebar's search pane share one query
+(`WorkspaceSearch/search-text-store.ts`, owned by the shell and handed to Home
+as `workspaceSearch` on the page context), so typing in either shows in both;
+only the two fields re-render as it changes. From the first character typed in
+Home's box the pane shows beside Home with All workspaces turned on, while
+typing carries on in Home's box. On a phone the pane would cover the box, so
+there it waits for Enter. Enter shows the pane and moves to its field. The box
+is left out where the workspace cannot be searched (no index).
+
+A workspace with nothing open shows its landing (New document, New folder, Open
+a folder). Under those it lists the workspace's five most recently edited
+documents, from its live index by the same rule as Home's workspace cards
+(`Home/RecentlyEdited.tsx`, shared by both). There is room on the landing, so
+each is a two-line card (`RecentDocumentCards`): its title and when it was
+edited, then its file's path, since a title often says nothing of the file.
+
+Home's Workspaces section lists every workspace on the device as a card. Home's
+header does not repeat the open workspace's name; its card comes first instead,
+marked (current) when there are others to tell it from:
 its due tasks are already in Today, so its card lists only its five most
 recently edited documents, from its live index. Each other card is headed by a
 link that opens that workspace at its own Home (`#<workspace>/:home`). Under the

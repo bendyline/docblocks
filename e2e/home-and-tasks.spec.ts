@@ -64,6 +64,9 @@ test('Quick Jot adds tasks once Home sets up a tasks folder, and Home lists what
   const home = page.getByRole('region', { name: 'Home' });
   await expect(home.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/:home$/);
+  // The only workspace has its card, unmarked: there is no other to tell it from.
+  const workspaces = home.getByRole('region', { name: 'Workspaces', exact: true });
+  await expect(workspaces.getByRole('heading', { level: 3 })).toHaveText(['My Documents']);
   // Home no longer has a capture row of its own: Quick Jot in the left pane is it.
   await expect(page.getByLabel('Add a task or jot something down')).toHaveCount(0);
   // Until a tasks folder exists, a jot can become a document but not a task.
@@ -241,6 +244,81 @@ test('opens on Home when asked to', async ({ page }) => {
   await expect(page).toHaveURL(/Welcome\.md$/);
 });
 
+test("Home's search box and the search pane share one query across workspaces", async ({
+  page,
+}) => {
+  await openInitializedSite(page);
+  // A second, empty workspace: the match can only come from My Documents.
+  await page.getByRole('button', { name: /Switch workspace/ }).click();
+  await page.getByRole('button', { name: 'New Workspace' }).click();
+  await page.getByLabel('Workspace name').fill('Side project');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Switch workspace, current: Side project' }),
+  ).toBeVisible();
+  await places(page).getByRole('button', { name: 'Home' }).click();
+
+  const home = page.getByRole('region', { name: 'Home' });
+  const box = home.getByRole('searchbox', { name: 'Search all workspaces' });
+  await expect(box).toBeVisible({ timeout: 15_000 });
+
+  // The first character shows the pane, and typing carries on in Home's box.
+  const pane = page.locator('.db-search-panel');
+  const input = pane.locator('.db-search-input');
+  await box.click();
+  await page.keyboard.type('W');
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue('W');
+  await expect(box).toBeFocused();
+  await page.keyboard.type('elcome to DocBlocks');
+  await expect(input).toHaveValue('Welcome to DocBlocks');
+  await expect(box).toBeFocused();
+  // It searches every workspace.
+  const results = pane.getByRole('tree', { name: 'Search results' });
+  await expect(results.locator('.db-search-workspace', { hasText: 'My Documents' })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // The two fields are one query: typing in the pane shows in Home's box.
+  await input.fill('Welcome');
+  await expect(box).toHaveValue('Welcome');
+
+  // Enter in Home's box moves to the pane's field.
+  await box.press('Enter');
+  await expect(input).toBeFocused();
+});
+
+test("a workspace's landing lists its recently edited documents", async ({ page }) => {
+  await openInitializedSite(page);
+  await page.getByRole('button', { name: /Switch workspace/ }).click();
+  await page.getByRole('button', { name: 'New Workspace' }).click();
+  await page.getByLabel('Workspace name').fill('Archive');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const landing = page.locator('.db-workspace-empty-content');
+  await expect(landing.getByRole('heading', { name: 'Archive' })).toBeVisible();
+  // Empty, so no card yet.
+  await expect(landing.getByRole('region', { name: 'Recently edited' })).toHaveCount(0);
+
+  // Imported documents are not opened, so the landing stays and lists them.
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Import files' }).click();
+  await (
+    await chooser
+  ).setFiles([
+    { name: 'Trip notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Trip notes\n') },
+    { name: 'Budget.md', mimeType: 'text/markdown', buffer: Buffer.from('# Budget\n') },
+  ]);
+  const recent = landing.getByRole('region', { name: 'Recently edited' });
+  const list = recent.getByRole('list', { name: 'Recently edited in Archive' });
+  await expect(list.getByRole('button')).toHaveCount(2, { timeout: 15_000 });
+  // Each is a card naming its file as well as its title.
+  const trip = list.getByRole('button', { name: /^Trip notes/ });
+  await expect(trip.locator('.db-recent-card-path')).toHaveText('Trip notes.md');
+
+  await trip.click();
+  await expect(page).toHaveTitle(/Trip notes/u);
+});
+
 test('the New document gallery starts a new tasks folder', async ({ page }) => {
   await openInitializedSite(page);
   await page.getByRole('button', { name: 'New File', exact: true }).click();
@@ -305,7 +383,8 @@ test('a task in another workspace is ticked off from Home', async ({ page }) => 
 
   const elsewhere = page.getByRole('region', { name: 'Workspaces', exact: true });
   // Every workspace has a card, the open one first.
-  await expect(elsewhere.getByRole('listitem').first()).toContainText('Side project');
+  const current = elsewhere.getByRole('listitem').first();
+  await expect(current.getByRole('heading')).toHaveText(/^Side project\s*\(current\)$/);
   const tick = elsewhere.getByRole('checkbox', { name: 'Mark “Renew library card” done' });
   await expect(tick).toBeEnabled({ timeout: 15_000 });
   await tick.click();

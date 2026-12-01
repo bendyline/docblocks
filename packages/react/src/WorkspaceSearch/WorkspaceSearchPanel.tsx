@@ -22,6 +22,7 @@ import type {
   OtherWorkspaceIndexState,
 } from '../WorkspaceIndex/other-workspace-indexes.js';
 import { matchedWord } from './ranked-results.js';
+import { createSearchTextStore, useSearchText, type SearchTextStore } from './search-text-store.js';
 import {
   useWorkspacesSearch,
   type WorkspaceSearchMode,
@@ -57,6 +58,12 @@ export interface WorkspaceSearchPanelProps {
   readonly hidden: boolean;
   /** Advances each time the search shortcut asks for the query field. */
   readonly focusRequest: number;
+  /**
+   * Where the query lives, when it is shared with another field (Home's
+   * search box): typing in either shows in both. Without one the panel keeps
+   * its own.
+   */
+  readonly textStore?: SearchTextStore;
   readonly onOpen: (request: WorkspaceSearchOpenRequest) => void;
   readonly onShowFiles: () => void;
   /** Semantic search's coverage, while Best matches also ranks by meaning. */
@@ -233,6 +240,7 @@ export function WorkspaceSearchPanel({
   status,
   hidden,
   focusRequest,
+  textStore,
   onOpen,
   onShowFiles,
   semantic = null,
@@ -240,7 +248,9 @@ export function WorkspaceSearchPanel({
 }: WorkspaceSearchPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
-  const [text, setText] = useState('');
+  const [ownTextStore] = useState(createSearchTextStore);
+  const store = textStore ?? ownTextStore;
+  const text = useSearchText(store);
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [bestMatches, setBestMatches] = useState(false);
@@ -467,7 +477,7 @@ export function WorkspaceSearchPanel({
           placeholder={searchAll ? 'Search all workspaces' : 'Search'}
           spellCheck={false}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => store.set(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' && rows[0]) {
               event.preventDefault();

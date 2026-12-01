@@ -335,8 +335,12 @@ voice is chosen first). It then runs four steps, each shown as it goes:
    and the old audio file stays in the document's folder. The dialog says
    which before it starts.
 4. **Make the video** from the same projection **Export video** renders, at
-   1080p landscape, 30 fps, with the narration. The dialog then plays it and
-   offers **Save as MP4…**.
+   1080p landscape, 30 fps, with the narration. While it renders, the dialog
+   previews it, without sound, where the finished video will play: every
+   second frame the export captures is copied into a canvas as it goes by
+   (`useVideoExport`'s `onFramePreview`, `AutoVideo/render-preview.ts`), so
+   nothing is drawn twice. The dialog then plays the video and offers **Save
+   as MP4…**.
 
 Narration comes after pictures and summaries on purpose. Slides follow the
 narration's word timings whenever the deck is compiled, so it does not matter

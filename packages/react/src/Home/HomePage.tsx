@@ -1,28 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { findJournalEntry, kindFoldersOf } from '@bendyline/docblocks/folders';
 import { daysBetween, dueDate } from '@bendyline/docblocks/properties';
+import { SearchIcon } from '../icons.js';
+import { useSearchText } from '../WorkspaceSearch/search-text-store.js';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { loadLaunchView, saveLaunchView } from '../preferences/launch-view.js';
 import { loadRecentDocuments } from '../WorkspaceIndex/recent-documents.js';
-import { recentDocuments, type DigestDocument } from './home-digest.js';
+import { recentDocuments } from './home-digest.js';
 import { HomeModules, type HomeModule } from './HomeModules.js';
 import { folderModulesToOffer } from './module-offers.js';
 import { PageFrame, PageSection } from './PageFrame.js';
 import type { ShellPageContext } from './page-context.js';
 import { PhoneInboxOffer } from './PhoneInboxOffer.js';
+import { DocumentName, RecentlyEdited } from './RecentlyEdited.js';
+import { madeAgo } from './time-words.js';
 import { TaskRow } from './TaskRow.js';
 import type { WorkspaceSummary } from './useHomeDigests.js';
 import { useWorkspaceTasks } from './useWorkspaceTasks.js';
-
-function madeAgo(madeAt: string, now: number): string {
-  const minutes = Math.max(0, Math.round((now - Date.parse(madeAt)) / 60_000));
-  if (minutes < 2) return 'just now';
-  if (minutes < 60) return `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return hours === 1 ? 'an hour ago' : `${hours} hours ago`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? 'yesterday' : `${days} days ago`;
-}
 
 /**
  * How current another workspace's lines are. One with no digest yet is
@@ -48,65 +42,41 @@ function dueElsewhere(summaries: readonly WorkspaceSummary[], today: string) {
   });
 }
 
-/** Where a document sits in its workspace, for a line under its title. */
-function folderOf(path: string): string {
-  return path.split('/').slice(0, -1).join(' › ');
-}
-
-/** When a document was edited: how long ago, or the day once that is weeks back. */
-function editedWhen(lastModified: string, now: number): string {
-  const at = Date.parse(lastModified);
-  if (now - at < 14 * 24 * 60 * 60_000) return madeAgo(lastModified, now);
-  return new Intl.DateTimeFormat(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}),
-  }).format(at);
-}
-
-/** A workspace's last-edited documents, one line each, a step quieter than its name. */
-function RecentlyEdited({
-  name,
-  documents,
-  onOpen,
+/**
+ * A box at the top of Home for searching every workspace. It shares the
+ * sidebar search pane's query, so the pane's matches follow what is typed here.
+ */
+function HomeSearch({
+  search,
+  placeholder,
 }: {
-  name: string;
-  documents: readonly DigestDocument[];
-  onOpen: (path: string) => void;
+  search: NonNullable<ShellPageContext['workspaceSearch']>;
+  placeholder: string;
 }) {
-  const now = Date.now();
+  const text = useSearchText(search.store);
   return (
-    <ul
-      className="db-home-recent db-home-elsewhere-recent"
-      aria-label={`Recently edited in ${name}`}
+    <form
+      role="search"
+      className="db-home-search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim()) search.submit();
+      }}
     >
-      {documents.map((document) => {
-        const folder = folderOf(document.path);
-        return (
-          <li key={document.path} className="db-home-elsewhere-document">
-            <button
-              type="button"
-              className="db-task-title"
-              title={document.title}
-              onClick={() => onOpen(document.path)}
-            >
-              {document.title}
-            </button>
-            <span className="db-task-where db-home-elsewhere-meta">
-              {folder && (
-                <>
-                  <span className="db-home-elsewhere-folder">{folder}</span>
-                  <span aria-hidden="true">·</span>
-                </>
-              )}
-              <span className="db-home-elsewhere-when">
-                {editedWhen(document.lastModified, now)}
-              </span>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+      <span className="db-home-search-icon" aria-hidden="true">
+        <SearchIcon />
+      </span>
+      <input
+        type="search"
+        className="db-home-search-input"
+        aria-label={placeholder}
+        placeholder={placeholder}
+        spellCheck={false}
+        enterKeyHint="search"
+        value={text}
+        onChange={(event) => search.input(event.target.value)}
+      />
+    </form>
   );
 }
 
@@ -288,10 +258,17 @@ export function HomePage({ context }: { context: ShellPageContext }) {
       }
       eyebrow={longDate(today)}
       title="Home"
-      subtitle={context.workspaceName}
       singlePane={context.singlePane}
       onShowFiles={context.onShowFiles}
     >
+      {context.workspaceSearch && (
+        <HomeSearch
+          search={context.workspaceSearch}
+          placeholder={
+            context.otherWorkspaces.length > 0 ? 'Search all workspaces' : 'Search your documents'
+          }
+        />
+      )}
       {context.phoneInbox && <PhoneInboxOffer offer={context.phoneInbox} />}
 
       {/* Shown only when something is due: an empty Today is noise on Home. */}
@@ -402,86 +379,89 @@ export function HomePage({ context }: { context: ShellPageContext }) {
       )}
 
       {/* Every workspace on the device, the open one first. Its due tasks are
-          in Today above, so its card lists only what was edited there. */}
-      {elsewhere.length > 0 && (
-        <PageSection title="Workspaces">
-          <ul className="db-home-workspaces">
-            <li className="db-home-elsewhere" aria-current="true">
+          in Today above, so its card lists only what was edited there. It is
+          marked current only beside others: alone, there is nothing to tell
+          it from. */}
+      <PageSection title="Workspaces">
+        <ul className="db-home-workspaces">
+          <li
+            className="db-home-elsewhere"
+            aria-current={elsewhere.length > 0 ? 'true' : undefined}
+          >
+            <h3 className="db-home-elsewhere-title">
+              <span className="db-home-elsewhere-name">{context.workspaceName}</span>
+              {elsewhere.length > 0 && <span className="db-home-elsewhere-current">(current)</span>}
+            </h3>
+            {editedHere.length > 0 ? (
+              <RecentlyEdited
+                name={context.workspaceName}
+                documents={editedHere}
+                onOpen={(path) => context.openDocument(`/${path}`)}
+              />
+            ) : (
+              !context.listing && (
+                <p className="db-home-elsewhere-empty">Nothing edited here yet.</p>
+              )
+            )}
+          </li>
+          {elsewhere.map(({ summary, due }) => (
+            <li key={summary.workspaceId} className="db-home-elsewhere">
               <h3 className="db-home-elsewhere-title">
-                <span className="db-home-elsewhere-name">{context.workspaceName}</span>
-                <span className="db-page-count db-home-elsewhere-state">Open now</span>
-              </h3>
-              {editedHere.length > 0 ? (
-                <RecentlyEdited
-                  name={context.workspaceName}
-                  documents={editedHere}
-                  onOpen={(path) => context.openDocument(`/${path}`)}
-                />
-              ) : (
-                !context.listing && (
-                  <p className="db-home-elsewhere-empty">Nothing edited here yet.</p>
-                )
-              )}
-            </li>
-            {elsewhere.map(({ summary, due }) => (
-              <li key={summary.workspaceId} className="db-home-elsewhere">
-                <h3 className="db-home-elsewhere-title">
+                <button
+                  type="button"
+                  className="db-home-elsewhere-open"
+                  aria-label={`Open ${summary.name}`}
+                  onClick={() => context.openWorkspace(summary.workspaceId)}
+                >
+                  {summary.name}
+                </button>
+                <span className="db-page-count db-home-elsewhere-state">
+                  {readState(summary, Date.now())}
+                </span>
+                {summary.problem && !summary.refreshing && context.readWorkspaceAgain && (
                   <button
                     type="button"
-                    className="db-home-elsewhere-open"
-                    aria-label={`Open ${summary.name}`}
-                    onClick={() => context.openWorkspace(summary.workspaceId)}
+                    className="db-page-link"
+                    aria-label={
+                      summary.problem === 'needs-permission'
+                        ? `Allow access to ${summary.name}`
+                        : `Read ${summary.name} again`
+                    }
+                    onClick={() => context.readWorkspaceAgain?.(summary.workspaceId)}
                   >
-                    {summary.name}
+                    {summary.problem === 'needs-permission' ? 'Allow access' : 'Try again'}
                   </button>
-                  <span className="db-page-count db-home-elsewhere-state">
-                    {readState(summary, Date.now())}
-                  </span>
-                  {summary.problem && !summary.refreshing && context.readWorkspaceAgain && (
-                    <button
-                      type="button"
-                      className="db-page-link"
-                      aria-label={
-                        summary.problem === 'needs-permission'
-                          ? `Allow access to ${summary.name}`
-                          : `Read ${summary.name} again`
-                      }
-                      onClick={() => context.readWorkspaceAgain?.(summary.workspaceId)}
-                    >
-                      {summary.problem === 'needs-permission' ? 'Allow access' : 'Try again'}
-                    </button>
-                  )}
-                </h3>
-                {due.length > 0 && (
-                  <ul className="db-task-list">
-                    {due.slice(0, TODAY_LIMIT).map((item) => (
-                      <TaskRow
-                        key={item.path}
-                        item={item}
-                        today={today}
-                        // The card already names the workspace: say only the folder.
-                        showWhere
-                        onToggle={context.toggleInWorkspace ?? null}
-                        onOpen={() => context.openInWorkspace(summary.workspaceId, item.path)}
-                      />
-                    ))}
-                  </ul>
                 )}
-                {summary.digest?.recent && summary.digest.recent.length > 0 && (
-                  <RecentlyEdited
-                    name={summary.name}
-                    documents={summary.digest.recent}
-                    onOpen={(path) => context.openInWorkspace(summary.workspaceId, path)}
-                  />
-                )}
-                {summary.digest?.recent?.length === 0 && due.length === 0 && (
-                  <p className="db-home-elsewhere-empty">Nothing edited here yet.</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </PageSection>
-      )}
+              </h3>
+              {due.length > 0 && (
+                <ul className="db-task-list">
+                  {due.slice(0, TODAY_LIMIT).map((item) => (
+                    <TaskRow
+                      key={item.path}
+                      item={item}
+                      today={today}
+                      // The card already names the workspace: say only the folder.
+                      showWhere
+                      onToggle={context.toggleInWorkspace ?? null}
+                      onOpen={() => context.openInWorkspace(summary.workspaceId, item.path)}
+                    />
+                  ))}
+                </ul>
+              )}
+              {summary.digest?.recent && summary.digest.recent.length > 0 && (
+                <RecentlyEdited
+                  name={summary.name}
+                  documents={summary.digest.recent}
+                  onOpen={(path) => context.openInWorkspace(summary.workspaceId, path)}
+                />
+              )}
+              {summary.digest?.recent?.length === 0 && due.length === 0 && (
+                <p className="db-home-elsewhere-empty">Nothing edited here yet.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </PageSection>
 
       {recent.length > 0 && (
         <PageSection title="Recent documents">
@@ -490,10 +470,11 @@ export function HomePage({ context }: { context: ShellPageContext }) {
               <li key={document.path}>
                 <button
                   type="button"
-                  className="db-task-title"
+                  className="db-task-title db-home-document"
+                  title={document.title}
                   onClick={() => context.openDocument(`/${document.path}`)}
                 >
-                  {document.title}
+                  <DocumentName path={document.path} title={document.title} />
                 </button>
               </li>
             ))}
