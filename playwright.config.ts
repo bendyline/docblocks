@@ -38,6 +38,10 @@ export default defineConfig({
   use: {
     baseURL: site.url,
     trace: 'on-first-retry',
+    // With no retries the trace above never records, so a CI failure would
+    // otherwise leave nothing showing the page. Costs nothing on a pass;
+    // lands in test-results/, which CI uploads.
+    screenshot: process.env.CI ? 'only-on-failure' : 'off',
   },
   // Device projects are added here rather than behind a new `test:e2e:*`
   // script: scripts/check-assurance-contract.ts pins the exact suite list in

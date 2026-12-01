@@ -24,6 +24,10 @@ test.describe('Quick Jot on touch devices', () => {
     const shell = page.locator('.db-shell');
     await expect(shell).toHaveAttribute('data-db-drawer', 'closed', { timeout: 30_000 });
     await expect(shell).toHaveAttribute('data-db-pointer', 'coarse');
+    // The drawer reports closed as soon as the tour is chosen, while the
+    // welcome document's editor is still mounting. Let it finish, so its
+    // startup work does not overlap the timed steps below.
+    await expect(page.locator('.squisq-toolbar')).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: 'Show file list' }).click();
     await expect(shell).toHaveAttribute('data-db-drawer', 'open');
@@ -80,6 +84,10 @@ test.describe('Quick Jot on touch devices', () => {
     }
 
     // Without a dictation model, the microphone leads to where one is downloaded.
+    // `/^Dictate/` also matches the disabled button shown before the host
+    // answers; click only once it has settled on the set-up state.
+    await expect(mic).toHaveAccessibleName('Dictate (set up dictation first)');
+    await expect(mic).toBeEnabled();
     await mic.click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
     await expect(dialog).toBeVisible();
