@@ -143,22 +143,24 @@ img {
 
 .site-header {
   display: grid;
-  grid-template-columns: minmax(150px, 190px) 1fr auto;
+  grid-template-columns: 210px 1fr auto;
   align-items: center;
   gap: 26px;
   min-height: 88px;
   border-bottom: 1px solid var(--border);
 }
 
+/* The wordmark is one line, DOCBLOCKS, and stays one line at every width: it
+   is the trademark specimen, and a stacked "DOC / BLOCKS" reads as two words. */
 .brand {
   display: inline-flex;
   align-items: center;
-  width: 164px;
+  width: 210px;
 }
 
 .brand img {
   display: block;
-  width: 164px;
+  width: 210px;
   height: auto;
 }
 
@@ -273,6 +275,26 @@ h3 {
    never breaks as "Local- / first" or starts a line with an em dash. */
 .nowrap {
   white-space: nowrap;
+}
+
+/* A product page opens with the name alone on its own line, and what the
+   product is goes underneath in smaller, plainer type. That standalone line is
+   the trademark specimen: the USPTO will not pick the single word DOCBLOCKS
+   out of a phrase such as "DocBlocks Desktop" or "Download DocBlocks". Keep
+   the descriptor a separate element in a different style, never part of the h1. */
+.hero-brand {
+  margin-bottom: 0;
+  font-size: clamp(3rem, 9vw, 6rem);
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+}
+
+.hero-product {
+  margin: 14px 0 26px;
+  color: var(--muted);
+  font-size: clamp(1rem, 1.6vw, 1.18rem);
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 .lede {
@@ -963,7 +985,7 @@ h3 {
 
   .brand,
   .brand img {
-    width: 118px;
+    width: 140px;
   }
 
   .site-header > .button {

@@ -15,6 +15,7 @@ import {
   type BenchTaskInfo,
 } from './contract.js';
 import { fixtureSet } from './fixtures.js';
+import { chartPlanTask, chartWordingTask } from './tasks/charts.js';
 import { illustrationTask } from './tasks/illustration.js';
 import { narrationTask } from './tasks/narration.js';
 import { presentationTask } from './tasks/presentation.js';
@@ -34,8 +35,10 @@ export const DOCBENCH_ID = 'docbench';
  * 0.2.2: a stream Gezel ends with an error is a failed request, as the
  * product shows it, not an empty reply; engine crashes in mid-stream are
  * infrastructure and retried. Scores move only where an engine crashed.
+ * 0.4.0: AI charts join the visuals family (`chart-plan`, `chart-wording`),
+ * with the fixtures/ai-charts corpus, so the public fixture set changed.
  */
-export const DOCBENCH_VERSION = '0.3.0';
+export const DOCBENCH_VERSION = '0.4.0';
 
 /**
  * What "good at DocBlocks work" weighs. Reviewing and writing are what people
@@ -67,6 +70,8 @@ export const DOCBENCH_TASKS: readonly BenchTask[] = [
   diagramDrawTask,
   illustrationTask,
   designBriefTask,
+  chartPlanTask,
+  chartWordingTask,
   presentationTask,
   studySummaryTask,
   studyQuizTask,

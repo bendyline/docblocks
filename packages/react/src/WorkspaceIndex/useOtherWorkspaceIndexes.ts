@@ -88,6 +88,8 @@ export function useOtherWorkspaceIndexes({
     controller.setEnabled(enabled);
   }, [controller, enabled]);
 
+  // Listed again as search turns to every workspace, so one whose folder has
+  // gone, or come back, since search opened is left out or included.
   useEffect(() => {
     if (!listing) return;
     let cancelled = false;
@@ -100,7 +102,7 @@ export function useOtherWorkspaceIndexes({
     return () => {
       cancelled = true;
     };
-  }, [controller, listing, activeWorkspaceId, listKey]);
+  }, [controller, listing, enabled, activeWorkspaceId, listKey]);
 
   useEffect(() => {
     const onVisibilityChange = () => controller.setPaused(document.visibilityState === 'hidden');

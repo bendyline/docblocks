@@ -245,16 +245,16 @@ export function AppMenu({
                 src={logoUrl}
                 alt="DocBlocks"
                 className={`db-app-menu-logo ${logoDarkUrl ? 'db-app-menu-logo--light' : 'db-app-menu-logo--invert'}`}
-                width={557}
-                height={242}
+                width={839}
+                height={121}
               />
               {logoDarkUrl && (
                 <img
                   src={logoDarkUrl}
                   alt="DocBlocks"
                   className="db-app-menu-logo db-app-menu-logo--dark"
-                  width={557}
-                  height={242}
+                  width={839}
+                  height={121}
                 />
               )}
             </>

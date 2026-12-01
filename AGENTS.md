@@ -507,6 +507,28 @@ pictures). One under 60 is flagged with the model's reason, "Insert all but
 low-rated" leaves it out, and inserting it asks first. A picture of the
 person's own idea is not rated.
 
+**AI charts are chosen from a menu, never written by the model.** DocBlocks
+finds a document's tables and data files (`chart-sources.ts`), types their
+columns (`chart-profile.ts`), and lists every sound chart by rule
+(`chart-candidates.ts`): no identifier plotted, no rate summed, a pie only of
+parts of a whole, a line only over time, nothing from fewer than three
+points. Each chart's rows come from Squisq's `applyTableQuery` with the
+chart's own params, so its facts (`chart-facts.ts`) are true of the picture.
+One call per source (`chart-plan.ts`) asks the model which charts of a
+numbered menu matter and how to title and caption them; every number in its
+wording must be one of the facts, a percentage one of the facts'
+percentages, and words such as "doubled", "every month" or "positive" must
+match them, or DocBlocks' templated title or caption is used; so is a title
+that only names the axes ("Revenue by Region", `isLabelTitle`). The templates
+are what most small models end up showing, so read their wording across the
+corpus after any change to the facts. A charted table stays where it is: the
+chart references it (`data=#id`), and a data file is summarized in place
+(`groupBy=`, `bucket=`, `aggregate=`). Charts already in the document are not
+suggested again (`chartCandidates`).
+`npm run eval:ai-charts` and `npm run judge:ai-charts` measure it against
+real models on `packages/bench/fixtures/ai-charts`, written by
+`npm run generate:ai-chart-fixtures`.
+
 The one exception is **Illustration** in Insert diagram (`illustration.ts`):
 the model writes the SVG itself, so it is offered only when the model's context
 window is at least 16K. The reply must parse as one Squisq SVG island; a

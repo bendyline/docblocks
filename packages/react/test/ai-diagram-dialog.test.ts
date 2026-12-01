@@ -149,3 +149,96 @@ describe('AiDiagramDialog', () => {
     await dialog.cleanup();
   });
 });
+
+describe('AiDiagramDialog › charts from your data', () => {
+  const SALES = [
+    '# Q3 sales review',
+    '',
+    'Online overtook North as our largest channel.',
+    '',
+    '## Q3 results',
+    '',
+    '| Region | Revenue ($K) | Orders |',
+    '| --- | --: | --: |',
+    '| North | 4,210 | 1,380 |',
+    '| South | 2,940 | 1,020 |',
+    '| East | 1,530 | 610 |',
+    '| Online | 5,120 | 2,410 |',
+    '',
+  ].join('\n');
+
+  it('suggests charts for a table, ticked, and inserts them as one edit set', async () => {
+    const requests: AiChatRequest[] = [];
+    const api: DocBlocksHostAiAPI = {
+      ...scriptedAi(8_192).api,
+      chat(request) {
+        requests.push(request);
+        const menu = request.messages[1]?.content ?? '';
+        const id = /(C\d+): Column chart of Revenue \(\$K\) by Region/u.exec(menu)?.[1] ?? 'C1';
+        const text = JSON.stringify({
+          charts: [
+            {
+              id,
+              title: 'Online is now our largest region',
+              caption: 'Online brought in $5.12M, ahead of North.',
+            },
+          ],
+        });
+        return {
+          done: Promise.resolve<AiResult<AiChatCompletion>>({
+            ok: true,
+            value: { text, finishReason: 'stop', model: 'm', usage: null },
+          }),
+          cancel: () => undefined,
+        };
+      },
+    };
+    const applied: { text: string }[][] = [];
+    let closed = false;
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        createElement(AiDiagramDialog, {
+          ai: api,
+          documentSource: SALES,
+          capturedSelection: CURSOR,
+          getSelection: () => CURSOR,
+          insertBlockAfterCursor: () => false,
+          onClose: () => {
+            closed = true;
+          },
+          getDocumentSource: () => SALES,
+          applySourceEdits: (edits) => {
+            applied.push(edits.map((edit) => ({ text: edit.text })));
+            return true;
+          },
+          dataContainer: null,
+        }),
+      );
+    });
+    const button = (label: string) =>
+      Array.from(document.body.querySelectorAll('button')).find(
+        (candidate) => candidate.textContent === label,
+      );
+    expect(document.body.textContent).to.contain('Insert diagrams and charts with AI');
+    await waitFor(() => button('Insert 1 chart') !== undefined, 'a suggested chart');
+    expect(requests).to.have.length(1);
+    expect(requests[0]?.responseFormat?.name).to.equal('chart_plan');
+    expect(document.body.textContent).to.contain('Online is now our largest region');
+    const ticked = document.body.querySelector<HTMLInputElement>(
+      '.db-ai-chart-choice input[type="checkbox"]',
+    );
+    expect(ticked?.checked).to.equal(true);
+    await act(async () => button('Insert 1 chart')?.click());
+    expect(applied).to.have.length(1);
+    const inserted = applied[0]!.map((edit) => edit.text).join('\n');
+    expect(inserted).to.contain('{#q3-results}');
+    expect(inserted).to.contain('data=#q3-results');
+    expect(inserted).to.contain('Online brought in $5.12M, ahead of North.');
+    expect(closed).to.equal(true);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});

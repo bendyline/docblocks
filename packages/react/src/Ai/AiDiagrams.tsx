@@ -21,11 +21,15 @@ import {
 } from '@bendyline/squisq-editor-react';
 import { LinearDocView } from '@bendyline/squisq-react/page';
 import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
+import type { MarkdownSourceEdit } from '@bendyline/squisq/markdown';
+import type { ContentContainer } from '@bendyline/squisq/storage';
 
 import { Dialog } from '../components/Dialog.js';
 import { useConfirmDialog } from '../components/useConfirmDialog.js';
 import { CloseIcon } from '../icons.js';
+import { AiChartSuggestions } from './AiChartSuggestions.js';
 import { AiReportButton } from './AiOutputReport.js';
+import { hasChartableData } from './chart-sources.js';
 import { AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
 import { useAiKnowledge } from './ai-knowledge.js';
 import { unavailableSentence, useAiStatus } from './ai-status.js';
@@ -99,7 +103,15 @@ function contextWindowOf(status: ReturnType<typeof useAiStatus>): number | null 
 /** The diagram as the document will show it, labelled with its text alternative. */
 export function DiagramPreview({ compiled }: { compiled: CompiledDiagram }) {
   const preview = usePreviewSettingsOptional();
-  const markdown = useMemo(() => compiled.render(2, new Set()), [compiled]);
+  // A chart references data elsewhere in the document; its preview form
+  // carries the plotted rows itself.
+  const markdown = useMemo(
+    () =>
+      'preview' in compiled && typeof compiled.preview === 'string'
+        ? compiled.preview
+        : compiled.render(2, new Set()),
+    [compiled],
+  );
   if (compiled.image) return <ImagePreview compiled={compiled} />;
   return (
     <div
@@ -138,6 +150,17 @@ export interface AiDiagramDialogProps {
     options?: InsertBlockOptions,
   ) => boolean;
   onClose: () => void;
+  /**
+   * For "Charts from your data", offered when the document has tables or data
+   * files: the document now, a way to apply edits as one undo step, and the
+   * folder its data files are read from.
+   */
+  getDocumentSource?: () => string;
+  applySourceEdits?: (
+    edits: readonly MarkdownSourceEdit[],
+    options?: { baseSource?: string },
+  ) => boolean;
+  dataContainer?: ContentContainer | null;
 }
 
 export function AiDiagramDialog({
@@ -147,8 +170,16 @@ export function AiDiagramDialog({
   getSelection,
   insertBlockAfterCursor,
   onClose,
+  getDocumentSource,
+  applySourceEdits,
+  dataContainer,
 }: AiDiagramDialogProps) {
   const status = useAiStatus(ai);
+  const charts = useMemo(
+    () => Boolean(getDocumentSource && applySourceEdits) && hasChartableData(documentSource),
+    [applySourceEdits, documentSource, getDocumentSource],
+  );
+  const [chartsBusy, setChartsBusy] = useState(false);
   const contextWindow = contextWindowOf(status);
   const drawsIllustrations = canDrawIllustrations(contextWindow);
   const material = capturedSelection.text.trim();
@@ -290,10 +321,10 @@ export function AiDiagramDialog({
 
   const dialog = (
     <Dialog
-      title="Insert diagram with AI"
+      title={charts ? 'Insert diagrams and charts with AI' : 'Insert diagram with AI'}
       onClose={onClose}
       size="wide"
-      closeOnBackdrop={!running}
+      closeOnBackdrop={!running && !chartsBusy}
       initialFocusRef={promptRef as RefObject<HTMLElement | null>}
       className="db-ai-draft-dialog db-ai-diagram-dialog"
       footer={
@@ -320,6 +351,21 @@ export function AiDiagramDialog({
         </>
       }
     >
+      {charts && getDocumentSource && applySourceEdits && (
+        <>
+          <AiChartSuggestions
+            ai={knowledgeAi}
+            documentSource={documentSource}
+            getDocumentSource={getDocumentSource}
+            applySourceEdits={applySourceEdits}
+            container={dataContainer ?? null}
+            Preview={DiagramPreview}
+            onInserted={onClose}
+            onBusyChange={setChartsBusy}
+          />
+          <h3 className="db-ai-chart-or">Or describe a diagram</h3>
+        </>
+      )}
       <label className="db-ai-field">
         <span>What should the diagram show?</span>
         <textarea

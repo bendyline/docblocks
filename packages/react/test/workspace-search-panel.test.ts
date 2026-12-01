@@ -394,6 +394,34 @@ describe('WorkspaceSearchPanel', () => {
       }
     });
 
+    it('counts documents found only by name, so a workspace never shows 0 over its rows', async () => {
+      const mine = await analyzedIndex({ 'test.md': 'nothing here\n' }, 'mine');
+      const theirs = await analyzedIndex(
+        { 'testa.md': 'nothing here\n', 'other.md': 'one test line\n' },
+        'theirs',
+      );
+      try {
+        await render(mine, [], false, null, scopeOf(true, [other('theirs', 'Theirs', theirs)]));
+        const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+        await act(async () => typeInto(input, 'test'));
+        await settle();
+
+        const workspaces = [...container.querySelectorAll<HTMLElement>('.db-search-workspace')];
+        expect(
+          workspaces.map((row) => row.querySelector('.db-search-count')?.textContent),
+        ).to.deep.equal(['1', '2']);
+        expect(
+          workspaces[0]!.querySelector('.db-search-count')?.getAttribute('aria-label'),
+        ).to.equal('1 match');
+        expect(container.querySelector('[role="status"]')?.textContent).to.equal(
+          '3 results in 3 documents across 2 workspaces.',
+        );
+      } finally {
+        mine.dispose();
+        theirs.dispose();
+      }
+    });
+
     it('walks from a document up to its workspace and folds the workspace away', async () => {
       const mine = await analyzedIndex({ 'alpha.md': 'needle\n' }, 'mine');
       const theirs = await analyzedIndex({ 'beta.md': 'needle\n' }, 'theirs');

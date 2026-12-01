@@ -468,7 +468,10 @@ import {
   type WorkspaceIndexMode,
   type WorkspaceIndexWorkerOption,
 } from '../WorkspaceIndex/useWorkspaceIndex.js';
-import { useOtherWorkspaceIndexes } from '../WorkspaceIndex/useOtherWorkspaceIndexes.js';
+import {
+  useOtherWorkspaceIndexes,
+  type OtherWorkspaceSources,
+} from '../WorkspaceIndex/useOtherWorkspaceIndexes.js';
 import { useHostSemanticSearch } from '../WorkspaceIndex/host-embedder.js';
 import {
   findTextForPassage,
@@ -5421,18 +5424,42 @@ export function DocBlocksShell({
   const amendHomeDigest = homeDigests.amend;
   const refreshHomeDigest = homeDigests.refresh;
 
+  // Workspaces whose folder is gone, as the host finds them now; none where it cannot tell.
+  const listMissingWorkspaces = useCallback(async (): Promise<ReadonlySet<string>> => {
+    if (!hostSupports('nativeWorkspaces')) return new Set();
+    try {
+      return new Set((await getDocBlocksHost().workspaces.listMissing?.()) ?? []);
+    } catch {
+      return new Set();
+    }
+  }, []);
+
   // The other workspaces' indexes, for search over all of them: listed once
   // search is open (to offer All workspaces), opened only while it shows with
-  // All workspaces on, and released a minute after.
+  // All workspaces on, and released a minute after. A workspace whose folder
+  // is gone is left out: there is nothing to search, nor to report unsearched.
   const keepsWorkspaceIndex = useCallback(
     (workspaceId: string) => keepsSearchIndex(searchIndexChoices, workspaceId),
     [searchIndexChoices],
+  );
+  const searchWorkspaceSources = useMemo<OtherWorkspaceSources>(
+    () => ({
+      async listWorkspaces() {
+        const [workspaces, missing] = await Promise.all([
+          homeDigestSources.listWorkspaces(),
+          listMissingWorkspaces(),
+        ]);
+        return workspaces.filter((workspace) => !missing.has(workspace.id));
+      },
+      openSilently: homeDigestSources.openSilently,
+    }),
+    [homeDigestSources, listMissingWorkspaces],
   );
   const otherWorkspaceIndexes = useOtherWorkspaceIndexes({
     listing: searchMounted && canBrowseWorkspace,
     enabled: searchMounted && sidebarView === 'search' && searchAllWorkspaces && canBrowseWorkspace,
     activeWorkspaceId,
-    sources: homeDigestSources,
+    sources: searchWorkspaceSources,
     worker: workspaceIndexWorker ?? null,
     embedder: workspaceEmbedder,
     persist: keepsWorkspaceIndex,
@@ -8291,6 +8318,7 @@ export function DocBlocksShell({
                       git.available ? () => git.openDialog({ kind: 'clone' }) : undefined
                     }
                     onRemoveWorkspace={(workspace) => void handleRemoveWorkspace(workspace.id)}
+                    listMissingWorkspaces={listMissingWorkspaces}
                   />
                   <WorkspaceSettingsButton
                     onSettings={handleOpenWorkspaceSettings}

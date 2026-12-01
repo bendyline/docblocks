@@ -63,8 +63,10 @@ def clean_paper(src: Path, dest: Path) -> None:
 
 
 def main() -> None:
-    light = wordmark_svg(["DOC", "BLOCKS"], WORDMARK_LIGHT)
-    dark = wordmark_svg(["DOC", "BLOCKS"], WORDMARK_DARK)
+    # One line, never stacked: the trademark is the single word DOCBLOCKS, and
+    # the USPTO reads a two-line "DOC / BLOCKS" lockup as two words.
+    light = wordmark_svg(["DOCBLOCKS"], WORDMARK_LIGHT)
+    dark = wordmark_svg(["DOCBLOCKS"], WORDMARK_DARK)
     for folder in (SITE_IMAGES, DESKTOP_RENDERER):
         write(folder / "docblocks.svg", light)
         write(folder / "docblocks-dark.svg", dark)

@@ -37,6 +37,12 @@ export interface WorkspacePickerProps {
    * the removal. Omitted, rows have no actions menu.
    */
   onRemoveWorkspace?: (descriptor: WorkspaceDescriptor) => void;
+  /**
+   * The ids of workspaces whose folder is gone, asked each time the list
+   * loads (the dropdown opening among them). Those stay listed, marked
+   * missing, and cannot be opened; their actions menu still removes them.
+   */
+  listMissingWorkspaces?: () => Promise<ReadonlySet<string>>;
   /** Forces a list refresh after an external workspace-registry mutation. */
   refreshKey?: number;
   /**
@@ -74,6 +80,8 @@ function removalDestroysDocuments(workspace: WorkspaceDescriptor): boolean {
   return workspace.type === 'indexeddb' || (workspace.type === 'transient' && !workspace.origin);
 }
 
+const NO_MISSING: ReadonlySet<string> = new Set();
+
 function WorkspacePath({ path }: { path: string }) {
   return path.split(/([\\/])/).map((segment, index) => (
     <Fragment key={index}>
@@ -89,12 +97,14 @@ export function WorkspacePicker({
   onOpenFolder,
   onCloneRepository,
   onRemoveWorkspace,
+  listMissingWorkspaces,
   refreshKey,
   loading = false,
   activeWorkspaceLabel,
   className,
 }: WorkspacePickerProps) {
   const [workspaces, setWorkspaces] = useState<WorkspaceDescriptor[]>([]);
+  const [missingIds, setMissingIds] = useState<ReadonlySet<string>>(NO_MISSING);
   const [isOpen, setIsOpen] = useState(false);
   const [creatingNew, setCreatingNew] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
@@ -204,7 +214,11 @@ export function WorkspacePicker({
   const electron = hostSupports('nativeWorkspaces');
 
   const refresh = useCallback(async () => {
-    const list = await listWorkspaces();
+    const [list, missing] = await Promise.all([
+      listWorkspaces(),
+      // Not knowing which folders are gone lists every workspace as openable.
+      listMissingWorkspaces?.().catch(() => NO_MISSING) ?? NO_MISSING,
+    ]);
     // Hide persisted workspaces from the other delivery surface, but retain
     // session-only documents so loose files and DBKs have a visible current
     // workspace and can be revisited until they are moved or closed.
@@ -212,11 +226,17 @@ export function WorkspacePicker({
       ? list.filter((w) => w.type === 'host-native' || w.type === 'transient')
       : list.filter((w) => w.type !== 'host-native');
     setWorkspaces(filtered);
-  }, [electron]);
+    setMissingIds(missing);
+  }, [electron, listMissingWorkspaces]);
 
   useEffect(() => {
     refresh();
   }, [refresh, activeWorkspaceId, refreshKey]);
+
+  // A folder can go missing (or a drive come back) while the app is open.
+  useEffect(() => {
+    if (isOpen) void refresh();
+  }, [isOpen, refresh]);
 
   const handleSelect = useCallback(
     async (ws: WorkspaceDescriptor) => {
@@ -313,18 +333,26 @@ export function WorkspacePicker({
         <div ref={dropdownRef} className="db-workspace-dropdown">
           {workspaces.map((ws) => {
             const active = ws.id === activeWorkspaceId;
+            const missing = missingIds.has(ws.id);
             const menuOpen = workspaceMenu?.workspace.id === ws.id;
             return (
               <div
                 key={ws.id}
-                className={`db-workspace-dropdown-row${active ? ' db-workspace-dropdown-row--active' : ''}`}
+                className={`db-workspace-dropdown-row${active ? ' db-workspace-dropdown-row--active' : ''}${
+                  missing ? ' db-workspace-dropdown-row--missing' : ''
+                }`}
               >
                 <button
                   className={`db-workspace-dropdown-item ${
                     active ? 'db-workspace-dropdown-item--active' : ''
                   }`}
                   aria-keyshortcuts={onRemoveWorkspace ? 'Shift+F10' : undefined}
-                  onClick={() => handleSelect(ws)}
+                  // Still focusable, so its actions menu can remove it.
+                  aria-disabled={missing || undefined}
+                  title={missing ? 'This folder is missing' : undefined}
+                  onClick={() => {
+                    if (!missing) void handleSelect(ws);
+                  }}
                   onContextMenu={(event) => {
                     if (!onRemoveWorkspace) return;
                     event.preventDefault();
@@ -361,8 +389,12 @@ export function WorkspacePicker({
                   <span className="db-workspace-details">
                     <span className="db-workspace-heading">
                       <span>{ws.name}</span>
-                      {(ws.type === 'native' || ws.type === 'host-native') && (
-                        <span className="db-workspace-type">(folder)</span>
+                      {missing ? (
+                        <span className="db-workspace-type">(missing)</span>
+                      ) : (
+                        (ws.type === 'native' || ws.type === 'host-native') && (
+                          <span className="db-workspace-type">(folder)</span>
+                        )
                       )}
                     </span>
                     {ws.rootPath && (

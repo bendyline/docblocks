@@ -72,10 +72,26 @@ test.describe('Static product routes', () => {
     await page.goto('/desktop/?source=e2e');
 
     await expect(page).toHaveURL(/\/desktop\/\?source=e2e$/);
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(
-      'DocBlocks for Mac, Windows, and Linux',
+    await expect(page.locator('.hero-product')).toHaveText(
+      'Desktop app for Mac, Windows, and Linux',
     );
   });
+
+  // Trademark specimens: the USPTO reads a stacked "DOC / BLOCKS" logo as two
+  // words, and will not pick DOCBLOCKS out of a phrase such as "DocBlocks
+  // Desktop". Each product page needs the name alone on one line.
+  for (const route of ['/apps/', '/web/', '/desktop/', '/vscode/', '/cli/']) {
+    test(`shows DocBlocks on its own line on ${route}`, async ({ page }) => {
+      await page.goto(route);
+
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('DocBlocks');
+      const wordmarkAspect = await page.locator('.site-header .brand img').evaluate((img) => {
+        const { width, height } = img.getBoundingClientRect();
+        return width / height;
+      });
+      expect(wordmarkAspect).toBeGreaterThan(5);
+    });
+  }
 });
 
 test.describe('DocBlocks App', () => {

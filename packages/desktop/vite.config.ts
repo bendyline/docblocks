@@ -6,7 +6,7 @@ import { ironCalcWasmPlugin } from '../../scripts/vite-ironcalc-wasm.js';
 import { squisqAwareViteCacheDir } from '../../scripts/vite-squisq-dep-cache.js';
 import { squisqAwareScanEntries } from '../../scripts/vite-squisq-scan-entries.js';
 import { thirdPartyComponentManifestPlugin } from '../../scripts/vite-third-party-manifest.js';
-import { workerSafeBuilds } from '../../scripts/vite-worker-builds.js';
+import { workerSafeBuilds, workerSafeDevDependencies } from '../../scripts/vite-worker-builds.js';
 import { DESKTOP_DEV_SERVER_PORT, desktopRendererMarker } from './scripts/dev-renderer-marker.js';
 
 // Mirror of the same helper in packages/site/vite.config.ts — see there for
@@ -66,6 +66,8 @@ export default defineConfig({
     thirdPartyComponentManifestPlugin(),
     // Lets `dev:electron` wait for this server rather than whatever holds the port.
     desktopRendererMarker(),
+    // The workspace-index worker parses Markdown; see the helper.
+    workerSafeDevDependencies(),
     react(),
   ],
   resolve: {

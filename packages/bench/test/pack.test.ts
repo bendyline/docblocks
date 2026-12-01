@@ -465,6 +465,37 @@ describe('docbench pack', () => {
   });
 
   describe('visuals', () => {
+    it('scores chart picks against the gold and keeps only checked wording', async () => {
+      // The sales menu, best first: C1 is a chart the gold names as best.
+      const { outcome, sent } = await run('chart-plan', 'regional-sales', (body) => {
+        const menu = body.messages[1]!.content;
+        const revenue = /(C\d+): Column chart of Revenue \(\$K\) by Region/u.exec(menu)?.[1];
+        return JSON.stringify({
+          charts: [
+            {
+              id: revenue,
+              title: 'Online is now our largest region',
+              caption: 'Online brought in $5.12M, more than North.',
+            },
+            { id: 'C2', title: 'Orders by Region (largest first)', caption: 'Online made $9M.' },
+          ],
+        });
+      });
+      const score = (id: string) => outcome.checks.find((item) => item.id === id)?.score;
+      expect(sent[0]?.response_format?.json_schema?.name).to.equal('chart_plan');
+      expect(score('plan')).to.equal(1);
+      expect(score('best')).to.equal(1);
+      // The second pick's label title and invented $9M are replaced by templates.
+      expect(score('titles')).to.equal(0.5);
+      expect(score('captions')).to.equal(0.5);
+    });
+
+    it('falls back to scored picks when the reply cannot be read', async () => {
+      const { outcome } = await run('chart-plan', 'survey-channels', () => 'I like the bar chart.');
+      expect(outcome.checks.find((item) => item.id === 'plan')?.score).to.equal(0);
+      expect(outcome.usable).to.equal(true);
+    });
+
     it('credits a planner that suggests nothing for an opinion essay', async () => {
       const { outcome } = await run('diagram-plan', 'opinion-essay', () => '[]');
       expect(outcome.checks.find((item) => item.id === 'no-false-picture')?.score).to.equal(1);

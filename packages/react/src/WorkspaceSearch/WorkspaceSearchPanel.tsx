@@ -120,6 +120,17 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${/(?:ch|sh|s|x)$/u.test(noun) ? 'es' : 's'}`;
 }
 
+/**
+ * What a result counts as found: each match in the text, plus one for each
+ * document listed only because its title or file name matched. Without the
+ * name hits, a workspace whose documents all matched by name would count 0
+ * over rows the reader can plainly see.
+ */
+function resultCount(result: WorkspaceSearchResult): number {
+  const nameOnly = result.documents.filter((document) => document.matchCount === 0).length;
+  return result.totalMatches + nameOnly;
+}
+
 function statusText(
   index: WorkspaceIndex | null,
   status: WorkspaceIndexStatus,
@@ -148,9 +159,9 @@ function statusText(
       semantic && semantic.total > 0 && semantic.embedded < semantic.total
         ? ` Matching by meaning in ${Math.floor((semantic.embedded / semantic.total) * 100)}% so far.`
         : '';
-    return `${plural(result.totalMatches, 'passage')} in ${plural(result.totalDocuments, 'document')}, best first.${meaning}${indexing}`;
+    return `${plural(resultCount(result), 'passage')} in ${plural(result.totalDocuments, 'document')}, best first.${meaning}${indexing}`;
   }
-  const found = `${plural(result.totalMatches, 'result')} in ${plural(result.totalDocuments, 'document')}`;
+  const found = `${plural(resultCount(result), 'result')} in ${plural(result.totalDocuments, 'document')}`;
   const shown =
     result.truncated && result.documents.length < result.totalDocuments
       ? ` (showing the first ${result.documents.length})`
@@ -200,7 +211,7 @@ function allStatusText(
     const result = state?.result;
     if (!result || result.totalDocuments === 0) continue;
     totalDocuments += result.totalDocuments;
-    totalMatches += result.totalMatches;
+    totalMatches += resultCount(result);
     workspaces += 1;
     if (result.truncated) truncated = true;
   }
@@ -545,6 +556,7 @@ export function WorkspaceSearchPanel({
           } as const;
           if (row.kind === 'workspace') {
             const { source, result } = row.group;
+            const count = resultCount(result);
             return (
               <div
                 key={row.key}
@@ -560,9 +572,9 @@ export function WorkspaceSearchPanel({
                 <span className="db-search-workspace-name">{source.name}</span>
                 <span
                   className="db-search-count"
-                  aria-label={plural(result.totalMatches, mode === 'ranked' ? 'passage' : 'match')}
+                  aria-label={plural(count, mode === 'ranked' ? 'passage' : 'match')}
                 >
-                  {result.totalMatches}
+                  {count}
                 </span>
               </div>
             );

@@ -20,6 +20,7 @@ import { registerTrustedIpcHandler } from './ipc-authority.js';
 import { allocateWorkspaceId, deriveWorkspaceId } from './workspace-id.js';
 import { developmentWorkspacePath, isDevelopmentRuntime } from './development-runtime.js';
 import { ensurePersistedDefaultWorkspace, sameWorkspacePath } from './default-workspace.js';
+import { missingWorkspaceIds } from './workspace-presence.js';
 
 async function ensureFolder(absPath: string): Promise<void> {
   await fs.mkdir(absPath, { recursive: true });
@@ -93,6 +94,14 @@ export function registerWorkspaceIpc(): void {
         ? { id, name, rootPath, isDefault: true }
         : { id, name, rootPath };
     });
+  });
+
+  registerTrustedIpcHandler('workspaces:listMissing', 0, async (): Promise<string[]> => {
+    const settings = await readSettings();
+    if (settings.workspaces.length > HOST_WIRE_LIMITS.arrayEntries) {
+      throw new Error('Persisted workspace list exceeds the host entry limit');
+    }
+    return missingWorkspaceIds(settings.workspaces);
   });
 
   registerTrustedIpcHandler(

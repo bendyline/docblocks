@@ -1,4 +1,10 @@
-import type { Plugin } from 'vite';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { DepOptimizationOptions, Plugin } from 'vite';
+
+type EsbuildPlugin = NonNullable<
+  NonNullable<DepOptimizationOptions['esbuildOptions']>['plugins']
+>[number];
 
 /**
  * Packages whose `browser` export needs a DOM, mapped to the DOM-only file
@@ -28,5 +34,47 @@ export function workerSafeBuilds(): Plugin {
       if (!resolved || !resolved.id.endsWith(build.dom)) return resolved;
       return { ...resolved, id: `${resolved.id.slice(0, -build.dom.length)}${build.worker}` };
     },
+  };
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Loads each DOM-only build as the worker build beside it, wherever the package is installed. */
+export function workerSafeDependencyBuilds(): EsbuildPlugin {
+  return {
+    name: 'docblocks-worker-safe-dependency-builds',
+    setup(build) {
+      for (const [name, { dom, worker }] of Object.entries(DOM_ONLY_BROWSER_BUILDS)) {
+        const file = `${name}${dom}`.split('/').map(escapeRegExp).join('[\\\\/]');
+        build.onLoad({ filter: new RegExp(`[\\\\/]${file}$`) }, async (args) => {
+          const directory = path.dirname(args.path);
+          return {
+            contents: await readFile(path.join(directory, worker.slice(1)), 'utf8'),
+            resolveDir: directory,
+            loader: 'js',
+          };
+        });
+      }
+    },
+  };
+}
+
+/**
+ * `workerSafeBuilds` for the dev server, where `worker.plugins` never runs:
+ * a worker there imports its npm dependencies from the page's pre-bundle,
+ * built once with the page's conditions. So the pre-bundle carries the
+ * worker-safe build, for the page too. Without it every Markdown parse in the
+ * workspace-index worker throws, and search finds only file names. A build
+ * keeps the page's smaller DOM build.
+ */
+export function workerSafeDevDependencies(): Plugin {
+  return {
+    name: 'docblocks-worker-safe-dev-dependencies',
+    apply: 'serve',
+    config: () => ({
+      optimizeDeps: { esbuildOptions: { plugins: [workerSafeDependencyBuilds()] } },
+    }),
   };
 }

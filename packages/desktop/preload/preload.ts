@@ -193,6 +193,7 @@ const externalApi: DocBlocksHostExternalAPI = {
 
 const workspacesApi: DocBlocksHostWorkspacesAPI = {
   list: () => ipcRenderer.invoke('workspaces:list') as Promise<ElectronWorkspaceInfo[]>,
+  listMissing: () => ipcRenderer.invoke('workspaces:listMissing') as Promise<string[]>,
   getDefault: () => ipcRenderer.invoke('workspaces:getDefault') as Promise<ElectronWorkspaceInfo>,
   pickFolder: () =>
     ipcRenderer.invoke('workspaces:pickFolder') as Promise<ElectronWorkspaceInfo | null>,

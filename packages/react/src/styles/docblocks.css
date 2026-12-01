@@ -1500,6 +1500,12 @@
   color: var(--db-text-on-selected);
 }
 
+/* A workspace whose folder is gone: listed so it can be removed, not opened. */
+.db-workspace-dropdown-row--missing .db-workspace-dropdown-item {
+  color: var(--db-text-muted);
+  cursor: default;
+}
+
 .db-workspace-dropdown-more:hover,
 .db-workspace-dropdown-more[aria-expanded='true'] {
   opacity: 1;
@@ -1657,9 +1663,15 @@
   background: var(--db-bg-hover);
 }
 
+/* The wordmark is one line (DOCBLOCKS, never a stacked DOC / BLOCKS: that is
+   the trademark). At 11px its letters match the old two-line mark's at 20px;
+   behind the macOS window buttons in a 320px sidebar, five places beside it
+   narrow to about 21px rather than overflow. The margin keeps the menu button
+   the height the 20px mark gave it. */
 .db-app-menu-logo {
-  height: 20px;
+  height: 11px;
   width: auto;
+  margin-block: 4.5px;
   display: block;
 }
 
@@ -9639,6 +9651,75 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   border: 1px solid var(--db-border);
   border-radius: 6px;
   background: var(--db-bg-subtle);
+}
+
+/* Insert diagram › Charts from your data: one block per table or data file. */
+.db-ai-chart-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--db-border);
+}
+
+.db-ai-chart-suggestions h3,
+.db-ai-chart-or {
+  margin: 0;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--db-text);
+}
+
+.db-ai-chart-source h4 {
+  margin: 0 0 6px;
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--db-text);
+}
+
+.db-ai-chart-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-ai-chart-choice {
+  padding: 8px 10px;
+  border: 1px solid var(--db-border);
+  border-radius: 6px;
+  background: var(--db-bg);
+}
+
+.db-ai-chart-choice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--db-target-min);
+  cursor: pointer;
+}
+
+.db-ai-chart-choice-title {
+  font-weight: 600;
+  color: var(--db-text);
+}
+
+.db-ai-chart-choice-caption {
+  margin: 2px 0 4px 26px;
+  color: var(--db-text-secondary);
+}
+
+.db-ai-chart-choice .db-ai-note,
+.db-ai-chart-choice .db-ai-link-button {
+  margin-left: 26px;
+}
+
+.db-ai-chart-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .db-ai-diagram-dialog .db-ai-diagram-preview {

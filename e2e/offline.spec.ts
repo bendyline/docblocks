@@ -134,8 +134,8 @@ test.describe('DocBlocks offline (PWA)', () => {
     await expectControllingWorker(page, '/sw.js', 120_000);
 
     await page.goto('/desktop/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(
-      'DocBlocks for Mac, Windows, and Linux',
+    await expect(page.locator('.hero-product')).toHaveText(
+      'Desktop app for Mac, Windows, and Linux',
     );
     await expect(page.locator('.db-shell')).toHaveCount(0);
   });
@@ -338,8 +338,8 @@ test.describe('DocBlocks offline (PWA)', () => {
 
     const desktopPage = await context.newPage();
     await desktopPage.goto('/desktop/');
-    await expect(desktopPage.getByRole('heading', { level: 1 })).toContainText(
-      'DocBlocks for Mac, Windows, and Linux',
+    await expect(desktopPage.locator('.hero-product')).toHaveText(
+      'Desktop app for Mac, Windows, and Linux',
     );
     await desktopPage.close();
 

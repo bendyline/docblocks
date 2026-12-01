@@ -36,6 +36,7 @@ import { useMenuKeyboard } from '../components/useMenuKeyboard.js';
 import { useDocumentActionMenu } from '../components/useDocumentActionMenu.js';
 import { unavailableSentence, useAiStatus, useLiveAiStatus } from './ai-status.js';
 import { AiDiagramDialog } from './AiDiagrams.js';
+import { hasChartableData } from './chart-sources.js';
 import { AiGenerationStatus, type AiGenerationState } from './AiGenerationStatus.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
 import { factCheckRequest, factsNeedReview, useAiKnowledge, useFactCheck } from './ai-knowledge.js';
@@ -138,6 +139,7 @@ export function AiToolbarControl({
 }: AiToolbarControlProps) {
   const {
     activeView,
+    applySourceEdits,
     editorMode,
     fileName,
     getSelection,
@@ -152,6 +154,11 @@ export function AiToolbarControl({
     workspaceContainer,
   } = useEditorContext();
   const { status, recheck } = useLiveAiStatus(ai);
+  // The chart suggestions insert into the document as it is then, not as the
+  // dialog opened on it.
+  const documentRef = useRef(markdownSource);
+  documentRef.current = markdownSource;
+  const getDocumentSource = useCallback(() => documentRef.current, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<AiDraftMode | null>(null);
   const [capturedSelection, setCapturedSelection] = useState<EditorSelectionInfo | null>(null);
@@ -177,6 +184,12 @@ export function AiToolbarControl({
     menuOpen,
     setMenuOpen,
     closeInlineMenu,
+  );
+  // "Insert diagrams and charts…" when the document holds data to chart.
+  // Checked only while the menu shows, not on every keystroke.
+  const hasData = useMemo(
+    () => (itemsShown ? hasChartableData(markdownSource) : false),
+    [itemsShown, markdownSource],
   );
 
   // The view and counter are reactive invalidators for this imperative snapshot.
@@ -425,7 +438,7 @@ export function AiToolbarControl({
         disabled={!editableSelection}
         onClick={openDiagram}
       >
-        Insert diagram…
+        {hasData ? 'Insert diagrams and charts…' : 'Insert diagram…'}
       </button>
       {ai.images && (
         <button
@@ -563,6 +576,9 @@ export function AiToolbarControl({
           getSelection={getSelection}
           insertBlockAfterCursor={insertBlockAfterCursor}
           onClose={() => setDiagramSelection(null)}
+          getDocumentSource={getDocumentSource}
+          applySourceEdits={applySourceEdits}
+          dataContainer={workspaceContainer}
         />
       )}
       {studyKind && workspaceContainer && (

@@ -248,6 +248,7 @@ test('preload exposes the complete typed host and reaches representative IPC han
   expect(contract.methods.workspaces).toEqual([
     'getDefault',
     'list',
+    'listMissing',
     'pickFolder',
     'register',
     'unregister',

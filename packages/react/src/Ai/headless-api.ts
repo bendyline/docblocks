@@ -165,3 +165,44 @@ export {
   type AutoVideoStep,
   type AutoVideoStepReport,
 } from '../AutoVideo/auto-video-pipeline.js';
+// AI charts: the rules that list sound charts of a table, the facts each
+// shows, and the planner call that picks and words them (Insert diagram).
+export {
+  chartSignature,
+  enumerateCharts,
+  signatureMatches,
+  type ChartCandidate,
+  type ChartFamily,
+  type ChartRecipe,
+  type ChartTemplate,
+} from './chart-candidates.js';
+export { chartFacts, plotRecipe, proseValue, type ChartFacts } from './chart-facts.js';
+export {
+  DEFAULT_CHART_PLAN,
+  acceptPick,
+  alreadyDrawn,
+  buildChartPlanRequest,
+  chartCandidates,
+  chartMenu,
+  chartPicks,
+  checkClaims,
+  checkWording,
+  describeRecipe,
+  fallbackCharts,
+  parseChartPlan,
+  planCharts,
+  type ChartMenuItem,
+  type ChartPlanOutcome,
+  type ChartPlanVariant,
+  type PlannedChart,
+} from './chart-plan.js';
+export { profileTable, type ColumnProfile, type TableProfile } from './chart-profile.js';
+export {
+  findDataSources,
+  hasChartableData,
+  loadFileSource,
+  type DataSource,
+  type DrawnChart,
+  type FileDataSource,
+  type TableDataSource,
+} from './chart-sources.js';

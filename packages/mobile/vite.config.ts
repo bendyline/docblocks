@@ -7,7 +7,7 @@ import docblocksPackage from '../core/package.json';
 import { harperWasmPlugin } from '../../scripts/vite-harper-wasm.js';
 import { ironCalcWasmPlugin } from '../../scripts/vite-ironcalc-wasm.js';
 import { thirdPartyComponentManifestPlugin } from '../../scripts/vite-third-party-manifest.js';
-import { workerSafeBuilds } from '../../scripts/vite-worker-builds.js';
+import { workerSafeBuilds, workerSafeDevDependencies } from '../../scripts/vite-worker-builds.js';
 
 const mobileBoundary = (): Plugin => ({
   name: 'docblocks-mobile-boundary',
@@ -124,6 +124,8 @@ export default defineConfig({
     harperWasmPlugin(),
     ironCalcWasmPlugin(),
     thirdPartyComponentManifestPlugin(),
+    // The workspace-index worker parses Markdown; see the helper.
+    workerSafeDevDependencies(),
     react(),
   ],
   resolve: {
