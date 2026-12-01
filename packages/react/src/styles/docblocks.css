@@ -12989,25 +12989,39 @@ button.db-git-file-row:hover {
   background: var(--db-accent-soft-08);
 }
 
+/* Home's Workspaces: one card each, the open one first, dressed like the
+   Modules cards. The name leads; its recent documents sit a step quieter. */
+.db-home-workspaces {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .db-home-elsewhere {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-
-.db-home-elsewhere + .db-home-elsewhere {
-  margin-top: 10px;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--db-border);
+  border-radius: 10px;
+  background: var(--db-bg-subtle);
+  box-shadow: 0 1px 2px var(--db-shadow);
 }
 
 .db-home-elsewhere-title {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 2px 10px;
   margin: 0;
   color: var(--db-text);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 650;
+  line-height: 1.3;
 }
 
 /* The workspace's name opens it: a link in the heading's own type. */
@@ -13015,20 +13029,15 @@ button.db-git-file-row:hover {
   padding: 0;
   border: none;
   background: none;
-  color: var(--db-accent);
+  color: inherit;
   font: inherit;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
 
-/* Allow access / Try again, beside a workspace that could not be read. */
-.db-home-elsewhere-title .db-page-link {
-  padding: 0;
-  font-weight: 400;
-}
-
 .db-home-elsewhere-open:hover {
+  color: var(--db-accent);
   text-decoration: underline;
 }
 
@@ -13037,21 +13046,84 @@ button.db-git-file-row:hover {
   outline-offset: 2px;
 }
 
-.db-home-elsewhere-recent {
-  margin-top: 2px;
+.db-home-elsewhere-name {
+  overflow-wrap: anywhere;
 }
 
+/* How current the card is, pushed to the heading's end. */
+.db-home-elsewhere-state {
+  margin-left: auto;
+}
+
+/* The open workspace: already here, so its name is not a link. */
+.db-home-elsewhere[aria-current='true'] {
+  border-color: var(--db-accent-soft-25);
+}
+
+.db-home-elsewhere[aria-current='true'] .db-home-elsewhere-state {
+  color: var(--db-accent);
+}
+
+/* Allow access / Try again, beside a workspace that could not be read. */
+.db-home-elsewhere-title .db-page-link {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.db-home-elsewhere-recent {
+  gap: 3px;
+}
+
+/* One line each: the title gives way first to an ellipsis, then the folder. */
 .db-home-elsewhere-document {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 8px;
+  gap: 12px;
   min-width: 0;
 }
 
 .db-home-elsewhere-document .db-task-title {
+  flex: 0 1 auto;
+  align-self: baseline;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--db-text-secondary);
   font-size: 14px;
-  font-weight: 450;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-home-elsewhere-document .db-task-title:hover {
+  color: var(--db-accent);
+}
+
+.db-home-elsewhere-meta {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 55%;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.db-home-elsewhere-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-home-elsewhere-when {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-home-elsewhere-empty {
+  margin: 0;
+  color: var(--db-text-muted);
+  font-size: 13px;
 }
 
 .db-home-launch {

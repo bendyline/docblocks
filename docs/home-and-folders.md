@@ -291,8 +291,14 @@ the others are refreshed one at a time, read-only, by a short-lived index
 (`Home/useHomeDigests.ts`). Rows from another workspace open their document in
 that workspace.
 
-Home's Other workspaces section lists every other workspace on the device, each
-named by a link that opens it at its own Home (`#<workspace>/:home`). Under the
+Home's Today section appears only when something is due; an empty day leaves
+it out rather than saying so.
+
+Home's Workspaces section lists every workspace on the device as a card, shown
+once there is more than one. The open workspace comes first, marked Open now:
+its due tasks are already in Today, so its card lists only its five most
+recently edited documents, from its live index. Each other card is headed by a
+link that opens that workspace at its own Home (`#<workspace>/:home`). Under the
 name are what is due there and its five most recently edited documents, by
 last-modified time — any edit counts, including one made outside DocBlocks.
 They are kept in the digest's optional `recent` field. A digest saved before

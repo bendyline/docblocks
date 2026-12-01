@@ -4,6 +4,7 @@ import { daysBetween, dueDate } from '@bendyline/docblocks/properties';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { loadLaunchView, saveLaunchView } from '../preferences/launch-view.js';
 import { loadRecentDocuments } from '../WorkspaceIndex/recent-documents.js';
+import { recentDocuments, type DigestDocument } from './home-digest.js';
 import { HomeModules, type HomeModule } from './HomeModules.js';
 import { folderModulesToOffer } from './module-offers.js';
 import { PageFrame, PageSection } from './PageFrame.js';
@@ -61,6 +62,52 @@ function editedWhen(lastModified: string, now: number): string {
     month: 'short',
     ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}),
   }).format(at);
+}
+
+/** A workspace's last-edited documents, one line each, a step quieter than its name. */
+function RecentlyEdited({
+  name,
+  documents,
+  onOpen,
+}: {
+  name: string;
+  documents: readonly DigestDocument[];
+  onOpen: (path: string) => void;
+}) {
+  const now = Date.now();
+  return (
+    <ul
+      className="db-home-recent db-home-elsewhere-recent"
+      aria-label={`Recently edited in ${name}`}
+    >
+      {documents.map((document) => {
+        const folder = folderOf(document.path);
+        return (
+          <li key={document.path} className="db-home-elsewhere-document">
+            <button
+              type="button"
+              className="db-task-title"
+              title={document.title}
+              onClick={() => onOpen(document.path)}
+            >
+              {document.title}
+            </button>
+            <span className="db-task-where db-home-elsewhere-meta">
+              {folder && (
+                <>
+                  <span className="db-home-elsewhere-folder">{folder}</span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              <span className="db-home-elsewhere-when">
+                {editedWhen(document.lastModified, now)}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function RemindersControl({
@@ -183,6 +230,9 @@ export function HomePage({ context }: { context: ShellPageContext }) {
     return offers;
   }, [actions, context.listing, kindFolders, context.otherWorkspaces, context.featureOffers]);
 
+  // The open workspace's card follows its live index, by the digest's own rule.
+  const editedHere = useMemo(() => recentDocuments(documents), [documents]);
+
   const [openHomeAtLaunch, setOpenHomeAtLaunch] = useState(() => loadLaunchView() === 'home');
   const elsewhere = useMemo(
     () => dueElsewhere(context.otherWorkspaces, today),
@@ -244,11 +294,12 @@ export function HomePage({ context }: { context: ShellPageContext }) {
     >
       {context.phoneInbox && <PhoneInboxOffer offer={context.phoneInbox} />}
 
-      <PageSection
-        title="Today"
-        count={dueNow.length}
-        action={
-          tasksFolder || items.length > 0 ? (
+      {/* Shown only when something is due: an empty Today is noise on Home. */}
+      {dueNow.length > 0 && (
+        <PageSection
+          title="Today"
+          count={dueNow.length}
+          action={
             <button
               type="button"
               className="db-page-link"
@@ -256,14 +307,8 @@ export function HomePage({ context }: { context: ShellPageContext }) {
             >
               All tasks
             </button>
-          ) : undefined
-        }
-      >
-        {dueNow.length === 0 ? (
-          <p className="db-page-empty">
-            {context.listing ? 'Looking through your notes…' : 'Nothing is due today.'}
-          </p>
-        ) : (
+          }
+        >
           <ul className="db-task-list">
             {dueNow.slice(0, TODAY_LIMIT).map((item) => (
               <TaskRow
@@ -276,17 +321,17 @@ export function HomePage({ context }: { context: ShellPageContext }) {
               />
             ))}
           </ul>
-        )}
-        {dueNow.length > TODAY_LIMIT && (
-          <button
-            type="button"
-            className="db-page-link"
-            onClick={() => context.openRoute({ kind: 'tasks' })}
-          >
-            {dueNow.length - TODAY_LIMIT} more
-          </button>
-        )}
-      </PageSection>
+          {dueNow.length > TODAY_LIMIT && (
+            <button
+              type="button"
+              className="db-page-link"
+              onClick={() => context.openRoute({ kind: 'tasks' })}
+            >
+              {dueNow.length - TODAY_LIMIT} more
+            </button>
+          )}
+        </PageSection>
+      )}
 
       {soon.length > 0 && (
         <PageSection title="This week" count={soon.length}>
@@ -356,74 +401,85 @@ export function HomePage({ context }: { context: ShellPageContext }) {
         </div>
       )}
 
+      {/* Every workspace on the device, the open one first. Its due tasks are
+          in Today above, so its card lists only what was edited there. */}
       {elsewhere.length > 0 && (
-        <PageSection title="Other workspaces">
-          {elsewhere.map(({ summary, due }) => (
-            <div key={summary.workspaceId} className="db-home-elsewhere">
+        <PageSection title="Workspaces">
+          <ul className="db-home-workspaces">
+            <li className="db-home-elsewhere" aria-current="true">
               <h3 className="db-home-elsewhere-title">
-                <button
-                  type="button"
-                  className="db-home-elsewhere-open"
-                  aria-label={`Open ${summary.name}`}
-                  onClick={() => context.openWorkspace(summary.workspaceId)}
-                >
-                  {summary.name}
-                </button>
-                <span className="db-page-count">{readState(summary, Date.now())}</span>
-                {summary.problem && !summary.refreshing && context.readWorkspaceAgain && (
+                <span className="db-home-elsewhere-name">{context.workspaceName}</span>
+                <span className="db-page-count db-home-elsewhere-state">Open now</span>
+              </h3>
+              {editedHere.length > 0 ? (
+                <RecentlyEdited
+                  name={context.workspaceName}
+                  documents={editedHere}
+                  onOpen={(path) => context.openDocument(`/${path}`)}
+                />
+              ) : (
+                !context.listing && (
+                  <p className="db-home-elsewhere-empty">Nothing edited here yet.</p>
+                )
+              )}
+            </li>
+            {elsewhere.map(({ summary, due }) => (
+              <li key={summary.workspaceId} className="db-home-elsewhere">
+                <h3 className="db-home-elsewhere-title">
                   <button
                     type="button"
-                    className="db-page-link"
-                    aria-label={
-                      summary.problem === 'needs-permission'
-                        ? `Allow access to ${summary.name}`
-                        : `Read ${summary.name} again`
-                    }
-                    onClick={() => context.readWorkspaceAgain?.(summary.workspaceId)}
+                    className="db-home-elsewhere-open"
+                    aria-label={`Open ${summary.name}`}
+                    onClick={() => context.openWorkspace(summary.workspaceId)}
                   >
-                    {summary.problem === 'needs-permission' ? 'Allow access' : 'Try again'}
+                    {summary.name}
                   </button>
+                  <span className="db-page-count db-home-elsewhere-state">
+                    {readState(summary, Date.now())}
+                  </span>
+                  {summary.problem && !summary.refreshing && context.readWorkspaceAgain && (
+                    <button
+                      type="button"
+                      className="db-page-link"
+                      aria-label={
+                        summary.problem === 'needs-permission'
+                          ? `Allow access to ${summary.name}`
+                          : `Read ${summary.name} again`
+                      }
+                      onClick={() => context.readWorkspaceAgain?.(summary.workspaceId)}
+                    >
+                      {summary.problem === 'needs-permission' ? 'Allow access' : 'Try again'}
+                    </button>
+                  )}
+                </h3>
+                {due.length > 0 && (
+                  <ul className="db-task-list">
+                    {due.slice(0, TODAY_LIMIT).map((item) => (
+                      <TaskRow
+                        key={item.path}
+                        item={item}
+                        today={today}
+                        // The card already names the workspace: say only the folder.
+                        showWhere
+                        onToggle={context.toggleInWorkspace ?? null}
+                        onOpen={() => context.openInWorkspace(summary.workspaceId, item.path)}
+                      />
+                    ))}
+                  </ul>
                 )}
-              </h3>
-              {due.length > 0 && (
-                <ul className="db-task-list">
-                  {due.slice(0, TODAY_LIMIT).map((item) => (
-                    <TaskRow
-                      key={item.path}
-                      item={item}
-                      today={today}
-                      where={`${summary.name} › ${item.path.split('/').slice(0, -1).join(' › ') || 'Top'}`}
-                      onToggle={context.toggleInWorkspace ?? null}
-                      onOpen={() => context.openInWorkspace(summary.workspaceId, item.path)}
-                    />
-                  ))}
-                </ul>
-              )}
-              {summary.digest?.recent && summary.digest.recent.length > 0 && (
-                <ul
-                  className="db-home-recent db-home-elsewhere-recent"
-                  aria-label={`Recently edited in ${summary.name}`}
-                >
-                  {summary.digest.recent.map((document) => (
-                    <li key={document.path} className="db-home-elsewhere-document">
-                      <button
-                        type="button"
-                        className="db-task-title"
-                        onClick={() => context.openInWorkspace(summary.workspaceId, document.path)}
-                      >
-                        {document.title}
-                      </button>
-                      <span className="db-task-where">
-                        {[folderOf(document.path), editedWhen(document.lastModified, Date.now())]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
+                {summary.digest?.recent && summary.digest.recent.length > 0 && (
+                  <RecentlyEdited
+                    name={summary.name}
+                    documents={summary.digest.recent}
+                    onOpen={(path) => context.openInWorkspace(summary.workspaceId, path)}
+                  />
+                )}
+                {summary.digest?.recent?.length === 0 && due.length === 0 && (
+                  <p className="db-home-elsewhere-empty">Nothing edited here yet.</p>
+                )}
+              </li>
+            ))}
+          </ul>
         </PageSection>
       )}
 

@@ -91,7 +91,8 @@ test('Quick Jot adds tasks once Home sets up a tasks folder, and Home lists what
   // Finishing a task moves its file to Done.
   await places(page).getByRole('button', { name: 'Home' }).click();
   await today.getByRole('checkbox', { name: 'Mark “Pay water bill” done' }).click();
-  await expect(today).toContainText('Nothing is due today.');
+  // With nothing due, Home leaves the Today section out altogether.
+  await expect(today).toHaveCount(0);
   await treeRow(page, 'Tasks/Done').click();
   await expect(treeRow(page, 'Tasks/Done/Pay water bill.md')).toBeVisible();
 });
@@ -302,7 +303,9 @@ test('a task in another workspace is ticked off from Home', async ({ page }) => 
   ).toBeVisible();
   await places(page).getByRole('button', { name: 'Home' }).click();
 
-  const elsewhere = page.getByRole('region', { name: 'Other workspaces' });
+  const elsewhere = page.getByRole('region', { name: 'Workspaces', exact: true });
+  // Every workspace has a card, the open one first.
+  await expect(elsewhere.getByRole('listitem').first()).toContainText('Side project');
   const tick = elsewhere.getByRole('checkbox', { name: 'Mark “Renew library card” done' });
   await expect(tick).toBeEnabled({ timeout: 15_000 });
   await tick.click();
