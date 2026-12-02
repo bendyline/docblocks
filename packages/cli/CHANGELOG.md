@@ -1,3 +1,14 @@
+## @bendyline/docblocks-cli [2.9.0](https://github.com/bendyline/docblocks/compare/@bendyline/docblocks-cli@2.8.5...@bendyline/docblocks-cli@2.9.0) (2026-12-02)
+
+### Features
+
+* UX overhaul, sync, apps ([#60](https://github.com/bendyline/docblocks/issues/60)) ([4a8d4e0](https://github.com/bendyline/docblocks/commit/4a8d4e0c5301ae58f17108d4f118be0c62cc3c7a))
+
+
+### Dependencies
+
+* **@bendyline/docblocks:** upgraded to 2.9.0
+
 ## @bendyline/docblocks-cli [2.8.5](https://github.com/bendyline/docblocks/compare/@bendyline/docblocks-cli@2.8.4...@bendyline/docblocks-cli@2.8.5) (2026-11-20)
 
 ### Bug Fixes
