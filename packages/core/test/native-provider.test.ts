@@ -1,5 +1,8 @@
 import { expect } from 'chai';
-import { NativeFileSystemProvider } from '../src/filesystem/native-provider.js';
+import {
+  NativeFileSystemProvider,
+  restoreNativeFolder,
+} from '../src/filesystem/native-provider.js';
 import { NativeFileSystemEmulator, nativeDomError } from './helpers/native-file-system-emulator.js';
 import { defineFileSystemProviderV1Conformance } from './helpers/filesystem-v1-conformance.js';
 
@@ -207,6 +210,60 @@ describe('NativeFileSystemProvider', () => {
     expect((error as Error).name).to.equal('NativeMoveRecoveryError');
     expect(fileSystem.readBytes('/destination/a.md')).to.deep.equal([...encoded('alpha')]);
     expect(fileSystem.readBytes('/destination/b.md')).to.deep.equal([...encoded('bravo')]);
+  });
+});
+
+/** The browser's store of folder handles, holding one handle. Returns a restore. */
+function stubHandleStore(handle: unknown): () => void {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const request = <T>(result: T) => {
+    const pending: { result: T; onsuccess?: () => void } = { result };
+    queueMicrotask(() => pending.onsuccess?.());
+    return pending;
+  };
+  const db = {
+    transaction: () => ({ objectStore: () => ({ get: () => request(handle) }) }),
+    close: () => undefined,
+  };
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: { open: () => request(db) },
+  });
+  return () => {
+    if (previous) Object.defineProperty(globalThis, 'indexedDB', previous);
+    else delete (globalThis as { indexedDB?: unknown }).indexedDB;
+  };
+}
+
+describe('restoreNativeFolder', () => {
+  it('without a prompt, opens a folder only while the browser still allows reading it', async () => {
+    const asked: string[] = [];
+    let state = 'granted';
+    const handle = Object.assign(new NativeFileSystemEmulator().rootHandle, {
+      queryPermission: async ({ mode }: { mode: string }) => {
+        asked.push(`query ${mode}`);
+        return state;
+      },
+      requestPermission: async () => {
+        asked.push('request');
+        return 'granted';
+      },
+    });
+    const restore = stubHandleStore(handle);
+    try {
+      expect(await restoreNativeFolder('w1', { prompt: false })).to.be.instanceOf(
+        NativeFileSystemProvider,
+      );
+      state = 'prompt';
+      expect(await restoreNativeFolder('w1', { prompt: false })).to.equal(null);
+      expect(asked).to.deep.equal(['query read', 'query read']);
+
+      // From a click it asks.
+      expect(await restoreNativeFolder('w1')).to.be.instanceOf(NativeFileSystemProvider);
+      expect(asked.slice(2)).to.deep.equal(['query readwrite', 'request']);
+    } finally {
+      restore();
+    }
   });
 });
 

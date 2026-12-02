@@ -134,8 +134,8 @@ test.describe('DocBlocks offline (PWA)', () => {
     await expectControllingWorker(page, '/sw.js', 120_000);
 
     await page.goto('/desktop/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(
-      'Your Markdown. Your folders.',
+    await expect(page.locator('.hero-product')).toHaveText(
+      'Desktop app for Mac, Windows, and Linux',
     );
     await expect(page.locator('.db-shell')).toHaveCount(0);
   });
@@ -143,15 +143,17 @@ test.describe('DocBlocks offline (PWA)', () => {
   test('keeps a first-install cache failure unobtrusive and retries without reloading', async ({
     page,
     context,
+    baseURL,
   }, testInfo) => {
     test.setTimeout(120_000);
+    const origin = new URL(baseURL ?? '').origin;
     await page.addInitScript(() => {
       const key = 'docblocks-pwa-retry-loads';
       sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key) ?? '0') + 1));
     });
     const devtools = await context.newCDPSession(page);
     await devtools.send('Storage.overrideQuotaForOrigin', {
-      origin: 'http://localhost:5230',
+      origin,
       // Enough for normal IndexedDB startup, deliberately below the checked
       // ~80 MiB application precache (including the two harper proofing
       // binaries).
@@ -167,7 +169,7 @@ test.describe('DocBlocks offline (PWA)', () => {
       const tour = page.getByRole('button', { name: 'Tour the welcome document' });
       if (await tour.isVisible()) await tour.click();
       await page.screenshot({ path: testInfo.outputPath('offline-retry.png') });
-      await devtools.send('Storage.overrideQuotaForOrigin', { origin: 'http://localhost:5230' });
+      await devtools.send('Storage.overrideQuotaForOrigin', { origin });
       await page.getByRole('button', { name: 'Offline unavailable. Retry offline setup' }).click();
       await expectControllingWorker(page, '/sw.js', 45_000);
       await expect(page.locator('.db-pwa-offline-unavailable')).toHaveCount(0);
@@ -338,8 +340,8 @@ test.describe('DocBlocks offline (PWA)', () => {
 
     const desktopPage = await context.newPage();
     await desktopPage.goto('/desktop/');
-    await expect(desktopPage.getByRole('heading', { level: 1 })).toContainText(
-      'Your Markdown. Your folders.',
+    await expect(desktopPage.locator('.hero-product')).toHaveText(
+      'Desktop app for Mac, Windows, and Linux',
     );
     await desktopPage.close();
 

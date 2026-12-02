@@ -1,4 +1,6 @@
 import { expect } from 'chai';
+import { mkdir, mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SETTINGS_MAX_BYTES, parseSettings } from '../main/settings-schema.js';
 import {
@@ -8,6 +10,72 @@ import {
   type SettingsFileIo,
 } from '../main/settings-file.js';
 import { SettingsWriteQueue } from '../main/settings-write-queue.js';
+import { createSettingsStore } from '../main/settings-store.js';
+
+describe('desktop settings updates', () => {
+  it('keeps both updates for the next save after a disk write fails', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'docblocks-settings-'));
+    const file = path.join(directory, 'settings.json');
+    const store = createSettingsStore(() => file);
+    try {
+      // Block the atomic writer's temporary filename, then make it available.
+      await mkdir(`${file}.tmp`);
+      await Promise.all([
+        store.updateSettings((s) => {
+          s.tray = { enabled: true };
+        }),
+        store.updateSettings((s) => {
+          s.iCloudPromptShown = true;
+        }),
+      ]);
+      expect(await captureFailure(store.flushSettings())).to.be.instanceOf(Error);
+      await rmdir(`${file}.tmp`);
+      await store.updateSettings((s) => {
+        s.ai = { enabled: true };
+      });
+      await store.flushSettings();
+      expect(await readSettingsFile(file)).to.deep.equal({
+        workspaces: [],
+        tray: { enabled: true },
+        iCloudPromptShown: true,
+        ai: { enabled: true },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  for (const warmCache of [false, true]) {
+    it(`persists concurrent changes from a ${warmCache ? 'warm' : 'cold'} cache`, async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'docblocks-settings-'));
+      const file = path.join(directory, 'settings.json');
+      const store = createSettingsStore(() => file);
+      try {
+        await atomicWriteSettingsFile(
+          file,
+          JSON.stringify({ workspaces: [], iCloudPromptShown: true }),
+        );
+        if (warmCache) await store.readSettings();
+        await Promise.all([
+          store.updateSettings((s) => {
+            s.tray = { enabled: true };
+          }),
+          store.updateSettings((s) => ({ ...s, ai: { enabled: true } })),
+        ]);
+        await store.flushSettings();
+        const expected = {
+          workspaces: [],
+          iCloudPromptShown: true,
+          tray: { enabled: true },
+          ai: { enabled: true },
+        };
+        expect(await store.readSettings()).to.deep.equal(expected);
+        expect(await readSettingsFile(file)).to.deep.equal(expected);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+  }
+});
 
 describe('desktop settings boundary', () => {
   const rootPath = path.resolve('workspace');

@@ -333,6 +333,20 @@ test.describe('real image generation', () => {
       contentType: 'image/png',
     });
     await card.getByRole('button', { name: 'Insert', exact: true }).click();
+    // The model may rate the graphic low; inserting it then asks first.
+    const lowRated = window.getByRole('dialog', { name: 'Insert a picture rated low?' });
+    if (
+      await lowRated.waitFor({ timeout: 3_000 }).then(
+        () => true,
+        () => false,
+      )
+    ) {
+      await test.info().attach('Rated low', {
+        body: await lowRated.innerText(),
+        contentType: 'text/plain',
+      });
+      await lowRated.getByRole('button', { name: 'Insert anyway' }).click();
+    }
     await expect
       .poll(() => imageReference(fs.readFileSync(file, 'utf8'), 'survey'), { timeout: 30_000 })
       .not.toBeNull();

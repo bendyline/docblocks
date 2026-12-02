@@ -57,7 +57,24 @@ function unused(): never {
   throw new Error('Not used by the illustrate panel');
 }
 
-function scriptedAi(plan: string, timeline = TIMELINE) {
+/** A reply to the picture rating request. */
+function rating(score: number, reason = 'It shows the passage’s main point.') {
+  return JSON.stringify({ fits: true, central: true, faithful: true, reason, score });
+}
+
+const isRating = (request: AiChatRequest) =>
+  request.responseFormat?.type === 'json_schema' &&
+  request.responseFormat.name === 'picture_rating';
+
+/**
+ * A model that plans `plan`, draws FLOW and `timeline`, and rates each
+ * picture with `rate` (given the rating request's user message).
+ */
+function scriptedAi(
+  plan: string,
+  timeline = TIMELINE,
+  rate: (picture: string) => string = () => rating(80),
+) {
   const requests: AiChatRequest[] = [];
   const api: DocBlocksHostAiAPI = {
     providerInstalled: unused,
@@ -73,9 +90,11 @@ function scriptedAi(plan: string, timeline = TIMELINE) {
       const system = request.messages[0]?.content ?? '';
       const text = system.startsWith('You plan illustrations')
         ? plan
-        : system.includes('flowchart')
-          ? FLOW
-          : timeline;
+        : isRating(request)
+          ? rate(request.messages[1]?.content ?? '')
+          : system.includes('flowchart')
+            ? FLOW
+            : timeline;
       const done = new Promise<AiResult<AiChatCompletion>>((resolve) =>
         setTimeout(
           () =>
@@ -217,16 +236,25 @@ describe('AiIllustratePanel', () => {
     expect(panel.container.querySelector('[aria-current="step"]')?.textContent?.trim()).to.contain(
       'Pictures',
     );
-    // One plan call and one call per idea, all marked as illustration work.
+    // One plan call, then per idea a drawing call and a rating of what it
+    // drew, all marked as illustration work.
     expect(requests.map((request) => request.purpose)).to.deep.equal([
       'illustrate',
       'illustrate',
       'illustrate',
+      'illustrate',
+      'illustrate',
     ]);
+    expect(requests.map(isRating)).to.deep.equal([false, false, true, false, true]);
     // Each idea's prompt is what phase two is asked to draw.
     expect(requests[1]?.messages[1]?.content).to.contain(
       'Draw this: How the plan moves from draft to launch.',
     );
+    // The rating sees the picture beside its passage.
+    expect(requests[2]?.messages[1]?.content).to.contain('Title: Rollout flow');
+    expect(requests[2]?.messages[1]?.content).to.contain('The rollout happens in stages.');
+    // Rated well, so nothing is flagged.
+    expect(panel.container.querySelector('.db-ai-illustrate-card--low')).to.equal(null);
     expect(panel.previews()).to.have.length(2);
     expect(panel.previews()[0]?.getAttribute('aria-label')).to.contain('Rollout flow');
 
@@ -264,8 +292,10 @@ describe('AiIllustratePanel', () => {
 
     await panel.click('Draw 1 picture');
     await waitFor(() => panel.previews().length === 1, 'the drawn idea');
-    // The person's own words count as facts, so 2025 passes the grounding check.
+    // The person's own words count as facts, so 2025 passes the grounding
+    // check; and the picture is what they asked for, so it is not rated.
     expect(requests).to.have.length(2);
+    expect(requests.some(isRating)).to.equal(false);
     expect(requests[1]?.messages[0]?.content).to.contain('or after "Draw this"');
     expect(requests[1]?.messages[1]?.content).to.contain('The company was founded in 2019');
 
@@ -285,6 +315,91 @@ describe('AiIllustratePanel', () => {
         (candidate) => candidate.textContent === 'Insert',
       ),
     ).to.equal(false);
+
+    await panel.cleanup();
+  });
+
+  it('flags a picture the AI rates low and asks before inserting it', async () => {
+    const { api } = scriptedAi(PLAN, TIMELINE, (picture) =>
+      picture.includes('Title: Rollout flow')
+        ? rating(35, 'tips in no order are drawn as steps')
+        : rating(85),
+    );
+    const panel = await renderPanel(api);
+    await waitFor(() => panel.cards().length === 2, 'two ideas');
+
+    await panel.click('Draw 2 pictures');
+    await waitFor(
+      () => /Insert all but low-rated \(1\)/u.test(panel.container.textContent ?? ''),
+      'both pictures rated',
+    );
+    const low = panel.container.querySelectorAll('.db-ai-illustrate-card--low');
+    expect(low).to.have.length(1);
+    expect(low[0]?.textContent).to.contain('Rated low');
+    expect(low[0]?.textContent).to.contain(
+      'Rated low: 35 of 100. Tips in no order are drawn as steps.',
+    );
+    expect(panel.container.querySelector('.db-ai-review-count')?.textContent).to.contain(
+      '1 rated low',
+    );
+
+    // Inserting the others does not ask.
+    await panel.click('Insert all but low-rated (1)');
+    expect(panel.edits).to.have.length(1);
+    expect(JSON.stringify(panel.edits[0])).to.contain('Milestones');
+    expect(JSON.stringify(panel.edits[0])).not.to.contain('Rollout flow');
+    expect(document.querySelector('[role="dialog"]')).to.equal(null);
+
+    // Inserting the low one asks first; cancelling inserts nothing.
+    const dialogButton = (label: string) => {
+      const found = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+        (candidate) => candidate.textContent?.trim() === label,
+      );
+      if (!(found instanceof HTMLButtonElement)) throw new Error(`No "${label}" in the dialog.`);
+      return found;
+    };
+    await panel.click('Insert');
+    expect(document.querySelector('[role="dialog"]')?.textContent).to.contain(
+      'The AI rated “Rollout flow” 35 of 100. Tips in no order are drawn as steps.',
+    );
+    await act(async () => dialogButton('Cancel').click());
+    expect(document.querySelector('[role="dialog"]')).to.equal(null);
+    expect(panel.edits).to.have.length(1);
+
+    await panel.click('Insert');
+    await act(async () => dialogButton('Insert anyway').click());
+    expect(panel.edits).to.have.length(2);
+    expect(JSON.stringify(panel.edits[1])).to.contain('Rollout flow');
+    expect(panel.container.querySelector('.db-ai-illustrate-card--low')).to.equal(null);
+
+    await panel.cleanup();
+  });
+
+  it('asks once before "Insert all" takes in pictures rated low', async () => {
+    const { api } = scriptedAi(PLAN, TIMELINE, () => rating(40, 'An aside.'));
+    const panel = await renderPanel(api);
+    await waitFor(() => panel.cards().length === 2, 'two ideas');
+
+    await panel.click('Draw 2 pictures');
+    await waitFor(
+      () => /Insert all \(2\)/u.test(panel.container.textContent ?? ''),
+      'both pictures rated',
+    );
+    // Every picture is rated low, so there is nothing else to insert.
+    expect(panel.container.textContent).not.to.contain('Insert all but low-rated');
+
+    await panel.click('Insert all (2)');
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).to.contain('Insert 2 pictures rated low?');
+    expect(dialog?.textContent).to.contain(
+      'The AI rated “Rollout flow” 40 of 100 and “Milestones” 40 of 100.',
+    );
+    const accept = Array.from(dialog?.querySelectorAll('button') ?? []).find(
+      (candidate) => candidate.textContent?.trim() === 'Insert all 2',
+    );
+    await act(async () => accept?.click());
+    expect(panel.edits).to.have.length(1);
+    expect(panel.edits[0]).to.have.length(2);
 
     await panel.cleanup();
   });

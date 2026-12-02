@@ -32,7 +32,15 @@ import type {
 import { DIAGRAM_KIND_LABELS } from './diagram-spec.js';
 import { funnelSvg, matrixSvg, pyramidSvg, vennSvg } from './diagram-svg.js';
 
-export type DiagramFamily = 'mermaid' | 'timeline' | 'drawing' | 'layout' | 'svg' | 'image';
+/** `chart`: a Squisq chart block drawn from a table or data file (`chart-compile.ts`). */
+export type DiagramFamily =
+  | 'mermaid'
+  | 'timeline'
+  | 'drawing'
+  | 'layout'
+  | 'svg'
+  | 'image'
+  | 'chart';
 
 /**
  * A spec-compiled diagram kind, an illustration the model drew as SVG itself,

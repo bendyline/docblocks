@@ -3,7 +3,7 @@
  * DOCBLOCKS_E2E_KOKORO_VOICE to already-downloaded files for real speech.
  */
 import fs from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { DocBlocksHostAPI } from '@bendyline/docblocks/host';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -21,10 +21,16 @@ import {
 import { MemoryContentContainer } from '@bendyline/squisq/storage';
 import {
   createPresentationPlan,
-  parsePresentationHints,
+  readPresentationHints,
   PRESENTATION_HINTS_KEY,
+  SUMMARY_SUPPORTING_SLIDES_KEY,
 } from '@bendyline/squisq/transform';
-import { openDocumentAction } from '../../../e2e/helpers/toolbar.js';
+import { buildNarrationScript } from '@bendyline/squisq/narration';
+import { openDocumentAction, selectWriteMode } from '../../../e2e/helpers/toolbar.js';
+
+/** What the narration speaks, which a recorded take must match. */
+const spoken = (markdown: string) =>
+  buildNarrationScript(markdownToDoc(parseMarkdown(markdown))).sourceText;
 
 const SCRIPT = `# Give your ideas a voice
 
@@ -43,18 +49,70 @@ Generate narration on your computer. DocBlocks saves the audio beside your docum
 Review your presentation. Export a narrated video. One document carries the source text, the voice, and the visual story.
 `;
 
-async function openDesigner(window: Page, screenshotPath?: string) {
-  const button = window.getByRole('button', { name: 'Summarization designer', exact: true });
-  if (!(await button.isVisible()))
-    await window.getByRole('button', { name: 'More preview settings' }).click();
-  await expect(
-    button.locator('..').getByRole('combobox', { name: 'Summarize', exact: true }),
-  ).toBeVisible();
-  if (screenshotPath) await button.locator('..').screenshot({ path: screenshotPath });
-  await button.click();
+/** The designer's read-only source panel. Squisq renames it "Original block text";
+ * either is accepted until the pin moves past that. */
+const ORIGINAL_TEXT = /^Original (?:block|document) text$/;
+
+function summarizeView(window: Page) {
+  return window.getByRole('region', { name: 'Summaries', exact: true });
 }
 
-test('designs dynamic slides from the Summarize toolbar and exports a timed MP4', async ({
+/** Opens View › Edit › Summaries and chooses Custom, whose designer (Squisq's) it returns. */
+async function openDesigner(window: Page, screenshotPath?: string) {
+  await selectWriteMode(window, 'Summaries');
+  await summarizeView(window)
+    .getByRole('button', { name: /^Summary style / })
+    .click();
+  // Squisq portals the style list to the body, outside the Summaries region.
+  await window
+    .getByRole('listbox', { name: 'Summary style', exact: true })
+    .getByRole('option', { name: 'Custom', exact: true })
+    .click();
+  if (screenshotPath) await summarizeView(window).screenshot({ path: screenshotPath });
+  return summarizeView(window).getByRole('region', {
+    name: 'Summarization designer',
+    exact: true,
+  });
+}
+
+/**
+ * The designer's slides. With room for two columns (720px) they are a list
+ * beside the selected slide; a narrower designer has a picker instead. The
+ * macOS and Windows runners' window leaves it 640px beside the file pane, so
+ * the steps go through whichever is showing.
+ */
+function designerSlides(designer: Locator) {
+  const list = designer.getByRole('navigation', { name: 'Presentation slides' });
+  const listSlides = list.getByRole('button');
+  const picker = designer.getByRole('combobox', { name: 'Slide', exact: true });
+  return {
+    /**
+     * The list's markup, for its markers: it stays rendered behind the picker,
+     * hidden, where role queries (and so `list`) do not find it.
+     */
+    listMarkup: designer.locator('.squisq-summary-designer-slides'),
+    /** How many slides there are; -1 until the designer shows either. */
+    count: async () =>
+      (await picker.isVisible())
+        ? await picker.locator('option').count()
+        : (await list.isVisible())
+          ? await listSlides.count()
+          : -1,
+    /** Selects the slide at `index`, from 0. */
+    select: async (index: number) => {
+      await expect(listSlides.first().or(picker)).toBeVisible();
+      if (await picker.isVisible()) await picker.selectOption(String(index));
+      else await listSlides.nth(index).click();
+    },
+  };
+}
+
+/** Returns Write to the whole-document editor. */
+async function openWrite(window: Page) {
+  await selectWriteMode(window, 'Write');
+}
+
+test('designs Custom summaries in View › Summaries and exports a timed MP4', async ({
   launchApp,
   userDataDir,
   workspaceDir,
@@ -179,25 +237,24 @@ test('designs dynamic slides from the Summarize toolbar and exports a timed MP4'
       bookmarks: Array<{ charOffset: number; time: number }>;
     };
     expect(timing.bookmarks.length).toBeGreaterThan(50);
-    await window.getByRole('button', { name: 'Choose Use mode' }).click();
-    await window.getByRole('menuitemradio', { name: 'Slideshow', exact: true }).click();
-    await openDesigner(window, testInfo.outputPath('summarize-design-control.png'));
-    const maker = window.getByRole('dialog', { name: 'Summarization designer', exact: true });
-    await expect(maker).toContainText(
-      'Design how your text is summarized for presentation in slides and video. Note that your document text and narration will remain unchanged.',
+    const maker = await openDesigner(window, testInfo.outputPath('summarize-design-control.png'));
+    await expect(summarizeView(window)).toContainText(
+      'Your document text and narration are not changed.',
     );
-    await expect(maker.getByRole('region', { name: 'Original document text' })).toContainText(
+    await expect(maker.getByRole('region', { name: ORIGINAL_TEXT })).toContainText(
       'Start with a few bullet points.',
     );
-    await expect(maker.getByRole('textbox')).toHaveCount(0);
+    // The only text fields are the opening slide's wording, which starts open;
+    // the document text itself is read-only here.
+    await expect(maker.getByRole('textbox')).toHaveCount(2);
+    await expect(maker.getByRole('textbox', { name: 'Slide headline', exact: true })).toBeVisible();
     await expect(maker).toContainText('Follows narration');
     await expect(maker.getByRole('alert')).toHaveCount(0);
     await expect(
-      maker.getByRole('checkbox', { name: 'Add supporting visual slides where useful' }),
+      maker.getByRole('checkbox', { name: /^Add supporting (visual )?slides/ }),
     ).toBeChecked();
-    await expect(
-      maker.getByRole('navigation', { name: 'Presentation slides' }).getByRole('button'),
-    ).toHaveCount(5);
+    const makerSlides = designerSlides(maker);
+    await expect.poll(makerSlides.count).toBe(5);
     await maker.screenshot({ path: testInfo.outputPath('automatic-presentation.png') });
     await maker.getByRole('button', { name: 'Suggest with AI' }).click();
     // The scripted model keeps each slide's own points, so the introduction and
@@ -205,64 +262,65 @@ test('designs dynamic slides from the Summarize toolbar and exports a timed MP4'
     await expect(maker).toContainText('AI summaries are ready to review.');
     // Accepted suggestions land in the slide list as they arrive and stay marked
     // once the run ends and the footer returns to the Suggest button.
-    await expect(
-      maker
-        .getByRole('navigation', { name: 'Presentation slides' })
-        .locator('.db-presentation-beat-ai'),
-    ).toHaveCount(5);
+    await expect(makerSlides.listMarkup.locator('.squisq-summary-designer-slide-ai')).toHaveCount(
+      5,
+    );
     await expect(maker.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
     await expect(maker.getByRole('button', { name: 'Suggest with AI' })).toBeEnabled();
     // The preview followed each slide as it was suggested, so return to the
     // opening slide before overriding its wording.
-    await maker
-      .getByRole('navigation', { name: 'Presentation slides' })
-      .getByRole('button')
-      .first()
-      .click();
-    await maker.getByText('Customize slide wording (slides only)', { exact: true }).click();
-    await maker
-      .getByRole('textbox', { name: 'Slide headline', exact: true })
-      .fill('An idea becomes a story');
+    await makerSlides.select(0);
+    // Slide wording opens by default.
+    const headline = maker.getByRole('textbox', { name: 'Slide headline', exact: true });
+    await headline.fill('An idea becomes a story');
+    // Wording is saved as the field is left; there is no button to commit.
+    await headline.press('Tab');
     await maker.screenshot({ path: testInfo.outputPath('reviewed-presentation.png') });
-    await maker.getByRole('button', { name: 'Use dynamic slides' }).click();
-    await expect(maker).toBeHidden();
-    await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain(PRESENTATION_HINTS_KEY);
+    await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('An idea becomes a story');
     const saved = fs.readFileSync(file, 'utf8');
-    // Slide-only edits must leave the authored body (including narration) byte-identical.
-    expect(splitFrontmatterBlock(saved).body).toBe(splitFrontmatterBlock(narrated).body);
+    // The wording is a summary block under its section, never the old JSON key.
+    // Squisq anchors the block to its passage (`passage=… at=… layout=…`).
+    expect(saved).toMatch(/^#{2,6} An idea becomes a story \{\[summary(?: [^\]]*)?\]\}$/m);
+    expect(saved).not.toContain(PRESENTATION_HINTS_KEY);
+    // Slide-only edits must leave what is narrated identical, so the recorded
+    // take still fits.
+    expect(spoken(saved)).toBe(spoken(narrated));
+    // Each saved change is a step the Write editor, mounted behind the
+    // designer, can undo and redo.
     await window.waitForTimeout(600);
-    await window.getByRole('tab', { name: 'Write', exact: true }).click();
+    await openWrite(window);
     await editor.focus();
     await window.keyboard.press('ControlOrMeta+Z');
-    await expect.poll(() => fs.readFileSync(file, 'utf8')).not.toContain(PRESENTATION_HINTS_KEY);
+    await expect.poll(() => fs.readFileSync(file, 'utf8')).not.toContain('An idea becomes a story');
+    // One undo takes back the wording; the AI's summaries stay.
+    expect(fs.readFileSync(file, 'utf8')).toContain('origin=ai');
     expect(fs.readFileSync(file, 'utf8')).toContain('anchor=document');
     await window.keyboard.press('ControlOrMeta+Shift+Z');
     await expect.poll(() => fs.readFileSync(file, 'utf8')).toBe(saved);
     await expectSavedBeforeReload(window);
     await window.reload();
     await window.locator('.db-tree-row[data-path$="launch.md"]').click();
-    await window.getByRole('button', { name: 'Choose Use mode' }).click();
-    await window.getByRole('menuitemradio', { name: 'Video', exact: true }).click();
     await openDesigner(window);
-    await expect(maker.getByRole('region', { name: 'Original document text' })).toContainText(
+    await expect(maker.getByRole('region', { name: ORIGINAL_TEXT })).toContainText(
       'Give your ideas a voice',
     );
-    await maker.getByText('Customize slide wording (slides only)', { exact: true }).click();
     await expect(maker.getByRole('textbox', { name: 'Slide headline', exact: true })).toHaveValue(
       'An idea becomes a story',
     );
+    // Close the wording before moving on; it stays closed from slide to slide.
     await maker.getByText('Customize slide wording (slides only)', { exact: true }).click();
-    await maker
-      .getByRole('navigation', { name: 'Presentation slides' })
-      .getByRole('button')
-      .nth(2)
-      .click();
+    await makerSlides.select(2);
     await maker.screenshot({ path: testInfo.outputPath('steps-presentation.png') });
-    await window.keyboard.press('Escape');
     const parsed = markdownToDoc(parseMarkdown(saved));
-    const hints = parsePresentationHints(parsed.frontmatter?.[PRESENTATION_HINTS_KEY])!;
+    const hints = readPresentationHints(parsed).hints;
     expect(hints.inbetweens).toBe(true);
-    expect(hints.blocks.flatMap((block) => block.ai ?? [])).toHaveLength(5);
+    const slides = hints.blocks.flatMap((block) => block.slides ?? []);
+    // Your first change makes an AI slide yours: the reworded opening slide
+    // drops its AI origin while the other four keep theirs.
+    expect(slides.filter((slide) => slide.origin === 'ai')).toHaveLength(4);
+    expect(
+      slides.find((slide) => slide.headline === 'An idea becomes a story')?.origin,
+    ).toBeUndefined();
     expect(parsed.frontmatter?.['squisq-presentation']).toBeUndefined();
     expect(parsed.frontmatter?.['squisq-transform']).toBe('dynamic-slides');
     const plan = createPresentationPlan(parsed, hints);
@@ -388,33 +446,38 @@ test('keeps the full source section selected when layouts split and merge slides
   const { window } = await launchApp();
   await window.waitForSelector('.db-shell');
   await window.locator('.db-tree-row[data-path$="layouts.md"]').click();
-  await window.getByRole('button', { name: 'Choose Use mode' }).click();
-  await window.getByRole('menuitemradio', { name: 'Slideshow', exact: true }).click();
-  await openDesigner(window);
-  const designer = window.getByRole('dialog', { name: 'Summarization designer' });
-  const slides = designer.getByRole('navigation', { name: 'Presentation slides' });
+  const designer = await openDesigner(window);
+  const slides = designerSlides(designer);
   const layout = designer.getByRole('combobox', { name: 'Layout preference for this section' });
-  const original = designer.getByRole('region', { name: 'Original document text' }).locator('p');
-  await slides.getByRole('button').nth(1).click();
+  const original = designer.getByRole('region', { name: ORIGINAL_TEXT }).locator('p');
+  await slides.select(1);
   await layout.selectOption('statement');
-  await expect(slides.getByRole('button')).toHaveCount(3);
+  await expect.poll(slides.count).toBe(3);
   await expect(original).toHaveText(`Features\n${features}`);
 
   // Steps split the introduction from the diagram of the ordered sentences.
   await layout.selectOption('steps');
-  await expect(slides.getByRole('button')).toHaveCount(4);
+  await expect.poll(slides.count).toBe(4);
   await expect(original).toHaveText(`Features\n${features}`);
-  await slides.getByRole('button').nth(2).click();
+  await slides.select(2);
   await expect(original).toHaveText(`Features\n${features}`);
 
   // Removing the selected supporting slide must keep Features selected, even
   // though slide 3 now belongs to the following Finish section.
   await layout.selectOption('statement');
-  await expect(slides.getByRole('button')).toHaveCount(3);
+  await expect.poll(slides.count).toBe(3);
   await expect(original).toHaveText(`Features\n${features}`);
   await expect(layout).toHaveValue('statement');
-  await expect(slides.locator('[aria-current="step"]')).toContainText('Features');
-  expect(fs.readFileSync(file, 'utf8')).toBe(source);
+  // The slide's group names its section; the slide itself shows its passage.
+  await expect(
+    slides.listMarkup.locator('.squisq-summary-designer-section--current'),
+  ).toContainText('Features');
+  // Each choice is saved as it is made, on the section's heading alone.
+  await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('{[slideLayout=statement]}');
+  // (Choosing Custom sets `squisq-transform` in the frontmatter.)
+  expect(splitFrontmatterBlock(fs.readFileSync(file, 'utf8')).body).toBe(
+    source.replace('## Features\n', '## Features {[slideLayout=statement]}\n'),
+  );
 });
 
 test('refreshes dynamic summaries after editing prose without saving generated text', async ({
@@ -433,17 +496,19 @@ test('refreshes dynamic summaries after editing prose without saving generated t
   await editor.getByText('The sky is pink.', { exact: true }).click({ clickCount: 3 });
   await window.keyboard.insertText('The sky is blue.');
   await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('The sky is blue.');
-  await window.getByRole('button', { name: 'Choose Use mode' }).click();
-  await window.getByRole('menuitemradio', { name: 'Slideshow', exact: true }).click();
-  await openDesigner(window);
-  const designer = window.getByRole('dialog', { name: 'Summarization designer' });
+  const designer = await openDesigner(window);
   await expect(designer.getByRole('img', { name: /^Slide 1:/ })).toContainText('The sky is blue.');
   await expect(designer.getByRole('alert')).toHaveCount(0);
-  await designer.getByRole('button', { name: 'Use dynamic slides' }).click();
-  await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain(PRESENTATION_HINTS_KEY);
+  // Opening the designer saves nothing; a design change saves only intent.
+  const opened = fs.readFileSync(file, 'utf8');
+  expect(opened).not.toContain(SUMMARY_SUPPORTING_SLIDES_KEY);
+  await designer.getByRole('checkbox', { name: /^Add supporting (visual )?slides/ }).uncheck();
+  await expect
+    .poll(() => fs.readFileSync(file, 'utf8'))
+    .toContain(`${SUMMARY_SUPPORTING_SLIDES_KEY}: false`);
   const saved = fs.readFileSync(file, 'utf8');
-  const hints = parsePresentationHints(parseMarkdown(saved).frontmatter?.[PRESENTATION_HINTS_KEY])!;
-  expect(hints.blocks).toEqual([]);
-  expect(JSON.stringify(hints)).not.toContain('sky');
+  expect(readPresentationHints(markdownToDoc(parseMarkdown(saved))).hints.blocks).toEqual([]);
+  expect(saved).not.toContain('{[summary');
+  expect(saved).not.toContain(PRESENTATION_HINTS_KEY);
   expect(saved).not.toContain('pink');
 });

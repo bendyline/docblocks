@@ -67,9 +67,9 @@ function ogCard() {
     html,body{margin:0;width:1200px;height:630px;overflow:hidden}
     body{background:url(${dataUri(path.join(BRAND, 'og-paper.png'), 'image/png')}) 0 0/1200px 630px;
       color:#231f18;font-family:'Hanken Grotesk',sans-serif;position:relative}
-    img{position:absolute;left:72px;top:62px;height:298px}
-    h1{position:absolute;left:76px;top:388px;margin:0;font-size:55px;font-weight:800;letter-spacing:.01em;line-height:1}
-    p{position:absolute;left:76px;top:470px;margin:0;font-size:29px;font-weight:500;line-height:1.5;color:#231f18}
+    img{position:absolute;left:72px;top:140px;height:124px}
+    h1{position:absolute;left:76px;top:318px;margin:0;font-size:55px;font-weight:800;letter-spacing:.01em;line-height:1}
+    p{position:absolute;left:76px;top:400px;margin:0;font-size:29px;font-weight:500;line-height:1.5;color:#231f18}
   </style>
   <img src="${svg('../../public/_res/siteimages/docblocks.svg')}" alt="">
   <h1>YOUR MARKDOWN CAN DO ANYTHING</h1>
@@ -84,8 +84,8 @@ function dmgBackground() {
     body{position:relative;font-family:'Hanken Grotesk',sans-serif;
       background:radial-gradient(ellipse at 50% 45%,#fbf8f1 0%,#f6efe2 62%,#efe5d2 100%)}
     .b{position:absolute;background:#e9dcc4;opacity:.45}
-    img{position:absolute;left:50%;top:16px;height:64px;transform:translateX(-50%)}
-    p{position:absolute;left:0;right:0;top:86px;margin:0;text-align:center;font-size:21px;font-weight:500;color:#4a3826;letter-spacing:-.01em}
+    img{position:absolute;left:50%;top:26px;height:30px;transform:translateX(-50%)}
+    p{position:absolute;left:0;right:0;top:72px;margin:0;text-align:center;font-size:21px;font-weight:500;color:#4a3826;letter-spacing:-.01em}
     svg{position:absolute;left:228px;top:157px}
   </style>
   <div class="b" style="left:0;top:0;width:38px;height:50px"></div>

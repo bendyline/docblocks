@@ -115,6 +115,8 @@ export function shiftChunk(chunk: SpeechAudioChunk, offset: number): SpeechAudio
 
 export interface ResumableSynthesisOptions {
   readonly text: string;
+  /** Voice id, or omitted for the preferred voice. */
+  readonly voice?: string;
   readonly synthesize: NonNullable<DocBlocksHostSpeechAPI['synthesize']>;
   readonly page: PageInterruptions;
   /** Aborting cancels the request in flight and ends the synthesis quietly. */
@@ -128,18 +130,24 @@ export interface ResumableSynthesisOptions {
 /**
  * Speak all of `text`, picking up after the last delivered chunk whenever the
  * page leaves the screen partway. Resolves when the text is spoken or the
- * signal aborts. Throws when the engine fails for any other reason.
+ * signal aborts, with the voice the engine reports it spoke in (null when it
+ * did not say, or nothing was left to speak). Throws when the engine fails for
+ * any other reason.
  */
-export async function synthesizeResumably(options: ResumableSynthesisOptions): Promise<void> {
+export async function synthesizeResumably(
+  options: ResumableSynthesisOptions,
+): Promise<string | null> {
   const { text, synthesize, page, signal } = options;
   let spoken = 0;
+  let voice: string | null = null;
   for (let attempt = 0; ; attempt += 1) {
-    if (signal.aborted) return;
+    if (signal.aborted) return voice;
     // The first request is the text as given. A resumed one skips what was said.
     const rest = attempt === 0 ? { offset: 0, text } : remainingText(text, spoken);
-    if (!rest) return;
+    if (!rest) return voice;
     page.begin();
-    const handle: SpeechSynthesisHandle = synthesize({ text: rest.text }, (event) => {
+    const request = { text: rest.text, ...(options.voice ? { voice: options.voice } : {}) };
+    const handle: SpeechSynthesisHandle = synthesize(request, (event) => {
       if (event.kind !== 'chunk' || signal.aborted) return;
       const chunk = shiftChunk(event.chunk, rest.offset);
       spoken = Math.max(spoken, chunk.textEnd);
@@ -150,10 +158,11 @@ export async function synthesizeResumably(options: ResumableSynthesisOptions): P
     let failure: unknown;
     try {
       const result = await handle.done;
-      if (result.ok || signal.aborted) return;
+      if (result.ok) voice = result.value.voice || voice;
+      if (result.ok || signal.aborted) return voice;
       failure = new Error(result.error.message);
     } catch (error) {
-      if (signal.aborted) return;
+      if (signal.aborted) return voice;
       failure = error;
     } finally {
       signal.removeEventListener('abort', cancel);

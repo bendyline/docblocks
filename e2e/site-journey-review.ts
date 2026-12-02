@@ -49,6 +49,8 @@
  * drivers this is an audit, not a gate: read the findings and look at the
  * screenshots before reaching a verdict.
  */
+import { createDocument as createNamedDocument } from './helpers/new-document.js';
+import { selectUseMode, selectWriteMode, showSourceView } from './helpers/toolbar.js';
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -328,7 +330,7 @@ const STABILITY_START_SCRIPT = `(() => {
     const root = document.querySelector('.ProseMirror');
     if (!root) return;
     const hosts = Array.from(root.querySelectorAll('[class*="widget-host"], [class*="-host"]'));
-    const text = root.textContent || '';
+    const text = root.innerText;
     const undrawn = hosts.filter((host) => host.getBoundingClientRect().height <= 20);
     window.__journeySamples.push({
       t: Math.round(performance.now() - started),
@@ -511,14 +513,8 @@ async function closeOverlays(page: Page): Promise<void> {
     await pause(page, 250);
   }
 }
-/**
- * Switch to the writing tab unless it is showing; clicking the selected tab
- * opens its mode menu. The tab is the first of the three and takes the name of
- * its mode, so it reads "Blocks" or "Timeline" after one of those was chosen.
- */
 async function showWrite(page: Page): Promise<void> {
-  const tab = page.getByRole('tablist', { name: 'Editor view' }).getByRole('tab').first();
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  await selectWriteMode(page, 'Write');
   await editor(page).waitFor({ state: 'visible', timeout: 30_000 });
 }
 async function openInsert(page: Page, item: string): Promise<void> {
@@ -536,20 +532,6 @@ async function clickToolbar(page: Page, name: string): Promise<void> {
   await toolbar(page).getByRole('button', { name, exact: true }).click();
   await pause(page);
 }
-/** Items of an open menu, whichever menu role the component gave them. */
-function menuChoice(page: Page, startsWith: string) {
-  return (
-    page
-      .locator(
-        '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]',
-      )
-      // An item's title and description join with no space between them
-      // ("SlideshowPresent designed slides…"), so a word boundary never matches.
-      .filter({ hasText: new RegExp(`^\\s*${startsWith}(?![a-z])`) })
-      .first()
-  );
-}
-
 /** Scroll the document to its end and click the blank space under the last block. */
 async function clickBelowLastBlock(page: Page, double = false): Promise<void> {
   await scrollDocument(page, 'bottom');
@@ -817,11 +799,8 @@ async function authorPhase(page: Page, fixtures: { image: string; csv: string })
     await waitForShell(page);
     await shoot(page, 'welcome');
     await page.getByRole('button', { name: 'Create a document', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Document name', exact: true }).fill(DOCUMENT_NAME);
     await shoot(page, 'create-dialog');
-    await page.getByRole('button', { name: 'Create', exact: true }).click();
-    // The first thing a person does is type, often before the document has
-    // finished opening: start the moment the dialog closes.
+    await createNamedDocument(page, DOCUMENT_NAME, { openGallery: true });
     const sentence = 'Two days by the water to plan next year together.';
     await page.getByRole('dialog', { name: 'New document' }).waitFor({ state: 'hidden' });
     await type(page, sentence);
@@ -1023,7 +1002,11 @@ async function authorPhase(page: Page, fixtures: { image: string; csv: string })
         result.changes,
       );
     }
-    if (result.pendingSamples > 0) {
+    if (
+      samples.some(
+        (sample, index) => sample.pending > (samples[index - 1]?.pending ?? sample.pending),
+      )
+    ) {
       find(
         'medium',
         'authoring',
@@ -1141,9 +1124,7 @@ function landing(state: DocumentState, marker: string): string {
 
 async function scratchDocument(page: Page, name: string): Promise<void> {
   await closeOverlays(page);
-  await page.getByRole('button', { name: 'New File', exact: true }).click();
-  await page.getByRole('textbox', { name: 'New file name' }).fill(`${name}.md`);
-  await page.getByRole('textbox', { name: 'New file name' }).press('Enter');
+  await createNamedDocument(page, name, { empty: true });
   await page.waitForFunction((title) => document.title.startsWith(title), name, {
     timeout: 20_000,
   });
@@ -1465,19 +1446,15 @@ async function shellPhase(page: Page): Promise<void> {
 // Phase: modes
 // ---------------------------------------------------------------------------
 
-const USE_MODES = ['Slideshow', 'Flashcards', 'Video', 'Page', 'Dashboard', 'Document', 'Narrate'];
-
-async function chooseMode(
-  page: Page,
-  chooser: 'Choose Use mode' | 'Choose Write mode',
-  mode: string,
-): Promise<void> {
-  await closeOverlays(page);
-  await toolbar(page).getByRole('button', { name: chooser, exact: true }).click();
-  await pause(page, 250);
-  await menuChoice(page, mode).click();
-  await pause(page, 1500);
-}
+const USE_MODES = [
+  'Slideshow',
+  'Flashcards',
+  'Video',
+  'Page',
+  'Dashboard',
+  'Document',
+  'Narrate',
+] as const;
 
 async function walkSlides(page: Page, prefix: string, limit = MAX_SLIDES): Promise<string[]> {
   const counter = page.getByRole('button', { name: /Choose slide, current/ });
@@ -1500,7 +1477,8 @@ async function modesPhase(page: Page): Promise<void> {
   say('Phase: modes');
   for (const mode of USE_MODES) {
     await step(`modes:use-${slug(mode)}`, page, async () => {
-      await chooseMode(page, 'Choose Use mode', mode);
+      await selectUseMode(page, mode);
+      await pause(page, 1500);
       await shoot(page, `use-${mode}`);
       const overflow = (await page.evaluate(OVERFLOW_SCRIPT)) as string[];
       if (overflow.length > 0) find('medium', 'layout', `${mode}: ${overflow.join('; ')}`);
@@ -1520,24 +1498,25 @@ async function modesPhase(page: Page): Promise<void> {
       return undefined;
     });
   }
-  for (const mode of ['Blocks', 'Timeline']) {
+  for (const mode of ['Blocks', 'Timeline', 'Summaries', 'Study cards'] as const) {
     await step(`modes:write-${slug(mode)}`, page, async () => {
       await showWrite(page);
-      await chooseMode(page, 'Choose Write mode', mode);
+      await selectWriteMode(page, mode);
+      await pause(page, 500);
       await shoot(page, `write-${mode}`);
       return undefined;
     });
   }
   await step('modes:source', page, async () => {
-    await page.getByRole('tab', { name: 'Source', exact: true }).click();
-    await page.locator('.monaco-editor').first().waitFor({ state: 'visible', timeout: 45_000 });
+    await showSourceView(page);
+    await page.getByTestId('raw-editor').first().waitFor({ state: 'visible', timeout: 45_000 });
     await pause(page, 800);
     await shoot(page, 'source');
     return undefined;
   });
   await step('modes:back-to-write', page, async () => {
     await showWrite(page);
-    await chooseMode(page, 'Choose Write mode', 'Write');
+    await selectWriteMode(page, 'Write');
     return undefined;
   });
 }
@@ -1555,7 +1534,7 @@ async function documentSettings(page: Page): Promise<ReturnType<Page['getByRole'
   return dialog;
 }
 async function openSlideshow(page: Page): Promise<void> {
-  await chooseMode(page, 'Choose Use mode', 'Slideshow');
+  await selectUseMode(page, 'Slideshow');
   await page.getByRole('button', { name: /Choose slide, current/ }).waitFor({ timeout: 30_000 });
 }
 
@@ -1673,10 +1652,11 @@ async function exportsPhase(page: Page): Promise<void> {
         if (extension === 'md') {
           await writeFile(path.join(OUT_DIR, 'authored.md'), await readFile(destination));
         }
-        // Whatever the dialog says once the file is saved: warnings, omissions.
-        const message = (await dialog.innerText().catch(() => ''))
-          .replace(/\s+/g, ' ')
-          .slice(0, 900);
+        // Successful exports close the dialog and announce the download in a status region.
+        const feedback = (await dialog.isVisible())
+          ? await dialog.innerText()
+          : (await page.getByRole('status').allInnerTexts()).join(' ');
+        const message = feedback.replace(/\s+/g, ' ').slice(0, 900);
         await shoot(page, `export-${extension}-done`);
         return {
           file: path.basename(destination),
@@ -2262,8 +2242,7 @@ async function mediaPhase(browser: Browser): Promise<void> {
       await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
       await waitForShell(page);
       await page.getByRole('button', { name: 'Create a document', exact: true }).click();
-      await page.getByRole('textbox', { name: 'Document name', exact: true }).fill(MEDIA_DOCUMENT);
-      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await createNamedDocument(page, MEDIA_DOCUMENT, { openGallery: true });
       await page.getByRole('dialog', { name: 'New document' }).waitFor({ state: 'hidden' });
       await page.waitForFunction((name) => document.title.startsWith(name), MEDIA_DOCUMENT, {
         timeout: 20_000,
@@ -2484,7 +2463,7 @@ async function mediaPhase(browser: Browser): Promise<void> {
 
     await step('media:slideshow', page, async () => {
       await closeOverlays(page);
-      await chooseMode(page, 'Choose Use mode', 'Slideshow');
+      await selectUseMode(page, 'Slideshow');
       const slides = await walkSlides(page, 'media-slide', 8);
       await showWrite(page);
       return { slides };
@@ -2541,9 +2520,8 @@ async function phonePhase(
       await waitForShell(page);
       await shoot(page, 'phone-welcome');
       await page.getByRole('button', { name: 'Create a document', exact: true }).tap();
-      await page.getByRole('textbox', { name: 'Document name', exact: true }).fill(PHONE_DOCUMENT);
       await shoot(page, 'phone-create-dialog');
-      await page.getByRole('button', { name: 'Create', exact: true }).tap();
+      await createNamedDocument(page, PHONE_DOCUMENT, { openGallery: true });
       await page.getByRole('dialog', { name: 'New document' }).waitFor({ state: 'hidden' });
       const sentence = 'Things to bring for the offsite.';
       await type(page, sentence);
@@ -2681,8 +2659,7 @@ async function phonePhase(
 
     await step('phone:slides', page, async () => {
       await closeOverlays(page);
-      const tabs = page.getByRole('tablist', { name: 'Editor view' }).getByRole('tab');
-      await tabs.nth(2).tap();
+      await selectUseMode(page, 'Slideshow');
       await pause(page, 2500);
       await shoot(page, 'phone-slides');
       await layout('Slides');
@@ -2698,17 +2675,12 @@ async function phonePhase(
     });
 
     await step('phone:source', page, async () => {
-      const tabs = page.getByRole('tablist', { name: 'Editor view' }).getByRole('tab');
-      await tabs.nth(1).tap();
-      await page
-        .locator('.monaco-editor')
-        .first()
-        .waitFor({ state: 'visible', timeout: 45_000 })
-        .catch(() => find('medium', 'phone', 'Source view did not appear on a phone in 45 s'));
+      await showSourceView(page);
+      await page.getByTestId('raw-editor').first().waitFor({ state: 'visible', timeout: 45_000 });
       await pause(page, 1200);
       await shoot(page, 'phone-source');
       await layout('Source');
-      await tabs.nth(0).tap();
+      await showWrite(page);
       await pause(page, 1200);
       return undefined;
     });

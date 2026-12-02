@@ -33,6 +33,8 @@
  * this is an audit, not a gate: a "no visible effect" row is a prompt to look,
  * not proof of a bug.
  */
+import { createDocument as createNamedDocument } from './helpers/new-document.js';
+import { selectUseMode, showSourceView, showWriteView } from './helpers/toolbar.js';
 import {
   chromium,
   type Browser,
@@ -780,21 +782,10 @@ async function crawlSurface(browser: Browser, surface: Surface): Promise<void> {
   }
 }
 
-/**
- * Switch to Write unless it is already showing. Clicking the selected Write
- * tab opens its mode menu (Write, Blocks, Timeline) over the top of the page,
- * and the next click or typed letter then picks a menu item instead.
- */
-async function showWrite(page: Page, timeout?: number): Promise<void> {
-  const tab = page.getByRole('tab', { name: 'Write', exact: true });
-  await tab.waitFor({ timeout });
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click({ timeout });
-}
-
 async function startWriting(page: Page): Promise<void> {
   const cta = page.locator('.db-welcome-gateway-cta');
   if (await cta.isVisible().catch(() => false)) await cta.click();
-  await showWrite(page, READY_TIMEOUT);
+  await showWriteView(page);
   await page.locator('.ProseMirror').first().waitFor({ state: 'visible', timeout: 30_000 });
 }
 
@@ -807,10 +798,7 @@ async function openSlideshow(page: Page): Promise<void> {
   if (await counter.isVisible().catch(() => false)) return;
   const cta = page.locator('.db-welcome-gateway-cta');
   if (await cta.isVisible().catch(() => false)) await cta.click();
-  await page
-    .getByRole('tab', { name: /Slideshow/ })
-    .first()
-    .click();
+  await selectUseMode(page, 'Slideshow');
   await counter.waitFor({ state: 'visible', timeout: 30_000 });
 }
 
@@ -847,10 +835,8 @@ const SURFACES: Surface[] = [
     viewport: { width: 1440, height: 900 },
     prepare: async (page) => {
       await startWriting(page);
-      await page
-        .getByRole('tab', { name: 'Source', exact: true })
-        .click({ timeout: MONACO_COLD_LOAD_TIMEOUT });
-      await page.locator('.monaco-editor').first().waitFor({ state: 'visible', timeout: 30_000 });
+      await showSourceView(page);
+      await page.getByTestId('raw-editor').first().waitFor({ state: 'visible', timeout: 30_000 });
     },
     roots: ['[role="toolbar"]'],
   },
@@ -861,7 +847,7 @@ const SURFACES: Surface[] = [
     prepare: async (page) => {
       const tour = page.getByRole('button', { name: 'Tour the welcome document' });
       if (await tour.isVisible().catch(() => false)) await tour.click();
-      await showWrite(page);
+      await showWriteView(page);
       await page.locator('.ProseMirror').first().waitFor({ state: 'visible', timeout: 30_000 });
     },
     roots: ['[role="toolbar"]', '.squisq-status-bar, footer', 'header'],
@@ -915,8 +901,12 @@ async function slidesScenario(browser: Browser): Promise<void> {
         await waitForShell(page);
         await openSlideshow(page);
         const counter = page.getByRole('button', { name: /Choose slide, current/ });
-        const total = Number((await counter.innerText()).split('/')[1]?.trim() ?? '0');
-        const next = page.getByRole('button', { name: 'Next slide' });
+        const total = Number(
+          /current \d+ \/ (\d+)/.exec((await counter.getAttribute('aria-label')) ?? '')?.[1],
+        );
+        if (!Number.isInteger(total) || total < 1)
+          throw new Error('Could not read the slide count');
+        const next = page.getByRole('button', { name: /^Next (build or )?slide$/ });
         for (let index = 1; index <= total; index++) {
           // Slide bodies reveal in a staggered fade that takes ~2.5s.
           await page.waitForTimeout(3_000);
@@ -955,21 +945,18 @@ async function caretScenario(browser: Browser): Promise<void> {
           const name = `caret-${attempt}`;
           if (profile.mobile) {
             await page.getByRole('button', { name: 'Create a document', exact: true }).click();
-            await page.getByRole('textbox', { name: 'Document name', exact: true }).fill(name);
-            await page.getByRole('button', { name: 'Create', exact: true }).click();
+            await createNamedDocument(page, name, { openGallery: true });
           } else {
             const cta = page.locator('.db-welcome-gateway-cta');
             if (await cta.isVisible().catch(() => false)) await cta.click();
-            await page.getByRole('button', { name: 'New File', exact: true }).click();
-            await page.getByRole('textbox', { name: 'New file name' }).fill(`${name}.md`);
-            await page.getByRole('textbox', { name: 'New file name' }).press('Enter');
+            await createNamedDocument(page, name);
           }
           // Measure and click the new document's editor, not the outgoing one
           // (or the welcome screen) still on the page while it opens.
           await page.waitForFunction((title) => document.title.startsWith(title), name, {
             timeout: 30_000,
           });
-          await showWrite(page);
+          await showWriteView(page);
           const editor = page.locator('.ProseMirror').first();
           await editor.waitFor({ state: 'visible' });
           // What a person does: tap/click at the end of the existing text, then type.
@@ -1000,7 +987,7 @@ async function caretScenario(browser: Browser): Promise<void> {
           await page.keyboard.press('Enter');
           await page.keyboard.type('Typed straight after creating the document.', { delay: 15 });
           await page.waitForTimeout(800);
-          await page.getByRole('tab', { name: 'Source', exact: true }).click();
+          await showSourceView(page);
           const markdown = await readSourceView(page);
           const ok =
             markdown.includes('Typed straight after creating the document.') &&

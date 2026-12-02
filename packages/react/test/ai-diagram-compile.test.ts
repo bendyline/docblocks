@@ -353,6 +353,16 @@ describe('checkGrounding', () => {
 
   it('accepts numbers copied in any common form', () => {
     expect(extractNumbers('$3.5M and 45%')).to.include.members([3.5, 3_500_000, 45, 0.45]);
+    // Spelled-out numbers count too: a chart of "twenty thousand" visitors is grounded.
+    expect(
+      extractNumbers('By 1990 it drew twenty thousand, with nineteen ships and twenty-five years'),
+    ).to.include.members([20_000, 19, 25, 1990]);
+    expect(extractNumbers('a million visitors, two hundred staff')).to.include.members([
+      1_000_000, 200,
+    ]);
+    // "One" and "a" alone are words, not counts; "two three" is not twenty-three.
+    expect(extractNumbers('one of a kind')).to.deep.equal([]);
+    expect(extractNumbers('two three')).to.not.include(23);
     const chart: DiagramSpec = {
       kind: 'chart',
       type: 'bar',

@@ -74,7 +74,7 @@ npm run unlink:squisq       # restore registry versions
 npm run release
 ```
 
-Commits must follow Conventional Commits — commitlint enforces this in CI (pull requests and pushes to `main`); there is no local hook.
+Commits should follow Conventional Commits — multi-semantic-release derives version bumps from them. Nothing enforces this (no CI check, no local hook); `npx commitlint --from origin/main` checks a branch locally.
 
 ## Architecture: the seams that matter
 
@@ -115,7 +115,7 @@ Editor-internal behavior (caret, selection, formatting, toolbar, plugins) lives 
 - **No renderer-side Electron / Node imports.** Renderer = `packages/desktop/renderer/` + `packages/site/src/` + `packages/vscode/webview/`. These run in a browser context; importing `electron` or `node:fs` breaks the build for some surfaces and the security model for others.
 - **No `vscode` import in the webview.** The VS Code webview is a sandboxed browser context. The host ↔ webview boundary is `packages/core/src/vscode/messages.ts` (runtime-validated discriminated unions) over `postMessage`.
 - **Wire types live in `packages/core`.** Anything that crosses IPC, postMessage, HTTP, or MCP boundaries belongs in `core` — usually under `host/types.ts` or `filesystem/types.ts`. Surface packages should not define their own copy.
-- **Conventional Commits.** commitlint runs in CI on pull requests **and on pushes to `main`** — the latter matters because multi-semantic-release derives every published version bump from those exact messages. There is **no local git hook**, so a malformed message is caught in CI, not at commit time.
+- **Conventional Commits.** multi-semantic-release derives every published version bump from the commit messages that land on `main` (for a squash merge, the PR title). A message with no type is ignored for versioning, so a fix merged under one never ships a release. **Nothing enforces the convention** — there is no CI check and no local hook; `npx commitlint --from origin/main` checks a branch locally.
 - **Git management is the user's job — never do it for them.** Do not create pull requests, create new branches, or create git worktrees. The user owns all branch, PR, and worktree management. Commit only when explicitly asked; otherwise leave the working tree and git state alone.
 
 ## Gotchas worth knowing
@@ -131,6 +131,7 @@ Editor-internal behavior (caret, selection, formatting, toolbar, plugins) lives 
 - **Theme fonts are served from `packages/site/public/fonts/`** (copied from squisq's site; squisq `fontStacks` expect the host page to supply the `@font-face`s — regenerate upstream via squisq's `download-fonts.ps1`). The desktop renderer and the VS Code webview carry the same set; `npm run check:site-fonts` fails when a surface cannot render a Squisq font stack, and `npm run generate:webview-fonts` regenerates the webview's copy.
 - **Proofing ships the engine, it never downloads one.** harper.js (Apache-2.0) is published by `scripts/vite-harper-wasm.ts` into all three browser surfaces — **both** binaries, since the engine derives the slim sibling from the full one's URL and loads the pair. Surfaces wire it through `@bendyline/docblocks-react/proofing` as a module-scope singleton, and `script-src` must carry `'wasm-unsafe-eval'`. Dismissed findings and the app dictionary are host-persisted and never written into the document — browser-local storage on site/desktop, `globalState`/`workspaceState` via `proofStateBridge.ts` in VS Code.
 - **Linking Squisq silently invalidates Vite's dependency cache.** Vite trusts `node_modules/.vite/deps` while the root lockfile and config hash are unchanged, and `link:squisq` / `unlink:squisq` / `npm install` change neither — yet they move where nested deps resolve (the registry `@bendyline/squisq-formats` carries its own `@xmldom/xmldom`; the linked one uses `..\squisq\node_modules`), so the next re-optimization fails with ENOENT and the renderer never loads. `scripts/vite-squisq-dep-cache.ts` stamps each surface's cache with the link state (plus the sibling lockfile) and clears it on change. Every Vite config that runs a dev server must keep calling `squisqAwareViteCacheDir` and pinning `cacheDir` to its result.
+- **Late dependency discovery reloads the dev app.** Vite pre-bundles a dev server's npm dependencies from a startup scan that stops at the excluded `@bendyline/squisq*` packages and at worker imports; anything found later re-optimizes and reloads every open page (the desktop renderer "restarts" on first document, first PDF export, first Parquet import). `scripts/vite-squisq-scan-entries.ts` hands the scan every built Squisq module plus the app's own entries, so the site and desktop configs set `optimizeDeps.entries` from `squisqAwareScanEntries`. A new `?worker` module belongs in that surface's `appEntries`; a dependency Vite reports as `new dependencies optimized` after startup means the scan is missing an entry, not that `optimizeDeps.include` needs another line.
 
 ## Claude skills
 
@@ -145,13 +146,14 @@ Four skills live in `.claude/skills/` — invoke with `/<name>`:
 
 ## Where to look first
 
-| Task                       | Start with                                                                                                |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Add a storage backend      | `packages/core/src/filesystem/types.ts` + a new sibling implementation                                    |
-| Add an Electron capability | `packages/core/src/host/types.ts` → `desktop/main/ipc-*.ts` → `desktop/preload/preload.ts`                |
-| Add a CLI command          | `packages/cli/src/commands/` + register in `packages/cli/src/program.ts`                                  |
-| Add a VS Code message      | `packages/core/src/vscode/messages.ts` (runtime-validated discriminated union) — handle on both sides     |
-| Add a shared UI component  | `packages/react/src/` — exported via `src/index.ts`                                                       |
-| Add a new format converter | Linked Squisq CLI registry first; then `docs/mcp.md` and DocBlocks MCP exposure                           |
-| Change theming             | `packages/react/src/styles/docblocks.css` + verify in all three surfaces and both themes                  |
-| Retone the Squisq editor   | The `--squisq-*` bridge in `docblocks.css` (search "Squisq chrome palette") — not a new per-selector rule |
+| Task                           | Start with                                                                                                |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Add a storage backend          | `packages/core/src/filesystem/types.ts` + a new sibling implementation                                    |
+| Add an Electron capability     | `packages/core/src/host/types.ts` → `desktop/main/ipc-*.ts` → `desktop/preload/preload.ts`                |
+| Add a CLI command              | `packages/cli/src/commands/` + register in `packages/cli/src/program.ts`                                  |
+| Add a VS Code message          | `packages/core/src/vscode/messages.ts` (runtime-validated discriminated union) — handle on both sides     |
+| Add a shared UI component      | `packages/react/src/` — exported via `src/index.ts`                                                       |
+| Add a folder kind or task rule | `packages/core/src/folders/` → `packages/react/src/Home/pages.tsx` → `docs/home-and-folders.md`           |
+| Add a new format converter     | Linked Squisq CLI registry first; then `docs/mcp.md` and DocBlocks MCP exposure                           |
+| Change theming                 | `packages/react/src/styles/docblocks.css` + verify in all three surfaces and both themes                  |
+| Retone the Squisq editor       | The `--squisq-*` bridge in `docblocks.css` (search "Squisq chrome palette") — not a new per-selector rule |

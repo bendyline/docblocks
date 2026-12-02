@@ -18,7 +18,12 @@ import { MemoryContentContainer } from '@bendyline/squisq/storage';
 import { containerToZip, zipToContainer } from '@bendyline/squisq-formats/container';
 import { getPartBinary, openPackage } from '@bendyline/squisq-formats/ooxml';
 import { deriveWorkspaceId } from '../main/workspace-id.js';
-import { openDocumentAction } from '../../../e2e/helpers/toolbar.js';
+import {
+  openDocumentAction,
+  selectWriteMode,
+  showWriteView,
+  viewButton,
+} from '../../../e2e/helpers/toolbar.js';
 
 test('boots and renders the shell', async ({ launchApp }) => {
   const { window } = await launchApp();
@@ -115,34 +120,20 @@ test('uses the editor toolbar as the custom titlebar', async ({ launchApp }) => 
   expect(Math.abs(chrome.headerBottomDelta ?? Infinity)).toBeLessThan(physicalPixel);
   expect(chrome.appRegion).toBe('drag');
 
-  // The shared shell lifts the tabs within its roomier 48px browser toolbar.
-  // Desktop must win that equal-specificity rule so labels stay centered in
-  // the compact 42px titlebar instead of riding against its top edge.
-  const writeTab = toolbar.getByRole('tab', { name: 'Write' });
-  const tabMetrics = await writeTab.evaluate((element) => {
-    const style = getComputedStyle(element);
-    const label = element.querySelector('.squisq-toolbar-view-tab-label--long');
-    const labelRect = label?.getBoundingClientRect();
-    const tabsRect = element.closest('.squisq-toolbar-view-tabs')?.getBoundingClientRect();
-    return {
-      paddingTop: style.paddingTop,
-      paddingBottom: style.paddingBottom,
-      centerDelta:
-        labelRect && tabsRect
-          ? labelRect.top + labelRect.height / 2 - (tabsRect.top + tabsRect.height / 2)
-          : null,
-    };
+  // The view button sits centred in the compact 42px titlebar band rather
+  // than riding against its top or bottom edge.
+  const viewMetrics = await viewButton(toolbar).evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const band = element.closest('.squisq-toolbar-view-tabs')?.getBoundingClientRect();
+    return band ? rect.top + rect.height / 2 - (band.top + band.height / 2) : null;
   });
-  expect(tabMetrics.paddingTop).toBe('4px');
-  expect(tabMetrics.paddingBottom).toBe('7px');
-  expect(tabMetrics.centerDelta).not.toBeNull();
-  // Chromium can place text boxes on quarter pixels, so allow the label's
-  // geometric center to differ slightly while still catching the old 48px
-  // toolbar padding override.
-  expect(Math.abs(tabMetrics.centerDelta ?? Infinity)).toBeLessThanOrEqual(1.5);
+  expect(viewMetrics).not.toBeNull();
+  // Chromium can place boxes on quarter pixels, so allow the centres to
+  // differ slightly.
+  expect(Math.abs(viewMetrics ?? Infinity)).toBeLessThanOrEqual(1.5);
 
-  // The sidebar titlebar ends with a desktop-only dotted grip so the
-  // draggable space beside the workspace gear is visually discoverable.
+  // The sidebar titlebar ends with a desktop-only dotted grip so its
+  // draggable space is visually discoverable.
   // A drag region never receives hover, so the grip yields to the page while
   // the pointer is elsewhere and re-arms when the pointer reaches it. CDP input
   // skips the OS caption hit test, so this pins the renderer's half of that
@@ -199,8 +190,7 @@ test('uses the editor toolbar as the custom titlebar', async ({ launchApp }) => 
   // Squisq's flexible actions lane owns the empty space between its final
   // formatting control and the fixed document controls. That exact gap must
   // remain draggable even though the lane clips overflowing action buttons.
-  await writeTab.click();
-  await expect(writeTab).toHaveClass(/squisq-toolbar-view-tab--active/);
+  await showWriteView(toolbar);
   const actionsLane = toolbar.locator('.squisq-toolbar-actions');
   const actionsGap = await actionsLane.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -225,12 +215,19 @@ test('uses the editor toolbar as the custom titlebar', async ({ launchApp }) => 
   expect(actionsGap.appRegion).toBe('drag');
   expect(actionsGap.buttonAppRegion).toBe('no-drag');
 
-  // Interactive controls inside the drag region must remain clickable.
-  await sidebarHeader.getByRole('button', { name: 'Workspace settings' }).click();
-  await expect(window.getByRole('menuitem', { name: /Workspace settings/ })).toBeVisible();
-  const sourceTab = toolbar.getByRole('tab', { name: 'Source' });
-  await sourceTab.click();
-  await expect(sourceTab).toHaveClass(/squisq-toolbar-view-tab--active/);
+  // Interactive controls inside the drag region must remain clickable. The
+  // app menu is the header's control; the workspace picker and its settings
+  // lead the files toolbar below the titlebar.
+  const appMenuButton = sidebarHeader.locator('.db-app-menu-btn');
+  await appMenuButton.click();
+  await expect(appMenuButton).toHaveAttribute('aria-expanded', 'true');
+  await window.keyboard.press('Escape');
+  await expect(appMenuButton).toHaveAttribute('aria-expanded', 'false');
+  // Source is chosen with a click from the View menu, whose button then
+  // carries its name.
+  await selectWriteMode(window, 'Source');
+  await expect(viewButton(toolbar)).toHaveAttribute('data-active-view', 'raw');
+  await expect(viewButton(toolbar)).toHaveAccessibleName('View: Source');
 
   // macOS owns its global application menu outside the BrowserWindow;
   // Windows/Linux should have no in-window File/Edit/View menu row.
@@ -349,9 +346,14 @@ test('default workspace folder exists on disk after first launch', async ({
 });
 
 test('workspace dropdown shows the full folder path', async ({ launchApp, workspaceDir }) => {
-  const { window } = await launchApp();
+  // A folder name long enough to take the menu to its width cap on every
+  // platform. The menu then reaches past the sidebar, which is what the
+  // stacking check below needs; Linux's short temp paths left it inside.
+  const folder = path.join(workspaceDir, 'Quarterly planning notes for the whole product team');
+  fs.mkdirSync(folder, { recursive: true });
+  const { window } = await launchApp([], { DOCBLOCKS_E2E_DEFAULT_ROOT: folder });
   await window.waitForSelector('.db-shell', { timeout: 30_000 });
-  const canonicalWorkspaceDir = fs.realpathSync.native(workspaceDir);
+  const canonicalWorkspaceDir = fs.realpathSync.native(folder);
   // First launch settles behind the welcome screen. Opening the menu before
   // then raced the first workspace load and lost the active row.
   const gateway = window.locator('.db-welcome-gateway');
@@ -367,7 +369,9 @@ test('workspace dropdown shows the full folder path', async ({ launchApp, worksp
 
   // The welcome screen covers the editor pane, and the menu crosses into that
   // pane. The part past the sidebar must stay on top; at an equal z-index the
-  // screen covered it from the sidebar's edge onward.
+  // screen covered it from the sidebar's edge onward. The picker leads the
+  // files toolbar, so a menu at its cap overhangs by its own left inset only
+  // (8px at the minimum sidebar width): probe the middle of that strip.
   await expect(gateway).toBeVisible();
   const overhang = await window.evaluate(() => {
     const dropdown = document.querySelector('.db-workspace-dropdown');
@@ -377,7 +381,7 @@ test('workspace dropdown shows the full folder path', async ({ launchApp, worksp
     const sidebarRight = sidebar.getBoundingClientRect().right;
     const x = (sidebarRight + menu.right) / 2;
     const hit = document.elementFromPoint(x, menu.top + menu.height / 2);
-    return { crosses: menu.right > sidebarRight + 8, onTop: dropdown.contains(hit) };
+    return { crosses: menu.right > sidebarRight + 2, onTop: dropdown.contains(hit) };
   });
   expect(overhang).toEqual({ crosses: true, onTop: true });
 });
@@ -663,7 +667,7 @@ test('keeping a local DBK conflict saves durable content without replaying the s
   await window.keyboard.press('Enter');
   await window.keyboard.insertText(sentinel);
 
-  await window.getByRole('button', { name: 'Compare versions' }).click({ timeout: 15_000 });
+  await window.getByRole('button', { name: 'Resolve', exact: true }).click({ timeout: 15_000 });
   const keepMine = window.getByRole('button', { name: 'Keep mine' });
   await expect(keepMine).toBeVisible({ timeout: 15_000 });
   await keepMine.click();

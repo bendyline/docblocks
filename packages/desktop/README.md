@@ -60,10 +60,10 @@ agent orchestration, MCP server or complete community catalog. `afterPack`
 checks that the full service did not return and that runtime assets remain.
 
 The desktop pins published releases exactly: `@bendyline/gezel-inference`
-`1.1.3` and `@bendyline/gezel-app-sdk` `1.2.3` at runtime, plus Gezel core
-`1.3.3` as a dev dependency that tsup bundles into main. The inference package
-brings its matching client, catalog and knowledge packages. Inference `1.1.3`
-selects native release `0.1.63`. Mobile runs the same core and App SDK, which
+`1.1.7` and `@bendyline/gezel-app-sdk` `1.2.7` at runtime, plus Gezel core
+`1.3.7` as a dev dependency that tsup bundles into main. The inference package
+brings its matching client, catalog and knowledge packages. Inference `1.1.7`
+selects native release `0.1.65`. Mobile runs the same core and App SDK, which
 its published Capacitor plugin pins exactly.
 
 Kokoro narration uses Gezel core's `planKokoroSpeech` export
@@ -168,6 +168,28 @@ An absolute `DOCBLOCKS_GEZEL_NATIVE_BIN_DIR` points it at another staged
 payload. A source build never downloads an engine at runtime; `dev` warns when
 the staged payload is missing or older than the installed service's pin.
 
+### The iCloud helper (macOS)
+
+On a Mac, a folder in iCloud Drive is ordinary files to DocBlocks, which hides
+the versions iCloud sets aside when two devices save the same document. A small
+native helper, `docblocks-cloud-helper`, reads them and moves them into the
+document's sidecar (`name_files/conflicts/`), where the editor offers them for
+review. It is the `CloudHelper` target of the Swift package that also holds
+the iPhone and iPad storage layer (`packages/mobile/native/ios`), so both
+platforms collect versions with the same code.
+
+`beforePack` builds it from source (`scripts/stage-cloud-helper.cjs`, needs the
+Swift toolchain) and packaging places it in `Contents/Helpers`, signed by the
+app's own signing pass; in the Mac App Store build that gives it the inherited
+sandbox, which `scripts/check-store-packages.ts` verifies. A source checkout
+stages it with `npm run stage:cloud-helper` and simply runs without it
+otherwise. It needs macOS 13 or later; on macOS 12 the editor works as before
+and set-aside versions stay with iCloud. The main process starts it on first
+use, sends one JSON request per line (`main/cloud-helper.ts`), and decides when
+to look (`main/cloud-conflicts.ts`): when a folder opens, when a document is
+read or changes on disk, when the app comes forward, and when the computer
+wakes. Everything it does is best effort, and it only ever adds files.
+
 macOS distributions support Apple Silicon only; 2.7.1 is Intel Macs' final
 version (see [Intel Macs](#intel-macs)). Mac App Store builds include
 AI through a private service inside `userData/ai/gezel`, with standalone Gezel
@@ -198,7 +220,7 @@ installed app, and a check that lives inside that same app could not add to
 it. Packaging is where hashes and signatures are verified. A failed check tells
 the person to reinstall DocBlocks; a source build says to restage instead.
 
-The inference pin `1.1.3` selects notarized native release `0.1.63`.
+The inference pin `1.1.7` selects notarized native release `0.1.65`.
 Signed MAS build and runtime qualification remain separate release gates.
 See [the native release handoff](../../docs/desktop-ai-native-release.md).
 
@@ -316,8 +338,18 @@ for each architecture.
 The **Release Store Builds** workflow (`.github/workflows/store-release.yml`)
 builds the Mac App Store `.pkg` and x64 and arm64 Microsoft Store packages, with
 the mobile store builds, and attaches them only to a private draft release. With
-`publish: testing` (the default), a separate job sends the Mac App Store `.pkg`
-to TestFlight; the Microsoft Store packages are always submitted by hand.
+`publish: testing` (the default), separate jobs send the Mac App Store `.pkg` to
+TestFlight and the Windows packages to the `DocBlocks CI` package flight in the
+Microsoft Store.
+
+The flight job runs only from `main`. It stops once Microsoft accepts the
+packages; certification then takes hours to days, and the flight reaches only
+its tester group. Testers get the flight's package instead of the public one.
+To release a build, start an update in Partner Center after the flight is
+published, copy the packages from the flight on its Packages page, update What's
+new, and submit. CI never touches the public listing: the submission API resends
+the price with every update there, and can make the paid app free without an
+error.
 
 ```bash
 # MAS needs embedded.provisionprofile and the MAS signing identities.
@@ -454,6 +486,13 @@ forced process fallback after a bounded graceful shutdown, so a failed launch
 cannot leave a headless Electron process or Playwright worker behind. An
 automated run never registers the `docblocks://` handler, so a test copy cannot
 take it over from the installed app.
+
+The window opens at 1280x800, clamped to the screen. The macOS and Windows CI
+runners have 1024x768 screens, so their window is about 1024x728, and the
+editor beside the file pane is narrower than the 720px some two-column layouts
+need (the Ask page, the Summarization designer). To run as those runners do,
+set `DOCBLOCKS_E2E_WINDOW_SIZE=1024x728`, which opens every test window at that
+size.
 
 Two hooks relax a security prompt — the screen-capture picker auto-selects a
 screen, and the packaged permission-probe window may open. They apply only to

@@ -252,6 +252,45 @@ describe('docbench pack', () => {
     });
   });
 
+  describe('study cards', () => {
+    /** A flashcard made from the first sentence of the passage a request carries. */
+    const fromPassage = (body: SentBody) => {
+      const passage =
+        /<passage>\n([\s\S]*?)\n<\/passage>/u.exec(body.messages.at(-1)!.content)?.[1] ?? '';
+      const sentence = passage.split(/(?<=[.!?])\s+/u)[0] ?? passage;
+      const words = sentence.replace(/[.!?]$/u, '').split(/\s+/u);
+      return JSON.stringify({
+        cards: [
+          {
+            question: `${words.slice(0, Math.max(3, words.length - 2)).join(' ')} what?`,
+            answer: sentence,
+          },
+        ],
+      });
+    };
+
+    it('is unusable when no reply can be read', async () => {
+      const { outcome, sent } = await run('study-flashcards', 'water-treatment', () => 'nope');
+      expect(sent.length).to.be.greaterThan(0);
+      expect(outcome.usable).to.equal(false);
+      expect(outcome.checks.find((item) => item.id === 'made')?.score).to.equal(0);
+    });
+
+    it('asks each section for structured output, never reasoning, and writes the cards it keeps', async () => {
+      const { outcome, sent } = await run('study-flashcards', 'water-treatment', (body) =>
+        fromPassage(body),
+      );
+      expect(sent.length).to.be.greaterThan(1);
+      for (const body of sent) {
+        expect(body.response_format?.json_schema?.name).to.equal('study_flashcards');
+        expect(body.reasoning_effort).to.equal('none');
+      }
+      expect(outcome.usable).to.equal(true);
+      for (const id of ['made', 'owned', 'prose', 'distinct'])
+        expect(outcome.checks.find((item) => item.id === id)?.score, id).to.equal(1);
+    });
+  });
+
   describe('the endpoint transport', () => {
     it('streams, as the desktop does, and reads the streamed reply and its usage', async () => {
       const findings = JSON.stringify([
@@ -426,6 +465,37 @@ describe('docbench pack', () => {
   });
 
   describe('visuals', () => {
+    it('scores chart picks against the gold and keeps only checked wording', async () => {
+      // The sales menu, best first: C1 is a chart the gold names as best.
+      const { outcome, sent } = await run('chart-plan', 'regional-sales', (body) => {
+        const menu = body.messages[1]!.content;
+        const revenue = /(C\d+): Column chart of Revenue \(\$K\) by Region/u.exec(menu)?.[1];
+        return JSON.stringify({
+          charts: [
+            {
+              id: revenue,
+              title: 'Online is now our largest region',
+              caption: 'Online brought in $5.12M, more than North.',
+            },
+            { id: 'C2', title: 'Orders by Region (largest first)', caption: 'Online made $9M.' },
+          ],
+        });
+      });
+      const score = (id: string) => outcome.checks.find((item) => item.id === id)?.score;
+      expect(sent[0]?.response_format?.json_schema?.name).to.equal('chart_plan');
+      expect(score('plan')).to.equal(1);
+      expect(score('best')).to.equal(1);
+      // The second pick's label title and invented $9M are replaced by templates.
+      expect(score('titles')).to.equal(0.5);
+      expect(score('captions')).to.equal(0.5);
+    });
+
+    it('falls back to scored picks when the reply cannot be read', async () => {
+      const { outcome } = await run('chart-plan', 'survey-channels', () => 'I like the bar chart.');
+      expect(outcome.checks.find((item) => item.id === 'plan')?.score).to.equal(0);
+      expect(outcome.usable).to.equal(true);
+    });
+
     it('credits a planner that suggests nothing for an opinion essay', async () => {
       const { outcome } = await run('diagram-plan', 'opinion-essay', () => '[]');
       expect(outcome.checks.find((item) => item.id === 'no-false-picture')?.score).to.equal(1);

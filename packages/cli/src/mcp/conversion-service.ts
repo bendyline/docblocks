@@ -174,7 +174,7 @@ export async function convertPreparedDocument(
   await validateRequestVocabulary(prepared, request);
   const results: ConversionResult[] = [];
   const createdArtifactUris: string[] = [];
-  const createdCacheKeys: string[] = [];
+  const pendingCacheEntries = new Map<string, ConversionResult>();
   const engineVersions = await conversionEngineVersions();
   let nativePrepared: PreparedConversion | undefined;
   const nativePrepareOptions: CliConvertOptions = {
@@ -348,23 +348,19 @@ export async function convertPreparedDocument(
         sourceAssetCount: prepared.assets.length,
         diagnostics,
       });
-      try {
-        await artifacts.attachConversionReport(result);
-        throwIfAborted(signal);
-      } catch (caught: unknown) {
-        await artifacts.discard(artifact.uri);
-        throw caught;
-      }
-      completedConversionCache(artifacts).set(cacheKey, result);
-      createdCacheKeys.push(cacheKey);
+      await artifacts.attachConversionReport(result);
+      throwIfAborted(signal);
+      pendingCacheEntries.set(cacheKey, result);
       results.push(result);
       await reportProgress(index + 1, `Created ${target.format} artifact`);
     }
     throwIfAborted(signal);
+    // Publish the batch together. Once another caller can reuse an artifact,
+    // this request must no longer be able to discard it.
+    const cache = completedConversionCache(artifacts);
+    for (const [key, result] of pendingCacheEntries) cache.set(key, result);
     return results;
   } catch (caught: unknown) {
-    const cache = completedConversionCache(artifacts);
-    for (const key of createdCacheKeys) cache.delete(key);
     await Promise.allSettled(createdArtifactUris.map((uri) => artifacts.discard(uri)));
     throw caught;
   }
@@ -415,13 +411,13 @@ async function findCompletedConversion(
   try {
     const current = await artifacts.get(cached.artifact.uri);
     if (canonicalJson(current) !== canonicalJson(cached.artifact)) {
-      cache.delete(key);
+      cache.deleteIfCurrent(key, cached);
       return null;
     }
     return cached;
   } catch (caught: unknown) {
     if (caught instanceof Error && caught.message === 'Unknown or expired MCP artifact') {
-      cache.delete(key);
+      cache.deleteIfCurrent(key, cached);
       return null;
     }
     throw caught;
@@ -460,8 +456,8 @@ class CompletedConversionCache {
     }
   }
 
-  public delete(key: string): void {
-    this.entries.delete(key);
+  public deleteIfCurrent(key: string, result: ConversionResult): void {
+    if (this.entries.get(key) === result) this.entries.delete(key);
   }
 }
 

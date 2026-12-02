@@ -1,10 +1,13 @@
 import { expect } from 'chai';
 import {
+  chooseLocations,
   findCodeLines,
   findTestDeclarations,
   parseChangedLines,
+  reachOf,
   repeatEachFor,
   selectLocations,
+  type SpecSelection,
 } from '../../../scripts/run-e2e-burn-in.js';
 
 const SPEC = [
@@ -94,26 +97,83 @@ describe('E2E burn-in selection', () => {
     const file = 'e2e/shell.spec.ts';
 
     it('selects only the tests whose bodies changed', () => {
-      expect(selectLocations(file, SPEC, new Set([22, 17, 11]))).to.deep.equal([
-        `${file}:10`,
-        `${file}:16`,
-        `${file}:21`,
-      ]);
+      expect(selectLocations(file, SPEC, new Set([22, 17, 11]))).to.deep.equal({
+        direct: [`${file}:10`, `${file}:16`, `${file}:21`],
+        wholeFile: null,
+      });
     });
 
     it('ignores blank and comment-only changes, even between tests', () => {
-      expect(selectLocations(file, SPEC, new Set([14, 15, 19]))).to.deep.equal([]);
+      expect(selectLocations(file, SPEC, new Set([14, 15, 19]))).to.deep.equal({
+        direct: [],
+        wholeFile: null,
+      });
     });
 
-    it('selects the whole file for a change outside every test', () => {
+    it('selects the whole file for a change outside every test, keeping edited tests apart', () => {
       // A helper every test calls, and a describe-level skip.
-      expect(selectLocations(file, SPEC, new Set([4]))).to.deep.equal([file]);
-      expect(selectLocations(file, SPEC, new Set([8, 11]))).to.deep.equal([file]);
+      expect(selectLocations(file, SPEC, new Set([4]))).to.deep.equal({
+        direct: [],
+        wholeFile: file,
+      });
+      expect(selectLocations(file, SPEC, new Set([8, 11]))).to.deep.equal({
+        direct: [`${file}:10`],
+        wholeFile: file,
+      });
     });
 
-    it('selects a new file whole and a file without tests not at all', () => {
-      expect(selectLocations(file, SPEC, 'all')).to.deep.equal([file]);
-      expect(selectLocations(file, 'export const helper = 1;\n', 'all')).to.deep.equal([]);
+    it('selects a new file whole as its own tests and a file without tests not at all', () => {
+      expect(selectLocations(file, SPEC, 'all')).to.deep.equal({ direct: [file], wholeFile: null });
+      expect(selectLocations(file, 'export const helper = 1;\n', 'all')).to.deep.equal({
+        direct: [],
+        wholeFile: null,
+      });
+    });
+  });
+
+  describe('chooseLocations', () => {
+    const selections: SpecSelection[] = [
+      { direct: ['e2e/new.spec.ts'], wholeFile: null },
+      { direct: ['e2e/edited.spec.ts:40'], wholeFile: null },
+      { direct: ['e2e/helper.spec.ts:12'], wholeFile: 'e2e/helper.spec.ts' },
+      { direct: [], wholeFile: 'e2e/imports.spec.ts' },
+    ];
+
+    it('reaches whole specs where a helper changed', () => {
+      expect(reachOf(selections)).to.deep.equal([
+        'e2e/new.spec.ts',
+        'e2e/edited.spec.ts:40',
+        'e2e/helper.spec.ts',
+        'e2e/imports.spec.ts',
+      ]);
+    });
+
+    it('burns in the whole reach while the budget can repeat every test five times', () => {
+      expect(chooseLocations(selections, 40)).to.deep.equal({
+        locations: reachOf(selections),
+        leftToOrdinaryRun: [],
+        minRepeatEach: 5,
+        narrowed: false,
+      });
+    });
+
+    it('past the budget, burns in only added or edited tests, at least twice', () => {
+      expect(chooseLocations(selections, 41)).to.deep.equal({
+        locations: ['e2e/new.spec.ts', 'e2e/edited.spec.ts:40', 'e2e/helper.spec.ts:12'],
+        leftToOrdinaryRun: ['e2e/helper.spec.ts', 'e2e/imports.spec.ts'],
+        minRepeatEach: 2,
+        narrowed: true,
+      });
+    });
+
+    it('narrows a change of only edited tests too, leaving nothing to the ordinary run', () => {
+      const edited: SpecSelection[] = [{ direct: ['e2e/a.spec.ts:3'], wholeFile: null }];
+      expect(chooseLocations(edited, 120)).to.deep.equal({
+        locations: ['e2e/a.spec.ts:3'],
+        leftToOrdinaryRun: [],
+        minRepeatEach: 2,
+        narrowed: true,
+      });
     });
   });
 
@@ -122,6 +182,11 @@ describe('E2E burn-in selection', () => {
       expect(repeatEachFor(1)).to.equal(30);
       expect(repeatEachFor(18)).to.equal(11);
       expect(repeatEachFor(500)).to.equal(5);
+    });
+
+    it('holds a narrowed burn-in to the budget down to its own floor', () => {
+      expect(repeatEachFor(48, 2)).to.equal(4);
+      expect(repeatEachFor(168, 2)).to.equal(2);
     });
   });
 });

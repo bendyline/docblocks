@@ -22,13 +22,19 @@ DESKTOP_RENDERER = REPO / "packages/desktop/renderer"
 ESPRESSO = "#231F18"
 PAPER = "#F4F0E6"
 
-# The extended logo: Hull Paint. Ink faces with a tan shade on light grounds;
-# on dark grounds, white faces over a black shade, exactly as on a hull.
+# White faces on dark grounds take a tan shade. A real hull's black shade
+# vanishes against espresso: the app's dark sidebar and the dark marketing
+# pages are within a few shades of black, so a black shade leaves flat white
+# blocks that read as a pixel font, most of all at the app menu's 11px.
+SHADE_ON_DARK = "#8C7B57"
+
+# The extended logo: Hull Paint. Ink faces with a tan shade on light grounds,
+# white faces over a darker tan on dark grounds.
 WORDMARK_LIGHT = Paint(face=ESPRESSO, shade="#B5A985")
-WORDMARK_DARK = Paint(face=PAPER, shade="#0F0D0A")
-# The app icon: a single D on the espresso plate, with a tan shade so the
-# depth still reads against the dark plate.
-ICON_D = Paint(face=PAPER, shade="#8C7B57")
+WORDMARK_DARK = Paint(face=PAPER, shade=SHADE_ON_DARK)
+# The app icon: a single D on the espresso plate, in the same paint as the
+# dark wordmark.
+ICON_D = Paint(face=PAPER, shade=SHADE_ON_DARK)
 ICON_LAYOUT = json.loads((BRAND / "icon-layout.json").read_text())
 ICON_OFFSET_Y = ICON_LAYOUT["verticalOffset"] / ICON_LAYOUT["referenceSize"]
 
@@ -63,8 +69,10 @@ def clean_paper(src: Path, dest: Path) -> None:
 
 
 def main() -> None:
-    light = wordmark_svg(["DOC", "BLOCKS"], WORDMARK_LIGHT)
-    dark = wordmark_svg(["DOC", "BLOCKS"], WORDMARK_DARK)
+    # One line, never stacked: the trademark is the single word DOCBLOCKS, and
+    # the USPTO reads a two-line "DOC / BLOCKS" lockup as two words.
+    light = wordmark_svg(["DOCBLOCKS"], WORDMARK_LIGHT)
+    dark = wordmark_svg(["DOCBLOCKS"], WORDMARK_DARK)
     for folder in (SITE_IMAGES, DESKTOP_RENDERER):
         write(folder / "docblocks.svg", light)
         write(folder / "docblocks-dark.svg", dark)

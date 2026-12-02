@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { e2eServer } from './scripts/e2e-server-ports.js';
+
+/** Same server and port contract as playwright.config.ts. */
+const site = e2eServer('site');
 
 export default defineConfig({
   testDir: './e2e',
@@ -10,7 +14,7 @@ export default defineConfig({
   reporter: [['html', { open: 'never', outputFolder: 'playwright-report-cross-browser' }]],
   timeout: 60_000,
   use: {
-    baseURL: 'http://localhost:5220',
+    baseURL: site.url,
     trace: 'on-first-retry',
   },
   projects: [
@@ -26,10 +30,10 @@ export default defineConfig({
     // the canonical gate (DOCBLOCKS_E2E_PREBUILT) has already built.
     command:
       process.env.CI || process.env.DOCBLOCKS_E2E_PREBUILT
-        ? 'npm run dev -w docblocks-site -- --strictPort'
-        : 'npm run build && npm run dev -w docblocks-site -- --strictPort',
-    url: 'http://localhost:5220',
-    reuseExistingServer: !process.env.CI,
+        ? `npm run dev -w docblocks-site -- --port ${site.port} --strictPort`
+        : `npm run build && npm run dev -w docblocks-site -- --port ${site.port} --strictPort`,
+    url: site.url,
+    reuseExistingServer: site.reuseExistingServer,
     // A local build of every package takes about five minutes on an idle
     // Windows machine; the dev server itself is ready in seconds.
     timeout: process.env.CI || process.env.DOCBLOCKS_E2E_PREBUILT ? 180_000 : 600_000,

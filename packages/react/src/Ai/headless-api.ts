@@ -72,15 +72,34 @@ export { MAX_NARRATION_CHARACTERS } from '../Speech/narration-text.js';
 // Pictures
 export {
   drawDiagram,
+  drawIdea,
   findIdeas,
+  illustrateDocument,
   realizeDiagram,
   startIllustrationRun,
+  usableDesignModel,
   type DiagramOutcome,
+  type DrawIdeaOptions,
   type FindIdeasOutcome,
+  type IdeaToDraw,
+  type IllustratedPick,
+  type IllustrateDocumentEvent,
+  type IllustrateDocumentOptions,
+  type IllustrateDocumentResult,
   type IllustrationEvent,
   type IllustrationRun,
 } from './illustrate-pipeline.js';
 export { promptBudget, type PlanPick, type PromptBudget } from './illustrate-prompts.js';
+export {
+  PICTURE_MIN_SCORE,
+  WORDS_PER_PICTURE,
+  buildPictureRatingRequest,
+  parsePictureRating,
+  pictureAllowance,
+  ratePicture,
+  type PictureRating,
+  type PictureRatingOutcome,
+} from './picture-rating.js';
 export { segmentPassages, type Passage } from './illustrate-passages.js';
 export {
   ILLUSTRATION_MIN_CONTEXT,
@@ -104,19 +123,86 @@ export type { DiagramKind, DiagramSpec } from './diagram-spec.js';
 
 // Study aids
 export {
-  FLASHCARD_CARDS,
   MIN_STUDY_CHARACTERS,
-  QUIZ_QUESTIONS,
   generateStudyAid,
   type StudyOptions,
   type StudyOutcome,
 } from './study-pipeline.js';
 
+// Study cards kept with each section (Squisq's protocol; this is the transport)
+export {
+  generateStudyCards,
+  studyModel,
+  studyModelLimits,
+  type StudyModelInfo,
+} from '../Study/study-ai.js';
+
 // Presentations
 export {
   refinePresentationPlan,
+  suggestDocumentSlides,
   type RefinePresentationOptions,
+  type SuggestDocumentSlidesOptions,
+  type SuggestDocumentSlidesResult,
 } from '../Presentation/presentation-ai.js';
 
 // Narration
 export { rewriteNarration } from '../Speech/narration-rewrite.js';
+
+// Auto-create presentation video: the steps above, run one after another
+export {
+  AUTO_VIDEO_DENSITY,
+  AUTO_VIDEO_MIN_VISUALS,
+  AUTO_VIDEO_STEPS,
+  AUTO_VIDEO_STEP_LABELS,
+  presentationProblem,
+  runAutoVideo,
+  type AutoVideoDocument,
+  type AutoVideoEvent,
+  type AutoVideoOptions,
+  type AutoVideoPorts,
+  type AutoVideoResult,
+  type AutoVideoStep,
+  type AutoVideoStepReport,
+} from '../AutoVideo/auto-video-pipeline.js';
+// AI charts: the rules that list sound charts of a table, the facts each
+// shows, and the planner call that picks and words them (Insert diagram).
+export {
+  chartSignature,
+  enumerateCharts,
+  signatureMatches,
+  type ChartCandidate,
+  type ChartFamily,
+  type ChartRecipe,
+  type ChartTemplate,
+} from './chart-candidates.js';
+export { chartFacts, plotRecipe, proseValue, type ChartFacts } from './chart-facts.js';
+export {
+  DEFAULT_CHART_PLAN,
+  acceptPick,
+  alreadyDrawn,
+  buildChartPlanRequest,
+  chartCandidates,
+  chartMenu,
+  chartPicks,
+  checkClaims,
+  checkWording,
+  describeRecipe,
+  fallbackCharts,
+  parseChartPlan,
+  planCharts,
+  type ChartMenuItem,
+  type ChartPlanOutcome,
+  type ChartPlanVariant,
+  type PlannedChart,
+} from './chart-plan.js';
+export { profileTable, type ColumnProfile, type TableProfile } from './chart-profile.js';
+export {
+  findDataSources,
+  hasChartableData,
+  loadFileSource,
+  type DataSource,
+  type DrawnChart,
+  type FileDataSource,
+  type TableDataSource,
+} from './chart-sources.js';

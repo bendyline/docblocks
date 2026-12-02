@@ -98,7 +98,14 @@ async function capture(browser, shot) {
   const startWriting = page.locator('.db-welcome-gateway-cta');
   const tour = page.getByRole('button', { name: 'Tour the welcome document' });
   await startWriting.or(tour).first().click({ timeout: 90_000 });
-  await page.locator('.squisq-toolbar-view-tab', { hasText: 'Write' }).click();
+  // The toolbar has one view picker ("Write ▾"). Switch to Write with its
+  // shortcut, as e2e/helpers/toolbar.ts does, unless first run already did.
+  const viewButton = page.locator('.squisq-toolbar-view-button');
+  await viewButton.waitFor({ timeout: 60_000 });
+  if ((await viewButton.getAttribute('data-active-view')) !== 'wysiwyg') {
+    await viewButton.press('ControlOrMeta+Shift+Digit1');
+  }
+  await page.locator('.squisq-toolbar-view-button[data-active-view="wysiwyg"]').waitFor();
   const editor = page.locator('.ProseMirror').first();
   await editor.waitFor({ timeout: 60_000 });
   await page.evaluate(() => document.fonts.ready);

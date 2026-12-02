@@ -23,7 +23,11 @@ import type {
   AiChatRequest,
   AiModelInfo,
   DocBlocksHostAiAPI,
+  DocBlocksHostSpeechAPI,
 } from '@bendyline/docblocks/host';
+import type { FfmpegWasmLoadConfig } from '@bendyline/squisq-video';
+import type { MediaEditRenderManager } from '@bendyline/squisq-video-react/media-edit';
+import { useSpeechStatus } from '../Speech/useSpeechStatus.js';
 
 import { Dialog } from '../components/Dialog.js';
 import { CloseIcon } from '../icons.js';
@@ -32,6 +36,7 @@ import { useMenuKeyboard } from '../components/useMenuKeyboard.js';
 import { useDocumentActionMenu } from '../components/useDocumentActionMenu.js';
 import { unavailableSentence, useAiStatus, useLiveAiStatus } from './ai-status.js';
 import { AiDiagramDialog } from './AiDiagrams.js';
+import { hasChartableData } from './chart-sources.js';
 import { AiGenerationStatus, type AiGenerationState } from './AiGenerationStatus.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
 import { factCheckRequest, factsNeedReview, useAiKnowledge, useFactCheck } from './ai-knowledge.js';
@@ -70,9 +75,28 @@ import { STUDY_AID_KINDS, STUDY_AID_LABELS, type StudyAidKind } from './study-ai
 const AiStudyDialog = lazy(() =>
   import('./AiStudyDialog.js').then((module) => ({ default: module.AiStudyDialog })),
 );
+// So does Auto-create presentation video, with the video encoder it renders with.
+const AutoVideoDialog = lazy(() =>
+  import('../AutoVideo/AutoVideoDialog.js').then((module) => ({
+    default: module.AutoVideoDialog,
+  })),
+);
+
+/**
+ * What Auto-create presentation video needs beyond AI: the host's narration,
+ * and how a finished video is saved and mixed. Offered only when a narration
+ * voice is downloaded.
+ */
+export interface AiAutoVideoHost {
+  speech: DocBlocksHostSpeechAPI;
+  /** Saves the finished video where the person picks; without one the browser downloads it. */
+  saveVideo?: (blob: Blob, filename: string) => Promise<boolean | void>;
+  mediaEditRenders?: MediaEditRenderManager | null;
+  ffmpegWasm?: FfmpegWasmLoadConfig;
+}
 
 /** The AI side panels; at most one is open at a time. */
-export type AiPanel = 'review' | 'illustrate' | 'images';
+export type AiPanel = 'review' | 'illustrate' | 'images' | 'ask';
 
 export interface AiToolbarControlProps {
   ai: DocBlocksHostAiAPI;
@@ -81,6 +105,19 @@ export interface AiToolbarControlProps {
   onOpenPanel: (panel: AiPanel) => void;
   /** Opens Settings on AI, where a person with no model adds one. */
   onOpenSettings?: () => void;
+  /** Offer Ask, the chat panel. */
+  canAskWorkspace?: boolean;
+  /**
+   * While AI is off, show the control anyway and offer to turn AI on: the
+   * device can run a model worth having (see `ai-invitation.ts`).
+   */
+  invite?: boolean;
+  /** The person chose to turn AI on from the invitation. */
+  onAcceptInvite?: () => void;
+  /** The person declined the invitation. */
+  onDeclineInvite?: () => void;
+  /** Offer Auto-create presentation video, when the host can narrate. */
+  autoVideo?: AiAutoVideoHost;
 }
 
 export interface AiReviewPanelProps {
@@ -94,25 +131,41 @@ export function AiToolbarControl({
   openPanel,
   onOpenPanel,
   onOpenSettings,
+  canAskWorkspace = false,
+  invite = false,
+  onAcceptInvite,
+  onDeclineInvite,
+  autoVideo,
 }: AiToolbarControlProps) {
   const {
     activeView,
+    applySourceEdits,
     editorMode,
     fileName,
     getSelection,
     insertBlockAfterCursor,
     layoutMode,
     markdownSource,
+    mediaProvider,
     replaceSelection,
     selectionVersion,
+    setActiveView,
+    setLayoutMode,
     workspaceContainer,
   } = useEditorContext();
   const { status, recheck } = useLiveAiStatus(ai);
+  // The chart suggestions insert into the document as it is then, not as the
+  // dialog opened on it.
+  const documentRef = useRef(markdownSource);
+  documentRef.current = markdownSource;
+  const getDocumentSource = useCallback(() => documentRef.current, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<AiDraftMode | null>(null);
   const [capturedSelection, setCapturedSelection] = useState<EditorSelectionInfo | null>(null);
   const [diagramSelection, setDiagramSelection] = useState<EditorSelectionInfo | null>(null);
   const [studyKind, setStudyKind] = useState<StudyAidKind | null>(null);
+  const [autoVideoOpen, setAutoVideoOpen] = useState(false);
+  const speechStatus = useSpeechStatus(autoVideo?.speech);
   const rootRef = useRef<HTMLDivElement>(null);
   const {
     menuRef,
@@ -121,14 +174,22 @@ export function AiToolbarControl({
     handleTriggerKeyDown,
     closeMenu: closeInlineMenu,
   } = useMenuKeyboard(menuOpen, setMenuOpen);
-  const offered =
-    editorMode === 'markdown' && !(status?.kind === 'unavailable' && status.reason === 'opt-out');
+  const optedOut = status?.kind === 'unavailable' && status.reason === 'opt-out';
+  // Off, but on a device worth suggesting it on: the control invites instead.
+  const inviting = optedOut && invite;
+  const offered = editorMode === 'markdown' && (!optedOut || inviting);
   const { folded, itemsShown, closeMenu, foldedItems } = useDocumentActionMenu(
     offered ? { id: 'docblocks-ai', label: 'AI', icon: <SparklesGlyph />, submenu: true } : null,
     rootRef,
     menuOpen,
     setMenuOpen,
     closeInlineMenu,
+  );
+  // "Insert diagrams and charts…" when the document holds data to chart.
+  // Checked only while the menu shows, not on every keystroke.
+  const hasData = useMemo(
+    () => (itemsShown ? hasChartableData(markdownSource) : false),
+    [itemsShown, markdownSource],
   );
 
   // The view and counter are reactive invalidators for this imperative snapshot.
@@ -155,6 +216,8 @@ export function AiToolbarControl({
   // dialog belongs to the document it opened on, so switching documents
   // closes it, which cancels a run before it could save into the wrong one.
   useEffect(() => setStudyKind(null), [workspaceContainer]);
+  // The same holds for Auto-create presentation video: closing it stops the run.
+  useEffect(() => setAutoVideoOpen(false), [workspaceContainer]);
 
   const ready = status?.kind === 'ready' && status.model !== null;
   const needsModel = status?.kind === 'ready' && status.model === null;
@@ -217,6 +280,16 @@ export function AiToolbarControl({
   // the sidecar and a writable document, not a selection.
   const canStudy =
     ready && !readOnly && workspaceContainer !== null && markdownSource.trim().length > 0;
+  // Auto-create presentation video is offered once a narration voice is
+  // downloaded; it then needs a model, a writable document with text, and a
+  // folder for the narration and pictures.
+  const autoVideoOffered =
+    autoVideo !== undefined &&
+    Boolean(autoVideo.speech.synthesize) &&
+    speechStatus?.tts.state === 'ready';
+  const autoVideoFolder = mediaProvider !== null && workspaceContainer !== null;
+  const canAutoVideo =
+    autoVideoOffered && ready && !readOnly && autoVideoFolder && markdownSource.trim().length > 0;
   const canCompose = editableSelection?.empty === true;
   const canRewrite =
     editableSelection?.empty === false &&
@@ -236,9 +309,45 @@ export function AiToolbarControl({
     setCapturedSelection(null);
   };
 
+  // The invitation stands in for the actions until AI is on.
+  const invitationItems = (
+    <>
+      <div className="db-ai-toolbar-status db-ai-invite">
+        <strong className="db-ai-invite-title">AI that stays on this device</strong>
+        This device can run a capable AI model privately. Turn it on to review drafts, rewrite
+        passages and draw diagrams. Nothing you write leaves it.
+        <span className="db-ai-invite-note">It needs a one-time download of a few gigabytes.</span>
+      </div>
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="db-toolbar-menu-item db-ai-invite-accept"
+        onClick={() => {
+          closeMenu(false);
+          onAcceptInvite?.();
+        }}
+      >
+        Turn on AI…
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="db-toolbar-menu-item"
+        onClick={() => {
+          closeMenu(false);
+          onDeclineInvite?.();
+        }}
+      >
+        Not now
+      </button>
+    </>
+  );
+
   // The same items fill the control's own dropdown and, when Squisq has
   // folded the document actions, its row's submenu there.
-  const menuItems = (
+  const actionItems = (
     <>
       {needsModel && onOpenSettings ? (
         <button
@@ -280,6 +389,21 @@ export function AiToolbarControl({
       >
         Rewrite selection…
       </button>
+      {canAskWorkspace && (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="db-toolbar-menu-item"
+          disabled={!ready || readOnly}
+          onClick={() => {
+            closeMenu(false);
+            onOpenPanel('ask');
+          }}
+        >
+          {openPanel === 'ask' ? 'Show Ask' : 'Ask AI…'}
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"
@@ -314,7 +438,7 @@ export function AiToolbarControl({
         disabled={!editableSelection}
         onClick={openDiagram}
       >
-        Insert diagram…
+        {hasData ? 'Insert diagrams and charts…' : 'Insert diagram…'}
       </button>
       {ai.images && (
         <button
@@ -326,6 +450,21 @@ export function AiToolbarControl({
           onClick={openImages}
         >
           {openPanel === 'images' ? 'Show image generation' : 'Generate image…'}
+        </button>
+      )}
+      {autoVideoOffered && (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="db-toolbar-menu-item"
+          disabled={!canAutoVideo}
+          onClick={() => {
+            closeMenu(false);
+            setAutoVideoOpen(true);
+          }}
+        >
+          Auto-create presentation video…
         </button>
       )}
       <div className="db-toolbar-menu-divider" role="separator" />
@@ -345,6 +484,26 @@ export function AiToolbarControl({
           {STUDY_AID_LABELS[kind].menu}
         </button>
       ))}
+      {/* Quiz questions and flashcards are kept with each section, in Squisq's
+          Study cards view, where Generate runs beside the cards it makes. These
+          open it; they do not start a run. */}
+      {(['Create quiz…', 'Create flashcards…'] as const).map((label) => (
+        <button
+          key={label}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="db-toolbar-menu-item"
+          disabled={!ready || markdownSource.trim().length === 0}
+          onClick={() => {
+            closeMenu(false);
+            setActiveView('wysiwyg');
+            setLayoutMode('study');
+          }}
+        >
+          {label}
+        </button>
+      ))}
       {ready && !selection && (
         <div className="db-ai-toolbar-status">Switch to Write or Source to edit with AI.</div>
       )}
@@ -354,8 +513,14 @@ export function AiToolbarControl({
       {ready && layoutMode !== 'document' && (
         <div className="db-ai-toolbar-status">Switch to the Document layout to illustrate.</div>
       )}
+      {ready && autoVideoOffered && !autoVideoFolder && (
+        <div className="db-ai-toolbar-status">
+          Save the document in a folder to make a presentation video.
+        </div>
+      )}
     </>
   );
+  const menuItems = inviting ? invitationItems : actionItems;
 
   return (
     <>
@@ -364,13 +529,13 @@ export function AiToolbarControl({
           <button
             ref={triggerRef}
             type="button"
-            className={`squisq-toolbar-button db-ai-toolbar-trigger${openPanel ? ' squisq-toolbar-button--active' : ''}`}
+            className={`squisq-toolbar-button db-ai-toolbar-trigger${openPanel ? ' squisq-toolbar-button--active' : ''}${inviting ? ' db-ai-toolbar-trigger--invite' : ''}`}
             onClick={() => setMenuOpen((open) => !open)}
             onKeyDown={handleTriggerKeyDown}
-            aria-label="AI actions"
+            aria-label={inviting ? 'AI actions: turn on AI' : 'AI actions'}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            data-tooltip="AI actions"
+            data-tooltip={inviting ? 'Turn on AI' : 'AI actions'}
           >
             <SparklesGlyph />
           </button>
@@ -396,6 +561,7 @@ export function AiToolbarControl({
           model={status?.kind === 'ready' ? status.model : null}
           mode={draftMode}
           documentSource={markdownSource}
+          documentPath={fileName ?? null}
           capturedSelection={capturedSelection}
           getSelection={getSelection}
           replaceSelection={replaceSelection}
@@ -410,6 +576,9 @@ export function AiToolbarControl({
           getSelection={getSelection}
           insertBlockAfterCursor={insertBlockAfterCursor}
           onClose={() => setDiagramSelection(null)}
+          getDocumentSource={getDocumentSource}
+          applySourceEdits={applySourceEdits}
+          dataContainer={workspaceContainer}
         />
       )}
       {studyKind && workspaceContainer && (
@@ -425,6 +594,18 @@ export function AiToolbarControl({
           />
         </Suspense>
       )}
+      {autoVideoOpen && autoVideo && (
+        <Suspense fallback={null}>
+          <AutoVideoDialog
+            ai={ai}
+            speech={autoVideo.speech}
+            {...(autoVideo.saveVideo ? { saveVideo: autoVideo.saveVideo } : {})}
+            mediaEditRenders={autoVideo.mediaEditRenders ?? null}
+            {...(autoVideo.ffmpegWasm ? { ffmpegWasm: autoVideo.ffmpegWasm } : {})}
+            onClose={() => setAutoVideoOpen(false)}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
@@ -434,6 +615,8 @@ interface AiDraftDialogProps {
   model?: AiModelInfo | null;
   mode: AiDraftMode;
   documentSource: string;
+  /** The open document's workspace path, so footnotes can link cited notes. */
+  documentPath?: string | null;
   capturedSelection: EditorSelectionInfo;
   getSelection: () => EditorSelectionInfo | null;
   replaceSelection: (markdown: string) => boolean;
@@ -445,6 +628,7 @@ export function AiDraftDialog({
   model,
   mode,
   documentSource,
+  documentPath = null,
   capturedSelection,
   getSelection,
   replaceSelection,
@@ -731,6 +915,7 @@ export function AiDraftDialog({
               knowledge.evidence,
               new Map(knowledge.sources.map((source) => [source.catalogId, source.name])),
               documentSource,
+              documentPath,
             )
           : stripCitationMarkers(replacement);
     if (!replaceSelection(inserted)) {
@@ -742,6 +927,7 @@ export function AiDraftDialog({
     capturedSelection,
     selectedMarkdown,
     documentSource,
+    documentPath,
     draft,
     getSelection,
     mode,

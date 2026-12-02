@@ -7,6 +7,7 @@ import docblocksPackage from '../core/package.json';
 import { harperWasmPlugin } from '../../scripts/vite-harper-wasm.js';
 import { ironCalcWasmPlugin } from '../../scripts/vite-ironcalc-wasm.js';
 import { thirdPartyComponentManifestPlugin } from '../../scripts/vite-third-party-manifest.js';
+import { workerSafeBuilds, workerSafeDevDependencies } from '../../scripts/vite-worker-builds.js';
 
 const mobileBoundary = (): Plugin => ({
   name: 'docblocks-mobile-boundary',
@@ -123,6 +124,8 @@ export default defineConfig({
     harperWasmPlugin(),
     ironCalcWasmPlugin(),
     thirdPartyComponentManifestPlugin(),
+    // The workspace-index worker parses Markdown; see the helper.
+    workerSafeDevDependencies(),
     react(),
   ],
   resolve: {
@@ -137,6 +140,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, '../react/src/styles/docblocks.css'),
       },
       {
+        find: '@bendyline/docblocks-react/workspace-index-worker',
+        replacement: path.resolve(__dirname, '../react/src/WorkspaceIndex/worker.ts'),
+      },
+      {
         find: /^@bendyline\/docblocks-react$/,
         replacement: path.resolve(__dirname, '../react/src/index.ts'),
       },
@@ -144,13 +151,22 @@ export default defineConfig({
         find: `@bendyline/docblocks/filesystem/${backend}`,
         replacement: path.resolve(__dirname, `../core/src/filesystem/${backend}.ts`),
       })),
-      ...['filesystem', 'workspace', 'host', 'document'].map((entry) => ({
+      ...[
+        'filesystem',
+        'workspace',
+        'workspace-index',
+        'workspace-settings',
+        'properties',
+        'folders',
+        'host',
+        'document',
+      ].map((entry) => ({
         find: new RegExp(`^@bendyline/docblocks/${entry}$`),
         replacement: path.resolve(__dirname, `../core/src/${entry}/index.ts`),
       })),
     ],
   },
   build: { chunkSizeWarningLimit: 8_000 },
-  worker: { format: 'es', plugins: () => [mobileBoundary()] },
+  worker: { format: 'es', plugins: () => [mobileBoundary(), workerSafeBuilds()] },
   server: { port: 5222, host: '127.0.0.1' },
 });

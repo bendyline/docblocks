@@ -24,6 +24,12 @@ The shipped wordmarks are written straight to their surfaces:
 `public/_res/siteimages/docblocks.svg` and `docblocks-dark.svg` for the site,
 marketing pages and mobile, and copies in `packages/desktop/renderer/`.
 
+The wordmark is always one line, `DOCBLOCKS`. It is the trademark specimen,
+and the USPTO reads a stacked `DOC` / `BLOCKS` lockup as two words. For the
+same reason, each product page opens with an h1 that is just "DocBlocks", with
+what the product is (desktop, web, VS Code…) in a separate, smaller line below
+it. `e2e/app.spec.ts` checks both.
+
 ## Regenerating
 
 From the repo root:

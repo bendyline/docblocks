@@ -328,26 +328,55 @@ describe('MCP completed conversion cache', () => {
     }
   });
 
+  it('keeps a newer cached conversion when an older lookup discovers expiry', async () => {
+    const artifacts = new GatedArtifactStore();
+    try {
+      const prepared = await prepare(artifacts, '# Cache replacement');
+      const request: ConversionRequestOptions = { targets: [{ format: 'md' }] };
+      const convert = (signal?: AbortSignal) =>
+        convertPreparedDocument(artifacts, prepared, request, signal);
+      const [old] = await convert();
+      const gate = artifacts.gateNextGet();
+      const controller = new AbortController();
+      const lookup = convert(controller.signal);
+      await gate.entered;
+      let replacement;
+      const reason = new Error('cancel the old lookup');
+      try {
+        await artifacts.discard(old!.artifact.uri);
+        [replacement] = await convert();
+      } finally {
+        controller.abort(reason);
+        gate.release();
+        await expectRejectedReason(lookup, reason);
+      }
+      expect((await convert())[0]).to.equal(replacement);
+    } finally {
+      await artifacts.dispose();
+    }
+  });
+
+  const failingPdf: ConversionServiceDependencies = {
+    async prepareNativeConversion() {
+      return {
+        async convert(format) {
+          if (format === 'pdf') throw new Error('injected second-target failure');
+          return {
+            bytes: new TextEncoder().encode(`# ${format}`),
+            mimeType: 'text/markdown',
+            suggestedFilename: `rollback.${format}`,
+            warnings: [],
+          };
+        },
+      };
+    },
+    async convertRenderedDocument() {
+      throw new Error('rendered conversion was not expected');
+    },
+  };
+
   it('rolls back earlier artifacts and cache entries when a later target fails', async () => {
     const artifacts = new ArtifactStore();
-    const dependencies: ConversionServiceDependencies = {
-      async prepareNativeConversion() {
-        return {
-          async convert(format) {
-            if (format === 'pdf') throw new Error('injected second-target failure');
-            return {
-              bytes: new TextEncoder().encode(`# ${format}`),
-              mimeType: 'text/markdown',
-              suggestedFilename: `rollback.${format}`,
-              warnings: [],
-            };
-          },
-        };
-      },
-      async convertRenderedDocument() {
-        throw new Error('rendered conversion was not expected');
-      },
-    };
     try {
       const prepared = await prepare(artifacts, '# Transaction');
       let caught: unknown;
@@ -363,13 +392,45 @@ describe('MCP completed conversion cache', () => {
           },
           undefined,
           undefined,
-          dependencies,
+          failingPdf,
         );
       } catch (error: unknown) {
         caught = error;
       }
       expect(String(caught)).to.include('second-target failure');
       expect(await artifacts.completeIds('')).to.deep.equal([]);
+    } finally {
+      await artifacts.dispose();
+    }
+  });
+
+  it('keeps an overlapping successful conversion readable and cached after batch rollback', async () => {
+    const artifacts = new ArtifactStore();
+    try {
+      const prepared = await prepare(artifacts, '# Concurrent rollback');
+      const md: ConversionTargetRequest = { format: 'md', fidelity: 'semantic' };
+      const single = () => convertPreparedDocument(artifacts, prepared, { targets: [md] });
+      let successful: Awaited<ReturnType<typeof single>> = [];
+      const batch = convertPreparedDocument(
+        artifacts,
+        prepared,
+        { targets: [md, { format: 'pdf', fidelity: 'semantic' }] },
+        undefined,
+        async (_completed, _total, message) => {
+          if (message === 'Created md artifact') successful = await single();
+        },
+        failingPdf,
+      );
+      await batch.then(
+        () => expect.fail('expected the PDF target to fail'),
+        (error: Error) => expect(error.message).to.include('second-target failure'),
+      );
+      expect(successful).to.have.length(1);
+      const result = successful[0]!;
+      expect((await artifacts.read(result.artifact.uri)).length).to.be.greaterThan(0);
+      expect(await artifacts.getConversionReport(result.artifact.uri)).to.deep.equal(result);
+      expect((await single())[0]).to.equal(result);
+      expect(await artifacts.completeIds('')).to.have.length(1);
     } finally {
       await artifacts.dispose();
     }

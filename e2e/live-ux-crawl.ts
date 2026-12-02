@@ -24,6 +24,8 @@
  * Every step is guarded: a failing capture is recorded in manifest.skipped
  * and the crawl continues, so one missing selector never sinks the run.
  */
+import { createDocument, newDocumentGallery } from './helpers/new-document.js';
+import { openDocumentAction, showSourceView, showWriteView } from './helpers/toolbar.js';
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -268,7 +270,7 @@ async function crawlAppDesktopDark(browser: Browser): Promise<void> {
       };
     });
     health.deployedVersion = await page
-      .locator('.db-shell-sidebar-footer a', { hasText: 'Report issue' })
+      .getByRole('link', { name: 'Report issue' })
       .getAttribute('href')
       .then((href) => {
         if (!href) return null;
@@ -357,12 +359,11 @@ async function crawlAppDesktopDark(browser: Browser): Promise<void> {
     await dismissOpenLayer(page);
   });
 
-  await step('new file input (dark)', async () => {
+  await step('new document gallery (dark)', async () => {
     await page.getByRole('button', { name: 'New File' }).click();
-    await page.locator('.db-new-item-input').waitFor({ state: 'visible', timeout: 5_000 });
-    await shoot(page, 'explorer-new-file-input-dark', 'Inline new-file input in the explorer');
-    await page.locator('.db-new-item-input').fill('ux-review-notes');
-    await page.locator('.db-new-item-add').click();
+    await newDocumentGallery(page).waitFor();
+    await shoot(page, 'new-document-gallery-dark', 'Starter choices in the new document gallery');
+    await createDocument(page, 'ux-review-notes', { openGallery: true });
     await page
       .locator('.db-tree-row', { hasText: 'ux-review-notes' })
       .waitFor({ state: 'visible', timeout: 10_000 });
@@ -387,7 +388,7 @@ async function crawlAppDesktopDark(browser: Browser): Promise<void> {
   });
 
   await step('export menu (dark)', async () => {
-    await page.getByRole('button', { name: 'Export and share' }).click();
+    await openDocumentAction(page, 'Export');
     await page.getByRole('menuitem', { name: 'Export document...' }).waitFor({ timeout: 5_000 });
     await shoot(page, 'export-menu-dark', 'Export and share menu open');
   });
@@ -402,7 +403,7 @@ async function crawlAppDesktopDark(browser: Browser): Promise<void> {
   });
 
   await step('export video dialog (dark)', async () => {
-    await page.getByRole('button', { name: 'Export and share' }).click();
+    await openDocumentAction(page, 'Export');
     await page.getByRole('menuitem', { name: 'Export video...' }).click();
     await page
       .locator('[data-squisq-video-export-modal]')
@@ -420,13 +421,10 @@ async function crawlAppDesktopDark(browser: Browser): Promise<void> {
 
   await step('source view (dark)', async () => {
     await page.getByRole('treeitem', { name: WELCOME_ROW_TEXT }).click();
-    await page
-      .locator('[role="tab"][data-view="raw"]')
-      .waitFor({ state: 'visible', timeout: 20_000 });
-    await page.locator('[role="tab"][data-view="raw"]').click();
+    await showSourceView(page);
     await page.locator('[data-testid="raw-editor"]').waitFor({ state: 'visible', timeout: 20_000 });
-    await shoot(page, 'editor-source-view-dark', 'Source (raw Markdown) view with Monaco');
-    await page.locator('[role="tab"][data-view="wysiwyg"]').click();
+    await shoot(page, 'editor-source-view-dark', 'Source view showing the Markdown');
+    await showWriteView(page);
   });
 
   await step('sidebar collapsed (dark)', async () => {
@@ -602,7 +600,7 @@ async function crawlAppDesktopLight(browser: Browser): Promise<void> {
   });
 
   await step('export dialog (light)', async () => {
-    await page.getByRole('button', { name: 'Export and share' }).click();
+    await openDocumentAction(page, 'Export');
     await page.getByRole('menuitem', { name: 'Export document...' }).click();
     await page
       .getByRole('dialog', { name: 'Export Document' })
@@ -665,9 +663,7 @@ async function crawlAppMobile(browser: Browser, theme: 'light' | 'dark'): Promis
       `mobile-doc-opened-${theme}`,
       `Mobile welcome document after leaving the first-run screen, ${theme}`,
     );
-    const writeTab = page.getByRole('tab', { name: 'Write' });
-    await writeTab.waitFor({ state: 'visible', timeout: 20_000 });
-    await writeTab.click();
+    await showWriteView(page);
     await page
       .locator('[contenteditable="true"]')
       .first()
@@ -682,13 +678,11 @@ async function crawlAppMobile(browser: Browser, theme: 'light' | 'dark'): Promis
       await showFiles.click();
       await shoot(page, 'mobile-file-list-dark', 'Mobile file list open');
       await page.getByRole('treeitem', { name: WELCOME_ROW_TEXT }).tap();
-      await page
-        .getByRole('button', { name: 'Export and share' })
-        .waitFor({ state: 'visible', timeout: 20_000 });
+      await page.locator('.squisq-toolbar-view-button').waitFor({ state: 'visible' });
     });
 
     await step('mobile export menu (dark)', async () => {
-      await page.getByRole('button', { name: 'Export and share' }).click();
+      await openDocumentAction(page, 'Export');
       await page.getByRole('menuitem', { name: 'Export document...' }).waitFor({ timeout: 5_000 });
       await shoot(page, 'mobile-export-menu-dark', 'Mobile export menu');
       await dismissOpenLayer(page);
@@ -758,6 +752,7 @@ async function crawlMarketingPages(browser: Browser): Promise<void> {
   currentPhase = 'marketing-desktop';
   say('Phase: marketing pages (desktop)');
   const routes: Array<{ slug: string; name: string }> = [
+    { slug: '/apps/', name: 'apps' },
     { slug: '/web/', name: 'web' },
     { slug: '/desktop/', name: 'desktop' },
     { slug: '/vscode/', name: 'vscode' },

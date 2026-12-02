@@ -49,12 +49,63 @@ const SCALE: Readonly<Record<string, number>> = {
   trillion: 1e12,
 };
 
+const UNIT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const TEEN_WORDS = [
+  'ten',
+  'eleven',
+  'twelve',
+  'thirteen',
+  'fourteen',
+  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+];
+const TENS_WORDS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const SPELLED_SCALE: Readonly<Record<string, number>> = {
+  hundred: 1e2,
+  thousand: 1e3,
+  million: 1e6,
+  billion: 1e9,
+};
+const SPELLED_NUMBER = new RegExp(
+  `\\b(a|${[...UNIT_WORDS, ...TEEN_WORDS, ...TENS_WORDS].join('|')})` +
+    `(?:[-\\s](${UNIT_WORDS.join('|')}))?(?:\\s+(${Object.keys(SPELLED_SCALE).join('|')}))?\\b`,
+  'giu',
+);
+
+/**
+ * Numbers a text spells out: "nineteen ships", "twenty-five years", "twenty
+ * thousand visitors", "a million". "One" and "a" count only before a scale
+ * word; alone they are more often a pronoun or an article than a count.
+ */
+function spelledNumbers(text: string): number[] {
+  const found: number[] = [];
+  for (const [, first, unit, scale] of text.matchAll(SPELLED_NUMBER)) {
+    const word = first!.toLowerCase();
+    if ((word === 'a' || word === 'one') && !scale) continue;
+    const tens = TENS_WORDS.indexOf(word);
+    let value =
+      word === 'a'
+        ? 1
+        : tens >= 0
+          ? (tens + 2) * 10 + (unit ? UNIT_WORDS.indexOf(unit.toLowerCase()) + 1 : 0)
+          : [...UNIT_WORDS, ...TEEN_WORDS].indexOf(word) + 1;
+    // "two three" is two numbers, not twenty-three: only a tens word takes a unit.
+    if (tens < 0 && unit) value = [...UNIT_WORDS, ...TEEN_WORDS].indexOf(word) + 1;
+    found.push(scale ? value * (SPELLED_SCALE[scale.toLowerCase()] ?? 1) : value);
+  }
+  return found;
+}
+
 /**
  * Every number written in `text`, in each form a model might copy it as:
- * `$3.5M` yields 3.5 and 3,500,000; `45%` yields 45 and 0.45.
+ * `$3.5M` yields 3.5 and 3,500,000; `45%` yields 45 and 0.45; "twenty
+ * thousand" yields 20,000.
  */
 export function extractNumbers(text: string): number[] {
-  const found: number[] = [];
+  const found: number[] = spelledNumbers(text);
   const pattern = /[-−]?\d[\d,]*(?:\.\d+)?|[-−]?\.\d+/gu;
   for (const match of text.matchAll(pattern)) {
     const value = parseLooseNumber(match[0]);

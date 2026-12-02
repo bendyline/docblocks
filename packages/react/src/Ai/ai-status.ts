@@ -68,3 +68,44 @@ export function unavailableSentence(status: AiStatus | null): string {
   }
   return '';
 }
+
+/** AI is off: hosts report unavailable for opt-out exactly while it is. */
+export function isAiOptedOut(status: AiStatus | null): boolean {
+  return status?.kind === 'unavailable' && status.reason === 'opt-out';
+}
+
+/**
+ * Whether AI features are offered: AI is on (any status but opt-out), or it
+ * is off and this device is being invited to turn it on. False while the
+ * status is unknown, so nothing appears and then disappears.
+ */
+export function isAiOffered(status: AiStatus | null, invite: boolean): boolean {
+  return invite || (status !== null && !isAiOptedOut(status));
+}
+
+/**
+ * The live AI status of a host that may have no AI: null without one, and
+ * until the host answers.
+ */
+export function useOptionalAiStatus(ai: DocBlocksHostAiAPI | undefined): AiStatus | null {
+  const [status, setStatus] = useState<AiStatus | null>(null);
+  useEffect(() => {
+    setStatus(null);
+    if (!ai) return;
+    let live = true;
+    void ai.status().then(
+      (next) => {
+        if (live) setStatus(next);
+      },
+      () => undefined,
+    );
+    const unsubscribe = ai.onStatus((next) => {
+      if (live) setStatus(next);
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [ai]);
+  return ai ? status : null;
+}

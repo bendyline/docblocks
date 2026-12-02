@@ -98,7 +98,9 @@ const surfaces: BundleSurface[] = [
       // AI features load on demand. These guard against a heavy import
       // (Mermaid, a model client) sliding into them by accident.
       { label: 'deferred AI assistant', prefix: 'AiEditorAssistant-', budgetBytes: 150_000 },
-      { label: 'deferred AI diagrams', prefix: 'AiDiagrams-', budgetBytes: 150_000 },
+      // The chart planner (`chart-*.ts`, the Charts tab of "Insert diagram…")
+      // lives here too: 177,176 bytes measured December 2026, ~13% headroom.
+      { label: 'deferred AI diagrams', prefix: 'AiDiagrams-', budgetBytes: 200_000 },
       ...WORKSPACE_DISCOVERY_CHUNKS,
     ],
   },

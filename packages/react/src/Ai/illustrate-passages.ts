@@ -12,7 +12,12 @@
  * section at a heading depth that cannot capture what follows.
  */
 
-import { extractPlainText, parseMarkdown, type MarkdownNode } from '@bendyline/squisq/markdown';
+import {
+  extractPlainText,
+  parseMarkdown,
+  withoutAccessorySectionNodes,
+  type MarkdownNode,
+} from '@bendyline/squisq/markdown';
 import {
   TEMPLATE_METADATA,
   isContainerTemplate,
@@ -197,23 +202,54 @@ function isVisual(node: MarkdownNode | undefined): boolean {
   return false;
 }
 
+/** A heading laid out by a template: a slide, a chart, or a drawing or layout. */
+function isTemplatedHeading(node: MarkdownNode): boolean {
+  return (
+    node.type === 'heading' &&
+    (Boolean(node.templateAnnotation?.template) ||
+      isContainerTemplate(node.templateAnnotation?.template))
+  );
+}
+
+/**
+ * For each top-level node, whether the stretch of the document it sits in —
+ * from one plain heading to the next — already shows a picture: a visual
+ * fence, an image, embedded media, or a templated block such as a drawing
+ * Illustrate inserted at the end of the section.
+ */
+function illustratedStretches(children: readonly MarkdownNode[]): boolean[] {
+  const stretchOf: number[] = [];
+  const pictured = new Set<number>();
+  let stretch = 0;
+  children.forEach((node) => {
+    if (node.type === 'heading' && !isTemplatedHeading(node)) stretch++;
+    stretchOf.push(stretch);
+    if (isVisual(node) || isTemplatedHeading(node)) pictured.add(stretch);
+  });
+  return stretchOf.map((index) => pictured.has(index));
+}
+
 /**
  * Every passage in `source`, in document order. By default only passages
  * worth offering the planner: long enough to draw from, with no picture after
  * them already. `everyBlock` keeps every paragraph, list and table outside a
  * template, for a person choosing where their own picture goes.
+ * `skipIllustratedSections` also leaves out every passage of a section that
+ * already shows a picture, so illustrating a document again adds none twice.
  */
 export function segmentPassages(
   source: string,
-  options: { readonly everyBlock?: boolean } = {},
+  options: { readonly everyBlock?: boolean; readonly skipIllustratedSections?: boolean } = {},
 ): Passage[] {
   const every = options.everyBlock === true;
   let children: MarkdownNode[];
   try {
-    children = parseMarkdown(source).children;
+    // Slide summaries and study cards kept in the document are not passages.
+    children = withoutAccessorySectionNodes(parseMarkdown(source).children);
   } catch {
     return [];
   }
+  const illustrated = options.skipIllustratedSections ? illustratedStretches(children) : null;
   const passages: Passage[] = [];
   let heading = '';
   let section = 0;
@@ -224,12 +260,10 @@ export function segmentPassages(
       section++;
       // Slides, charts, and the children of drawings and layouts are already
       // laid out by their template; leave them alone.
-      templated =
-        Boolean(node.templateAnnotation?.template) ||
-        isContainerTemplate(node.templateAnnotation?.template);
+      templated = isTemplatedHeading(node);
       return;
     }
-    if (templated) return;
+    if (templated || illustrated?.[position]) return;
     if (node.type !== 'paragraph' && node.type !== 'list' && node.type !== 'table') return;
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
@@ -267,6 +301,31 @@ export function segmentPassages(
 }
 
 /** Clip to a sentence boundary when one falls in the last third. */
+/** How many sections of `source` already show a picture (see {@link illustratedStretches}). */
+export function illustratedSectionCount(source: string): number {
+  let children: MarkdownNode[];
+  try {
+    children = withoutAccessorySectionNodes(parseMarkdown(source).children);
+  } catch {
+    return 0;
+  }
+  const stretches = illustratedStretches(children);
+  let stretch = 0;
+  const pictured = new Set<number>();
+  children.forEach((node, position) => {
+    if (node.type === 'heading' && !isTemplatedHeading(node)) stretch++;
+    if (stretches[position]) pictured.add(stretch);
+  });
+  return pictured.size;
+}
+
+/** Words in the paragraphs, lists and tables of `source`: what is read, not headings or code. */
+export function proseWordCount(source: string): number {
+  return segmentPassages(source, { everyBlock: true })
+    .filter((passage) => !passage.marker)
+    .reduce((total, passage) => total + passage.plain.split(/\s+/u).filter(Boolean).length, 0);
+}
+
 export function clipPassage(text: string, max: number): string {
   if (text.length <= max) return text;
   const head = text.slice(0, max);
@@ -281,11 +340,51 @@ export interface Shortlist {
   readonly mode: 'shortlist' | 'outline';
 }
 
+/** How many candidate passages one planning call shows the model. */
+export const SHORTLIST_PASSAGES = 8;
+
+/**
+ * Passages grouped for planning, whole sections at a time, so that no group
+ * holds more candidates (passages with a cue) than one planning call shows. A
+ * document with few candidates is one group, planned as Illustrate plans it;
+ * a long one gets a group per stretch of sections of about equal size, so its
+ * later sections are considered too instead of losing to the first eight.
+ */
+export function planningWindows(
+  passages: readonly Passage[],
+  size = SHORTLIST_PASSAGES,
+): Passage[][] {
+  const candidates = passages.filter((passage) => passage.score > 0).length;
+  if (candidates <= size) return passages.length > 0 ? [[...passages]] : [];
+  const target = Math.ceil(candidates / Math.ceil(candidates / size));
+  const sections: Passage[][] = [];
+  for (const passage of passages) {
+    const last = sections.at(-1);
+    if (last && last[0]!.section === passage.section) last.push(passage);
+    else sections.push([passage]);
+  }
+  const windows: Passage[][] = [];
+  let current: Passage[] = [];
+  let count = 0;
+  for (const section of sections) {
+    const cues = section.filter((passage) => passage.score > 0).length;
+    if (count > 0 && count + cues > target) {
+      windows.push(current);
+      current = [];
+      count = 0;
+    }
+    current.push(...section);
+    count += cues;
+  }
+  if (current.length > 0) windows.push(current);
+  return windows.filter((window) => window.some((passage) => passage.score > 0));
+}
+
 /** The likeliest passages, in document order, within `budgetCharacters`. */
 export function shortlistPassages(
   passages: readonly Passage[],
   budgetCharacters: number,
-  maxPassages = 8,
+  maxPassages = SHORTLIST_PASSAGES,
 ): Shortlist {
   const scored = passages
     .filter((passage) => passage.score > 0)

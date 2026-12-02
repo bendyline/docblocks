@@ -561,21 +561,38 @@ export async function openNativeFolder(): Promise<NativeFileSystemProvider> {
  * Restore a previously opened native folder from a persisted handle.
  * Re-requests read/write permission (browser will show a prompt).
  * Returns null if the handle is not found or permission is denied.
+ *
+ * With `prompt: false` nothing is asked: the folder is returned only while
+ * the browser still lets this page read it (a grant kept for every visit, or
+ * one given earlier in this session), for readers working in the background.
  */
 export async function restoreNativeFolder(
   workspaceId: string,
+  options: { readonly prompt?: boolean } = {},
 ): Promise<NativeFileSystemProvider | null> {
   const handle = await loadDirectoryHandle(workspaceId);
   if (!handle) return null;
 
-  // Verify/request permission
-  const opts = { mode: 'readwrite' as const };
   const h = handle as FileSystemDirectoryHandle & {
-    queryPermission(desc: { mode: string }): Promise<string>;
+    queryPermission?(desc: { mode: string }): Promise<string>;
     requestPermission(desc: { mode: string }): Promise<string>;
   };
+  if (options.prompt === false) {
+    if (typeof h.queryPermission !== 'function') return null;
+    try {
+      return (await h.queryPermission({ mode: 'read' })) === 'granted'
+        ? new NativeFileSystemProvider(workspaceId, handle)
+        : null;
+    } catch (error: unknown) {
+      if (isPermissionError(error)) return null;
+      throw error;
+    }
+  }
+
+  // Verify/request permission
+  const opts = { mode: 'readwrite' as const };
   try {
-    if ((await h.queryPermission(opts)) === 'granted') {
+    if ((await h.queryPermission!(opts)) === 'granted') {
       return new NativeFileSystemProvider(workspaceId, handle);
     }
     if ((await h.requestPermission(opts)) === 'granted') {

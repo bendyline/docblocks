@@ -7,6 +7,7 @@ import { SITE_PRECACHE_GLOB, SITE_PRECACHE_MAX_BYTES } from '../../scripts/site-
 import { harperWasmPlugin } from '../../scripts/vite-harper-wasm.js';
 import { ironCalcWasmPlugin } from '../../scripts/vite-ironcalc-wasm.js';
 import { squisqAwareViteCacheDir } from '../../scripts/vite-squisq-dep-cache.js';
+import { squisqAwareScanEntries } from '../../scripts/vite-squisq-scan-entries.js';
 import { thirdPartyComponentManifestPlugin } from '../../scripts/vite-third-party-manifest.js';
 
 // Linked Squisq packages resolve to their already-compiled workspace `dist`
@@ -39,6 +40,7 @@ const stripBrokenSourcemapPragmas = (): Plugin => ({
 });
 
 const STATIC_DIRECTORY_INDEX_ROUTES = new Set([
+  '/apps/',
   '/cli/',
   '/web/',
   '/desktop/',
@@ -283,6 +285,24 @@ export default defineConfig({
         find: '@bendyline/docblocks/workspace',
         replacement: path.resolve(__dirname, '../core/src/workspace/index.ts'),
       },
+      // The string alias above matches only '/workspace' and '/workspace/...';
+      // unaliased, these load core's dist, whose FsError fails `instanceof`.
+      {
+        find: /^@bendyline\/docblocks\/workspace-index$/,
+        replacement: path.resolve(__dirname, '../core/src/workspace-index/index.ts'),
+      },
+      {
+        find: /^@bendyline\/docblocks\/workspace-settings$/,
+        replacement: path.resolve(__dirname, '../core/src/workspace-settings/index.ts'),
+      },
+      {
+        find: /^@bendyline\/docblocks\/properties$/,
+        replacement: path.resolve(__dirname, '../core/src/properties/index.ts'),
+      },
+      {
+        find: /^@bendyline\/docblocks\/folders$/,
+        replacement: path.resolve(__dirname, '../core/src/folders/index.ts'),
+      },
       {
         find: '@bendyline/docblocks/host',
         replacement: path.resolve(__dirname, '../core/src/host/index.ts'),
@@ -325,12 +345,22 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Scan Squisq's built modules at startup too. Otherwise their
+    // dependencies are found only when a feature first loads them, and each
+    // find re-optimizes and reloads every open page. The public/ pages hold
+    // no module scripts, so the editor page is the only app entry.
+    entries: squisqAwareScanEntries({
+      viteRoot: __dirname,
+      appEntries: ['index.html'],
+    }),
+    // The scan above discovers Squisq's dependencies on its own; the notes
+    // below record why each entry was first added. An entry here still
+    // matters: it resolves from this repo's root rather than from the
+    // importing package, so with Squisq linked it keeps DocBlocks' installed
+    // copy of a package that both checkouts install. Do not add an entry just
+    // because Vite discovered it late — extend the scan entries instead.
     include: [
       'monaco-editor',
-      // Linked Squisq is served from its dist symlinks and the editor itself
-      // is a dynamic import, so Vite's startup scan cannot discover these
-      // Tiptap entry points. List every entry the editor imports directly to
-      // prevent a first-document dependency re-optimization and page reload.
       '@tiptap/core',
       '@tiptap/react',
       '@tiptap/starter-kit',
@@ -358,12 +388,19 @@ export default defineConfig({
       '@tiptap/pm/transform',
       '@tiptap/pm/commands',
       '@tiptap/pm/schema-list',
+      '@tiptap/pm/history',
+      '@tiptap/pm/tables',
       // Video export is also loaded from excluded linked-Squisq packages.
       // Pre-bundle its browser dependencies so opening the first video dialog
       // does not make Vite discover them and reload away the open dialog.
       // ffmpeg.wasm is deliberately absent: no surface distributes the
       // GPL-licensed core, and MP4 export runs on WebCodecs + mp4-muxer.
       'html2canvas',
+      // Squisq's video code still imports ffmpeg.wasm's MIT JavaScript
+      // wrappers, which Vite otherwise finds moments after startup and reloads
+      // for. The wrappers fetch the core by URL only, so this bundles no core.
+      '@ffmpeg/ffmpeg',
+      '@ffmpeg/util',
       // Proofing reaches harper through a dynamic import inside the excluded
       // linked-Squisq editor, so Vite cannot discover it while scanning. Left
       // undeclared it is found the moment a document opens, and the resulting
@@ -381,6 +418,10 @@ export default defineConfig({
       // Formula sessions dynamically import the optional IronCalc backend.
       // Pre-optimize its glue so first use does not invalidate the dev graph.
       '@ironcalc/wasm',
+      // Data blocks render Squisq's grid, reached only through the excluded
+      // editor. Its row virtualizer would otherwise be found on the first CSV
+      // or data block, and the reload loads React twice under the open page.
+      '@tanstack/react-virtual',
       // CJS transitive deps of squisq packages that need pre-bundling.
       // The squisq packages themselves are excluded (served from source
       // via symlinks for live dev), but their CJS deps must be bundled.
