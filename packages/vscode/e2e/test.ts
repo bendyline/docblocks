@@ -19,6 +19,11 @@ import {
   unexpectedRuntimeErrors,
   type AllowedRuntimeError,
 } from '../../../e2e/helpers/console-guard.js';
+import {
+  admitAttempt,
+  recordNetworkChange,
+  type NetworkChangeRetryOptions,
+} from '../../../e2e/helpers/network-change-retry.js';
 
 /**
  * Workbench- and harness-owned messages. Keep each one anchored and justified:
@@ -69,11 +74,27 @@ interface RuntimeErrorFixtures {
   runtimeErrorAllowances: AllowedRuntimeError[];
   /** Allow further runtime errors for the current test only. */
   allowRuntimeErrors: (...allowances: readonly AllowedRuntimeError[]) => void;
+  /** Auto fixture: refuses a retry that no network change earned. */
+  networkChangeRetryGate: void;
   /** Auto fixture: installed for every test, asserted at teardown. */
   runtimeErrorGuard: void;
 }
 
-export const test = base.extend<RuntimeErrorFixtures>({
+export const test = base.extend<RuntimeErrorFixtures & NetworkChangeRetryOptions>({
+  networkChangeRetriesOnly: [false, { option: true }],
+
+  // Declared before the guard so a refused retry stops before it opens a page.
+  networkChangeRetryGate: [
+    async ({ networkChangeRetriesOnly }, use, testInfo) => {
+      if (networkChangeRetriesOnly) {
+        const refusal = await admitAttempt(testInfo);
+        if (refusal !== undefined) throw new Error(refusal);
+      }
+      await use();
+    },
+    { auto: true },
+  ],
+
   runtimeErrorAllowances: async ({ page: _page }, use) => {
     await use([...VSCODE_ALLOWED_RUNTIME_ERRORS]);
   },
@@ -85,21 +106,27 @@ export const test = base.extend<RuntimeErrorFixtures>({
   },
 
   runtimeErrorGuard: [
-    async ({ page, runtimeErrorAllowances }, use, testInfo) => {
+    async ({ page, runtimeErrorAllowances, networkChangeRetriesOnly }, use, testInfo) => {
       const readErrors = collectRuntimeErrors(page);
 
       await use();
 
       // A test that already failed reports its own cause; adding console noise
       // on top buries it. The guard only speaks when nothing else did, or
-      // when the cause was a network change the assertion cannot name.
+      // when the cause was a network change the assertion cannot name. A
+      // network change also earns the test its retry, where the suite allows
+      // one.
       if (testInfo.errors.length > 0) {
         const networkChange = describeNetworkChange(readErrors());
-        if (networkChange !== undefined) throw new Error(networkChange);
-        return;
+        if (networkChange === undefined) return;
+        if (networkChangeRetriesOnly) await recordNetworkChange(testInfo);
+        throw new Error(networkChange);
       }
       const unexpected = unexpectedRuntimeErrors(readErrors(), runtimeErrorAllowances);
       if (unexpected.length === 0) return;
+      if (networkChangeRetriesOnly && describeNetworkChange(unexpected) !== undefined) {
+        await recordNetworkChange(testInfo);
+      }
       throw new Error(formatRuntimeErrors(unexpected));
     },
     { auto: true },

@@ -4,6 +4,7 @@ import { DocumentSession } from '@bendyline/docblocks/document';
 import {
   ensureShellWikiArticle,
   wikiArticleExtension,
+  wikiFileSetKey,
 } from '../src/DocBlocksShell/wiki-articles.js';
 import {
   createOutsideInDocumentTarget,
@@ -61,4 +62,30 @@ describe('HTML wiki articles', function () {
       await provider.v2.dispose();
     });
   }
+});
+
+describe('wikiFileSetKey', () => {
+  const file = (path: string, size = 1, lastModified = '2026-12-01T00:00:00Z') => ({
+    path,
+    size,
+    lastModified,
+  });
+
+  // A changed key sends every wiki link back to "checking", disabled until it
+  // knows, so a save must not change it.
+  it('holds while a save changes only what files contain', () => {
+    const before = wikiFileSetKey([file('notes.html'), file('reference/blah.md')]);
+    const after = wikiFileSetKey([
+      file('notes.html', 2_048, '2026-12-02T14:42:55Z'),
+      file('reference/blah.md'),
+    ]);
+    expect(after).to.equal(before);
+  });
+
+  it('changes when a file is added, removed, or renamed', () => {
+    const base = wikiFileSetKey([file('notes.html')]);
+    expect(wikiFileSetKey([file('notes.html'), file('reference/blah.html')])).to.not.equal(base);
+    expect(wikiFileSetKey([])).to.not.equal(base);
+    expect(wikiFileSetKey([file('notes2.html')])).to.not.equal(base);
+  });
 });

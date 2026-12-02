@@ -42,6 +42,16 @@ describe('VS Code web E2E configuration', () => {
     );
   });
 
+  it('retries locally only after a network change, and keeps CI retries for any failure', () => {
+    const local = createVscodeWebE2EConfig(false);
+    expect(local.retries).to.equal(1);
+    expect(local.use?.networkChangeRetriesOnly).to.equal(true);
+
+    const ci = createVscodeWebE2EConfig(true);
+    expect(ci.retries).to.equal(2);
+    expect(ci.use?.networkChangeRetriesOnly).to.equal(false);
+  });
+
   it('shows test progress locally while retaining the HTML report', () => {
     expect(createVscodeWebE2EConfig(false).reporter).to.deep.equal([
       ['list'],
