@@ -423,6 +423,63 @@ async function requireCanonicalGatePlaywrightBrowsers(relativePath: string): Pro
   }
 }
 
+/** Commands that build with Gradle, so fetch from Maven Central. */
+const GRADLE_BUILD_COMMANDS: readonly RegExp[] = [
+  // On ubuntu the gate's mobile:test:available builds the Android app.
+  /\bnpm run all(?=\s|$)/mu,
+  /\bgradlew\b/mu,
+  /\bnpm run mobile:test:android(?=\s|$)/mu,
+  /\bnpm run mobile:(?:package|store) -- android\b/mu,
+];
+
+/** GitHub-hosted image labels; anything else is a runner of our own. */
+const HOSTED_RUNNER = /^(?:ubuntu|macos|windows)-/u;
+
+/**
+ * Every Gradle build on a GitHub-hosted runner goes through Google's mirror of
+ * Maven Central, which rate limits hosted runners (HTTP 429). The mirror reached
+ * CI's gate but not the release gate, so CI passed while a release failed four
+ * Gradle attempts in a row on identical code. Runners of our own are exempt:
+ * the action's init script would outlive the job there.
+ */
+async function requireMavenMirrorBeforeGradle(relativePath: string): Promise<void> {
+  const parsed: unknown = yaml.load(await readFile(path.join(repoRoot, relativePath), 'utf8'));
+  if (!isRecord(parsed) || !isRecord(parsed.jobs)) {
+    throw new Error(`${relativePath}: workflow has no jobs map`);
+  }
+
+  for (const [jobName, job] of Object.entries(parsed.jobs)) {
+    if (!isRecord(job) || !Array.isArray(job.steps)) continue;
+    const runsOn = job['runs-on'];
+    const matrix =
+      isRecord(job.strategy) && isRecord(job.strategy.matrix) ? job.strategy.matrix : {};
+    const labels =
+      typeof runsOn === 'string' && /^\$\{\{\s*matrix\.os\s*\}\}$/u.test(runsOn)
+        ? Array.isArray(matrix.os)
+          ? matrix.os
+          : []
+        : [runsOn];
+    if (!labels.some((label) => typeof label === 'string' && HOSTED_RUNNER.test(label))) continue;
+
+    const steps: unknown[] = job.steps;
+    const gradleStep = steps.findIndex(
+      (step) =>
+        isRecord(step) &&
+        typeof step.run === 'string' &&
+        GRADLE_BUILD_COMMANDS.some((command) => command.test(step.run as string)),
+    );
+    if (gradleStep < 0) continue;
+    const mirrorStep = steps.findIndex(
+      (step) => isRecord(step) && step.uses === './.github/actions/maven-central-mirror',
+    );
+    if (mirrorStep < 0 || mirrorStep > gradleStep) {
+      throw new Error(
+        `${relativePath}: ${jobName} builds with Gradle on a hosted runner without first using ./.github/actions/maven-central-mirror`,
+      );
+    }
+  }
+}
+
 /**
  * Every job that runs the canonical gate keeps the E2E evidence of a failure.
  *
@@ -957,6 +1014,7 @@ async function main(): Promise<void> {
     await requirePinnedWorkflowActions(workflow);
     await requireGovernedNpmBeforeInstalls(workflow);
     await requireCanonicalGatePlaywrightBrowsers(workflow);
+    await requireMavenMirrorBeforeGradle(workflow);
     await requireMatrixOsCoverage(workflow);
     // The store workflow is private and may expose no downloadable artifact
     // (requirePrivateStoreReleaseWorkflow); its gate output stays in the log.
