@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/docblocks-react",
-  "version": "2.8.6",
+  "version": "2.9.0",
   "description": "React components for DocBlocks — file explorer, workspace picker, and editor shell",
   "license": "MIT",
   "author": "Bendyline",
@@ -95,7 +95,7 @@
     }
   },
   "dependencies": {
-    "@bendyline/docblocks": "2.8.5",
+    "@bendyline/docblocks": "2.9.0",
     "@bendyline/gezel-retrieval": "1.0.1",
     "@bendyline/squisq": "2.14.6",
     "@bendyline/squisq-calc": "2.11.2",
