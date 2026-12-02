@@ -127,20 +127,26 @@ test.describe('comparing versions on a touch screen', () => {
         editor: Math.round(
           element.querySelector('.db-git-diff-editor')?.getBoundingClientRect().height ?? 0,
         ),
+        viewport: window.innerHeight,
       }));
-    await expect.poll(async () => (await measure()).editor).toBeGreaterThan(600);
 
-    // The editor is the whole diff's height; the box stays its own size.
-    // Once Monaco settles, the box's scroll height is exactly the editor's.
+    // The editor is the whole diff's height; the box stays its own size, a
+    // window onto the diff no taller than the screen. Wait for that end state
+    // rather than checking one read: the box's scroll height equals the
+    // editor's at every step of Monaco's layout, so it cannot say when Monaco
+    // is done. A wide dialog once let the panes grow to the longest version
+    // (an 1,800px box on a landscape iPad), and the box scrolled only the
+    // little the diff ran past it, when the diff happened to run past it.
     await expect
       .poll(async () => {
-        const { editor, scroll } = await measure();
-        return editor - scroll;
+        const { client, scroll, editor, viewport } = await measure();
+        return {
+          boxed: client > 100 && client < viewport,
+          scrolls: scroll > client + 200,
+          editorIsDiff: editor === scroll,
+        };
       })
-      .toBe(0);
-    const sizes = await measure();
-    expect(sizes.client).toBeGreaterThan(100);
-    expect(sizes.scroll).toBeGreaterThan(sizes.client + 200);
+      .toEqual({ boxed: true, scrolls: true, editorIsDiff: true });
 
     // WebKit takes no synthetic touch drags; Chromium does, through the same
     // path a finger takes. Monaco, given the touch, would cancel the scroll.

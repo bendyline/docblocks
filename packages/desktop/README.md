@@ -487,6 +487,13 @@ cannot leave a headless Electron process or Playwright worker behind. An
 automated run never registers the `docblocks://` handler, so a test copy cannot
 take it over from the installed app.
 
+The window opens at 1280x800, clamped to the screen. The macOS and Windows CI
+runners have 1024x768 screens, so their window is about 1024x728, and the
+editor beside the file pane is narrower than the 720px some two-column layouts
+need (the Ask page, the Summarization designer). To run as those runners do,
+set `DOCBLOCKS_E2E_WINDOW_SIZE=1024x728`, which opens every test window at that
+size.
+
 Two hooks relax a security prompt — the screen-capture picker auto-selects a
 screen, and the packaged permission-probe window may open. They apply only to
 unpackaged builds and to `dist:dir` packages, which stamp

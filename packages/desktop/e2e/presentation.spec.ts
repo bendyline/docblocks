@@ -3,7 +3,7 @@
  * DOCBLOCKS_E2E_KOKORO_VOICE to already-downloaded files for real speech.
  */
 import fs from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { DocBlocksHostAPI } from '@bendyline/docblocks/host';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -73,6 +73,38 @@ async function openDesigner(window: Page, screenshotPath?: string) {
     name: 'Summarization designer',
     exact: true,
   });
+}
+
+/**
+ * The designer's slides. With room for two columns (720px) they are a list
+ * beside the selected slide; a narrower designer has a picker instead. The
+ * macOS and Windows runners' window leaves it 640px beside the file pane, so
+ * the steps go through whichever is showing.
+ */
+function designerSlides(designer: Locator) {
+  const list = designer.getByRole('navigation', { name: 'Presentation slides' });
+  const listSlides = list.getByRole('button');
+  const picker = designer.getByRole('combobox', { name: 'Slide', exact: true });
+  return {
+    /**
+     * The list's markup, for its markers: it stays rendered behind the picker,
+     * hidden, where role queries (and so `list`) do not find it.
+     */
+    listMarkup: designer.locator('.squisq-summary-designer-slides'),
+    /** How many slides there are; -1 until the designer shows either. */
+    count: async () =>
+      (await picker.isVisible())
+        ? await picker.locator('option').count()
+        : (await list.isVisible())
+          ? await listSlides.count()
+          : -1,
+    /** Selects the slide at `index`, from 0. */
+    select: async (index: number) => {
+      await expect(listSlides.first().or(picker)).toBeVisible();
+      if (await picker.isVisible()) await picker.selectOption(String(index));
+      else await listSlides.nth(index).click();
+    },
+  };
 }
 
 /** Returns Write to the whole-document editor. */
@@ -221,9 +253,8 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     await expect(
       maker.getByRole('checkbox', { name: /^Add supporting (visual )?slides/ }),
     ).toBeChecked();
-    await expect(
-      maker.getByRole('navigation', { name: 'Presentation slides' }).getByRole('button'),
-    ).toHaveCount(5);
+    const makerSlides = designerSlides(maker);
+    await expect.poll(makerSlides.count).toBe(5);
     await maker.screenshot({ path: testInfo.outputPath('automatic-presentation.png') });
     await maker.getByRole('button', { name: 'Suggest with AI' }).click();
     // The scripted model keeps each slide's own points, so the introduction and
@@ -231,20 +262,14 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     await expect(maker).toContainText('AI summaries are ready to review.');
     // Accepted suggestions land in the slide list as they arrive and stay marked
     // once the run ends and the footer returns to the Suggest button.
-    await expect(
-      maker
-        .getByRole('navigation', { name: 'Presentation slides' })
-        .locator('.squisq-summary-designer-slide-ai'),
-    ).toHaveCount(5);
+    await expect(makerSlides.listMarkup.locator('.squisq-summary-designer-slide-ai')).toHaveCount(
+      5,
+    );
     await expect(maker.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
     await expect(maker.getByRole('button', { name: 'Suggest with AI' })).toBeEnabled();
     // The preview followed each slide as it was suggested, so return to the
     // opening slide before overriding its wording.
-    await maker
-      .getByRole('navigation', { name: 'Presentation slides' })
-      .getByRole('button')
-      .first()
-      .click();
+    await makerSlides.select(0);
     // Slide wording opens by default.
     const headline = maker.getByRole('textbox', { name: 'Slide headline', exact: true });
     await headline.fill('An idea becomes a story');
@@ -284,11 +309,7 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     );
     // Close the wording before moving on; it stays closed from slide to slide.
     await maker.getByText('Customize slide wording (slides only)', { exact: true }).click();
-    await maker
-      .getByRole('navigation', { name: 'Presentation slides' })
-      .getByRole('button')
-      .nth(2)
-      .click();
+    await makerSlides.select(2);
     await maker.screenshot({ path: testInfo.outputPath('steps-presentation.png') });
     const parsed = markdownToDoc(parseMarkdown(saved));
     const hints = readPresentationHints(parsed).hints;
@@ -426,31 +447,31 @@ test('keeps the full source section selected when layouts split and merge slides
   await window.waitForSelector('.db-shell');
   await window.locator('.db-tree-row[data-path$="layouts.md"]').click();
   const designer = await openDesigner(window);
-  const slides = designer.getByRole('navigation', { name: 'Presentation slides' });
+  const slides = designerSlides(designer);
   const layout = designer.getByRole('combobox', { name: 'Layout preference for this section' });
   const original = designer.getByRole('region', { name: ORIGINAL_TEXT }).locator('p');
-  await slides.getByRole('button').nth(1).click();
+  await slides.select(1);
   await layout.selectOption('statement');
-  await expect(slides.getByRole('button')).toHaveCount(3);
+  await expect.poll(slides.count).toBe(3);
   await expect(original).toHaveText(`Features\n${features}`);
 
   // Steps split the introduction from the diagram of the ordered sentences.
   await layout.selectOption('steps');
-  await expect(slides.getByRole('button')).toHaveCount(4);
+  await expect.poll(slides.count).toBe(4);
   await expect(original).toHaveText(`Features\n${features}`);
-  await slides.getByRole('button').nth(2).click();
+  await slides.select(2);
   await expect(original).toHaveText(`Features\n${features}`);
 
   // Removing the selected supporting slide must keep Features selected, even
   // though slide 3 now belongs to the following Finish section.
   await layout.selectOption('statement');
-  await expect(slides.getByRole('button')).toHaveCount(3);
+  await expect.poll(slides.count).toBe(3);
   await expect(original).toHaveText(`Features\n${features}`);
   await expect(layout).toHaveValue('statement');
   // The slide's group names its section; the slide itself shows its passage.
-  await expect(slides.locator('.squisq-summary-designer-section--current')).toContainText(
-    'Features',
-  );
+  await expect(
+    slides.listMarkup.locator('.squisq-summary-designer-section--current'),
+  ).toContainText('Features');
   // Each choice is saved as it is made, on the section's heading alone.
   await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('{[slideLayout=statement]}');
   // (Choosing Custom sets `squisq-transform` in the frontmatter.)

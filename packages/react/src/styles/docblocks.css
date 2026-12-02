@@ -7480,10 +7480,14 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 /* Each version as a page, with the source diff between them. Monaco drops
-   to its inline diff by itself when the middle pane is too narrow for two. */
+   to its inline diff by itself when the middle pane is too narrow for two.
+   The row is the panes' height, not the longest version's: an auto row would
+   grow to the tallest preview, stretching every pane and the diff with it,
+   and the dialog would scroll as one long page instead of each pane. */
 .db-conflict-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   flex: 1;
   min-height: 300px;

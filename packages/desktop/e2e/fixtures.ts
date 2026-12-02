@@ -72,6 +72,26 @@ function makeTmpDir(prefix: string): string {
   return fs.mkdtempSync(path.join(canonicalTmpDir, prefix));
 }
 
+/**
+ * The window opens at 1280x800 clamped to the screen, so the size differs by
+ * machine: the macOS and Windows CI runners' 1024x768 screens give about
+ * 1024x728, where the editor beside the file pane is narrower than the
+ * two-column layouts need. `DOCBLOCKS_E2E_WINDOW_SIZE=1024x728` opens every
+ * window at that size, to run here as those runners do, by leaving it as the
+ * size the last session saved (electron-window-state's file; without display
+ * bounds it is restored without a visibility check).
+ */
+function seedWindowSize(userDataDir: string): void {
+  const size = process.env.DOCBLOCKS_E2E_WINDOW_SIZE;
+  if (!size) return;
+  const match = /^(\d+)x(\d+)$/u.exec(size);
+  if (!match) throw new Error(`DOCBLOCKS_E2E_WINDOW_SIZE must be WIDTHxHEIGHT, not "${size}".`);
+  fs.writeFileSync(
+    path.join(userDataDir, 'window-state.json'),
+    JSON.stringify({ x: 0, y: 0, width: Number(match[1]), height: Number(match[2]) }),
+  );
+}
+
 function removeTmpDir(directory: string): void {
   try {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -303,6 +323,7 @@ export const test = base.extend<DocBlocksFixtures>({
   // eslint-disable-next-line no-empty-pattern -- Playwright fixture signature
   userDataDir: async ({}, use) => {
     const directory = makeTmpDir('docblocks-e2e-userdata-');
+    seedWindowSize(directory);
     await use(directory);
     removeTmpDir(directory);
   },

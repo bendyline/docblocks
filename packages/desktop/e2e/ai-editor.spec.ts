@@ -707,8 +707,31 @@ test('Ask answers from notes, opens the note an answer cites, and saves the chat
         'What helped the insects',
       );
       await expect(page.locator('.db-ai-ask-question')).toHaveText('What helped the insects?');
-      // With the list beside the conversation, the panel's own Chats button is hidden.
-      await expect(page.getByRole('button', { name: 'Chats', exact: true })).toBeHidden();
+      // With the list beside the conversation, the panel's own Chats button is
+      // hidden. That needs a page wider than 720px (the db-ask-page container
+      // query in docblocks.css); beside the file pane in the macOS and Windows
+      // runners' 1024px window it is narrower, and the list is behind the button.
+      const pageChatsButton = page.getByRole('button', { name: 'Chats', exact: true });
+      const roomForBoth = await page.evaluate((section) => {
+        const style = getComputedStyle(section);
+        const width =
+          section.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return width > 720;
+      });
+      if (roomForBoth) {
+        await expect(pageChats).toBeVisible();
+        await expect(pageChatsButton).toBeHidden();
+      } else {
+        await expect(pageChats).toBeHidden();
+        await pageChatsButton.click();
+        await expect(
+          page
+            .getByRole('navigation', { name: 'Chats' })
+            .getByRole('button', { name: /^What helped the insects/u }),
+        ).toBeVisible();
+        await pageChatsButton.click();
+        await expect(page.locator('.db-ai-ask-question')).toBeVisible();
+      }
       await test.info().attach('Ask page', {
         body: await window.screenshot({ path: test.info().outputPath('ask-page.png') }),
         contentType: 'image/png',
