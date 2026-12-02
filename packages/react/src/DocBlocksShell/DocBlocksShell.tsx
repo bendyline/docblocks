@@ -316,7 +316,7 @@ import { retainFileSystemProvider } from '../provider-lease.js';
 import { useDocumentTitle } from './document-title.js';
 import { decodeDbkWorkspace } from './dbk-import.js';
 import { resolveShellEditorLinkTarget } from './editor-link-navigation.js';
-import { ensureShellWikiArticle, wikiArticleExtension } from './wiki-articles.js';
+import { ensureShellWikiArticle, wikiArticleExtension, wikiFileSetKey } from './wiki-articles.js';
 import { importDroppedFiles, summariseImport } from './import-files.js';
 import { createImageWriteBack } from './image-write-back.js';
 import { importingMessage } from './import-file-types.js';
@@ -6225,6 +6225,16 @@ export function DocBlocksShell({
 
   const wikiNavigationRef = useRef(handleSelect);
   wikiNavigationRef.current = handleSelect;
+  const wikiIndex = workspaceIndex.index;
+  const wikiIndexGeneration = workspaceIndex.status.generation;
+  const wikiHasDocument = selectedFile !== null;
+  const wikiFileSet = useMemo(
+    () => (wikiIndex && wikiHasDocument ? wikiFileSetKey(wikiIndex.getFiles()) : ''),
+    // getFiles() is one array per generation; the key outlives generations
+    // that leave the file set alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [wikiIndex, wikiIndexGeneration, wikiHasDocument],
+  );
   const wikiLinks = useMemo<WikiLinkSupport | null>(() => {
     if (!provider || !selectedFile || !activeWorkspaceId) return null;
     // Article names belong beside the public document, never inside its sidecar.
@@ -6279,7 +6289,8 @@ export function DocBlocksShell({
         await navigate(path, 'file', create);
       },
     };
-    // Index changes invalidate cached existence without walking the workspace.
+    // Files coming or going invalidate cached existence without walking the
+    // workspace; a save that only changes contents keeps every link as it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     provider,
@@ -6289,7 +6300,7 @@ export function DocBlocksShell({
     defaultNewFileFormat,
     workspaceIndex.index,
     workspaceIndex.ensure,
-    workspaceIndex.status.generation,
+    wikiFileSet,
   ]);
 
   const handleEnableOutsideInEditing = useCallback(

@@ -13,6 +13,19 @@ export function wikiArticleExtension(format: NewFileFormat): '.md' | '.html' {
   return newFileHtmlOutput(format) ? '.html' : '.md';
 }
 
+/**
+ * Changes only when files come or go, which is all an article's existence
+ * depends on. The index advances its generation for every change, a saved
+ * document's re-analysis included, and a wiki link re-checks its article
+ * whenever its support changes, disabled until the answer arrives: keyed on
+ * the generation, every link went dead for a moment after each autosave, and
+ * a click that landed then did nothing.
+ */
+export function wikiFileSetKey(files: readonly { readonly path: string }[]): string {
+  // NUL never appears in a path, so no two file sets share a key.
+  return files.map((file) => file.path).join('\0');
+}
+
 /** Called inside the session transition, after the source has flushed. */
 export async function ensureShellWikiArticle(
   provider: FileSystemProvider,

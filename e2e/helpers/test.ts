@@ -22,6 +22,11 @@ import {
   type AllowedRuntimeError,
   type RuntimeError,
 } from './console-guard.js';
+import {
+  admitAttempt,
+  recordNetworkChange,
+  type NetworkChangeRetryOptions,
+} from './network-change-retry.js';
 
 /**
  * The failure message keeps one line per error. Keep each one whole, stack
@@ -42,11 +47,27 @@ interface RuntimeErrorFixtures {
   runtimeErrorAllowances: AllowedRuntimeError[];
   /** Allow further runtime errors for the current test only. */
   allowRuntimeErrors: (...allowances: readonly AllowedRuntimeError[]) => void;
+  /** Auto fixture: refuses a retry that no network change earned. */
+  networkChangeRetryGate: void;
   /** Auto fixture: installed for every test, asserted at teardown. */
   runtimeErrorGuard: void;
 }
 
-export const test = base.extend<RuntimeErrorFixtures>({
+export const test = base.extend<RuntimeErrorFixtures & NetworkChangeRetryOptions>({
+  networkChangeRetriesOnly: [false, { option: true }],
+
+  // Declared before the guard so a refused retry stops before it opens a page.
+  networkChangeRetryGate: [
+    async ({ networkChangeRetriesOnly }, use, testInfo) => {
+      if (networkChangeRetriesOnly) {
+        const refusal = await admitAttempt(testInfo);
+        if (refusal !== undefined) throw new Error(refusal);
+      }
+      await use();
+    },
+    { auto: true },
+  ],
+
   runtimeErrorAllowances: async ({ page: _page }, use) => {
     await use([...SHARED_ALLOWED_RUNTIME_ERRORS]);
   },
@@ -58,7 +79,7 @@ export const test = base.extend<RuntimeErrorFixtures>({
   },
 
   runtimeErrorGuard: [
-    async ({ page, runtimeErrorAllowances }, use, testInfo) => {
+    async ({ page, runtimeErrorAllowances, networkChangeRetriesOnly }, use, testInfo) => {
       const readErrors = collectRuntimeErrors(page);
 
       await use();
@@ -68,17 +89,22 @@ export const test = base.extend<RuntimeErrorFixtures>({
       // when the cause was a network change the assertion cannot name. It
       // still files every error the page raised, allowed ones included: an
       // engine trap the allowances excuse in a passing test is what explains
-      // a squiggle or a preview that never came.
+      // a squiggle or a preview that never came. A network change also earns
+      // the test its retry, where the suite allows one.
       if (testInfo.errors.length > 0) {
         const errors = readErrors();
         if (errors.length > 0) await attachRuntimeErrors(testInfo, errors);
         const networkChange = describeNetworkChange(errors);
-        if (networkChange !== undefined) throw new Error(networkChange);
-        return;
+        if (networkChange === undefined) return;
+        if (networkChangeRetriesOnly) await recordNetworkChange(testInfo);
+        throw new Error(networkChange);
       }
       const unexpected = unexpectedRuntimeErrors(readErrors(), runtimeErrorAllowances);
       if (unexpected.length === 0) return;
       await attachRuntimeErrors(testInfo, unexpected);
+      if (networkChangeRetriesOnly && describeNetworkChange(unexpected) !== undefined) {
+        await recordNetworkChange(testInfo);
+      }
       throw new Error(formatRuntimeErrors(unexpected));
     },
     { auto: true },

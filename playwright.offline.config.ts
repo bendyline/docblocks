@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import type { NetworkChangeRetryOptions } from './e2e/helpers/network-change-retry.js';
 import { e2eServer } from './scripts/e2e-server-ports.js';
 
 /**
@@ -12,17 +13,20 @@ const preview = e2eServer('offline');
 // against `vite preview` over packages/site/dist. The default
 // playwright.config.ts drives the dev server — where the SW never registers —
 // and testIgnores offline.spec.ts for exactly that reason.
-export default defineConfig({
+export default defineConfig<NetworkChangeRetryOptions>({
   testDir: './e2e',
   testMatch: '**/offline.spec.ts',
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  // Locally, one retry and only for a test a network change broke, as in
+  // playwright.config.ts. CI keeps its own retries for any failure.
+  retries: process.env.CI ? 2 : 1,
   workers: 1,
   // Separate output folder so a CI run cannot clobber the default suite's
   // playwright-report/ artifact.
   reporter: [['html', { outputFolder: 'playwright-report-offline', open: 'never' }]],
   use: {
     baseURL: preview.url,
+    networkChangeRetriesOnly: !process.env.CI,
     trace: 'on-first-retry',
   },
   projects: [

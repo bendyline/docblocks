@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import type { NetworkChangeRetryOptions } from './e2e/helpers/network-change-retry.js';
 import { e2eServer } from './scripts/e2e-server-ports.js';
 
 /**
@@ -16,7 +17,7 @@ const ADAPTIVE_SPECS = /adaptive-.*\.spec\.ts/;
  */
 const ROOT_TEST_IGNORE = ['**/offline.spec.ts', '**/cross-browser.spec.ts'];
 
-export default defineConfig({
+export default defineConfig<NetworkChangeRetryOptions>({
   testDir: './e2e',
   // The offline/PWA spec needs a production build (the service worker never
   // registers on the dev server this config starts) — it runs from
@@ -29,7 +30,11 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // A deterministic harness should fail on the first run. Retries previously
   // hid readiness races locally and made CI substantially slower on failures.
-  retries: 0,
+  // The one exception is a local test that a network change broke (a
+  // USB-tethered phone dropping off the bus aborts localhost too): it gets one
+  // retry, and the fixture refuses a retry after any other failure. See
+  // e2e/helpers/network-change-retry.ts.
+  retries: process.env.CI ? 0 : 1,
   workers: 1,
   reporter: [['html', { open: 'never' }]],
   // Allow the first Windows dev-server request to transform the full editor
@@ -37,6 +42,7 @@ export default defineConfig({
   timeout: 90_000,
   use: {
     baseURL: site.url,
+    networkChangeRetriesOnly: true,
     trace: 'on-first-retry',
     // With no retries the trace above never records, so a CI failure would
     // otherwise leave nothing showing the page. Costs nothing on a pass;
