@@ -236,11 +236,13 @@ public final class Storage {
         }
         case "remove": {
             exact(r, "op", "instanceId", "path", "options"); String path = string(r, "path", 4096); JSONObject opts = options(r, op); StorageNode url = resolve(root, path); if (path.isEmpty()) throw new Failure("invalid-path"); JSONObject current = stat(root, path); expected(opts, current);
+            // Reserve the acknowledgement before changing storage, as the desktop backend does.
+            String version = (current == null ? "observation:" : "mutation:") + UUID.randomUUID();
             if (current == null) { if (!opts.optString("missing", "error").equals("ignore")) throw new Failure("not-found"); }
             else if (current.getString("kind").equals("directory") && opts.optBoolean("recursive", false)) {
                 List<JSONObject> tree = scan(root, path, new Budget(), false); Collections.reverse(tree); for (JSONObject item : tree) resolve(root, item.getString("path")).delete();
             } else url.delete();
-            return object("removed", current != null, "version", stat(root, "").getString("version"));
+            return object("removed", current != null, "version", version);
         }
         case "move": {
             exact(r, "op", "instanceId", "oldPath", "newPath", "options"); String old = string(r, "oldPath", 4096), next = string(r, "newPath", 4096); JSONObject opts = options(r, op);

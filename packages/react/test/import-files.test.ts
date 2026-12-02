@@ -9,7 +9,7 @@
  *     so a bad drop was indistinguishable from no drop at all.
  */
 import { expect } from 'chai';
-import { MemoryFileSystemProvider } from '@bendyline/docblocks/filesystem';
+import { MemoryFileSystemProvider, parseWorkspacePath } from '@bendyline/docblocks/filesystem';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { markdownDocToXlsx } from '@bendyline/squisq-formats/xlsx';
 import { importDroppedFiles, summariseImport } from '../src/DocBlocksShell/import-files.js';
@@ -447,7 +447,102 @@ describe('importDroppedFiles — .dbk bundles', () => {
     // The whole point: the secondary documents survive the drop. Before this
     // fix only `documentContent` was written and these vanished silently,
     // while the import reported complete success.
-    const listed = await provider.readDirectory('bundle_files');
-    expect(listed.length, 'secondary documents must be imported').to.be.greaterThan(0);
+    expect(await provider.readFile('bundle_files/chapter-two.md')).to.equal('# Chapter Two\n');
+    expect(await provider.readFile('bundle_files/notes/aside.md')).to.equal('# Aside\n');
+  });
+
+  it('leaves existing companions intact and no partial bundle after a late name collision', async () => {
+    const provider = makeProvider();
+    const file = await dbkFile(
+      'bundle.dbk',
+      { 'main.md': '# Main', 'a.md': '# A', 'b.md': '# B' },
+      'main.md',
+    );
+    provider.seedText('bundle_files/b.md', 'existing');
+    const importBundle = () => importDroppedFiles([file], provider);
+    const result = await importBundle();
+    expect(result.failed).to.have.length(1);
+    expect(result.imported).to.deep.equal([]);
+    expect(await provider.exists('bundle.md')).to.equal(false);
+    expect(await provider.exists('bundle_files/a.md')).to.equal(false);
+    expect(await provider.readFile('bundle_files/b.md')).to.equal('existing');
+
+    await provider.delete('bundle_files/b.md');
+    expect((await importBundle()).failed).to.deep.equal([]);
+    expect(await provider.readFile('bundle_files/a.md')).to.equal('# A');
+  });
+
+  it('rolls back a failed primary write while preserving a companion edited by another writer', async () => {
+    const provider = makeProvider();
+    await provider.createDirectory('bundle_files/existing');
+    const file = await dbkFile(
+      'bundle.dbk',
+      {
+        'main.md': '# Main',
+        'existing/a.md': '# A',
+        'new/b.md': '# B',
+        'keep.md': '# Keep',
+      },
+      'main.md',
+    );
+    const write = provider.v2.writeFile.bind(provider.v2);
+    provider.v2.writeFile = async (path, data, options) => {
+      if (path === 'bundle.md' && options?.mode !== 'create') {
+        await write(parseWorkspacePath('bundle_files/keep.md'), new TextEncoder().encode('edited'));
+        throw new Error('disk full');
+      }
+      return write(path, data, options);
+    };
+    const result = await importDroppedFiles([file], provider);
+    expect(result.failed[0]?.message).to.include('disk full');
+    expect(await provider.exists('bundle.md')).to.equal(false);
+    expect(await provider.exists('bundle_files/new')).to.equal(false);
+    expect(await provider.readDirectory('bundle_files/existing')).to.deep.equal([]);
+    expect(await provider.exists('bundle_files/existing')).to.equal(true);
+    expect(await provider.readFile('bundle_files/keep.md')).to.equal('edited');
+  });
+
+  it('keeps a primary reservation changed by another writer and removes its own companions', async () => {
+    const provider = makeProvider();
+    const file = await dbkFile('bundle.dbk', { 'main.md': '# Main', 'a.md': '# A' }, 'main.md');
+    const write = provider.v2.writeFile.bind(provider.v2);
+    provider.v2.writeFile = async (path, data, options) => {
+      if (path === 'bundle.md' && options?.mode !== 'create') {
+        await write(path, new TextEncoder().encode('another writer'));
+      }
+      return write(path, data, options);
+    };
+    const result = await importDroppedFiles([file], provider);
+    expect(result.failed).to.have.length(1);
+    expect(await provider.readFile('bundle.md')).to.equal('another writer');
+    expect(await provider.exists('bundle_files')).to.equal(false);
+  });
+
+  it('cleans up bundle files on a legacy provider and allows the same import to retry', async () => {
+    const provider = makeProvider();
+    const legacy = new Proxy(provider, {
+      get(target, key) {
+        if (key === 'v2') return undefined;
+        const member = Reflect.get(target, key);
+        return typeof member === 'function' ? member.bind(target) : member;
+      },
+    });
+    const commit = provider.commitFile.bind(provider);
+    provider.commitFile = async () => {
+      throw new Error('write failed');
+    };
+    const file = await dbkFile(
+      'bundle.dbk',
+      { 'main.md': '# Main', 'notes/a.md': '# A' },
+      'main.md',
+    );
+    expect((await importDroppedFiles([file], legacy)).failed[0]?.message).to.include(
+      'write failed',
+    );
+    expect(await provider.exists('bundle.md')).to.equal(false);
+    expect(await provider.exists('bundle_files/notes/a.md')).to.equal(false);
+    provider.commitFile = commit;
+    expect((await importDroppedFiles([file], legacy)).failed).to.deep.equal([]);
+    expect(await provider.readFile('bundle_files/notes/a.md')).to.equal('# A');
   });
 });

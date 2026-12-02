@@ -504,6 +504,8 @@ public final class Storage {
             let path = try string(r, "path"), opts = try options(r, op), url = try resolve(root, path)
             guard !path.isEmpty else { throw StorageFailure("invalid-path") }
             let current = try stat(root, path); try expected(opts, current)
+            // A committed delete must not depend on reading unrelated files from iCloud.
+            let version = (current == nil ? "observation:" : "mutation:") + UUID().uuidString
             if current == nil { guard opts["missing"] as? String == "ignore" else { throw StorageFailure("not-found") } }
             else {
                 if try current?["kind"] as? String == "directory" && opts["recursive"] as? Bool != true && !fm.contentsOfDirectory(atPath: url.path).isEmpty { throw StorageFailure("not-empty") }
@@ -511,7 +513,7 @@ public final class Storage {
                 if activeCloud, current?["kind"] as? String == "file" { preserveConflicts(root, path) }
                 try fm.removeItem(at: url)
             }
-            return ["removed": current != nil, "version": try stat(root, "")!["version"]!]
+            return ["removed": current != nil, "version": version]
         case "move":
             try exact(r, ["op", "instanceId", "oldPath", "newPath", "options"])
             let old = try string(r, "oldPath"), new = try string(r, "newPath"), opts = try options(r, op)

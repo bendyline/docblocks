@@ -152,7 +152,7 @@ export interface FileSystemRemoveOptions {
 
 export interface FileSystemRemoveResult {
   readonly removed: boolean;
-  /** Version of the complete tree after the removal attempt. */
+  /** Opaque acknowledgement of the resulting tree state. It need not equal a snapshot's version. */
   readonly version: FileSystemVersion;
 }
 

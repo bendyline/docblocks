@@ -11,7 +11,9 @@
  * So before a change merges, this repeats every test whose own code the change
  * touched, with several workers loading the machine, and fails on any failure.
  * It costs little because it selects tests, not files: a one-test edit to a
- * 1,000-line spec burns in that one test.
+ * 1,000-line spec burns in that one test. It stops at the first failure: one
+ * is the verdict, and running the rest of the repeats only delays it (a flaky
+ * new test once failed six minutes in and was reported 55 minutes later).
  *
  *   npm run test:e2e:burn-in                  # against the merge base with origin/main
  *   npm run test:e2e:burn-in -- --base=<ref>
@@ -23,7 +25,10 @@
  * - Spec files only. A shared helper runs under every test, so burning one in
  *   means burning in the whole suite; those changes get the ordinary gate.
  * - A change inside a spec but outside every test body (a helper function, a
- *   hook, a describe-level skip) selects every test in that file.
+ *   hook, a describe-level skip) selects every test in that file, while the
+ *   run budget allows. A change that reaches more tests than the budget can
+ *   repeat burns in only the tests it added or edited, fewer times each; its
+ *   changes outside any test go to the ordinary run, like a shared helper.
  *
  * In CI it runs on pull requests only: push and release builds have no change
  * under review, and they ran this when the change was a pull request.
@@ -47,15 +52,25 @@ const SPEC_FILE = /^e2e\/(?:.+\/)?[^/]+\.spec\.ts$/u;
 /**
  * Test runs per burn-in, shared across the selected tests. One edited test
  * gets the maximum repeats; a pull request that edits dozens shares the budget
- * and gets fewer each, so even a large one costs about 200 test runs.
+ * and gets fewer each, down to MIN_REPEAT_EACH. A change reaching more tests
+ * than the budget can repeat that often is narrowed to the tests it added or
+ * edited, and those are repeated as often as the budget allows, but at least
+ * NARROWED_MIN_REPEAT_EACH times (chooseLocations). Before that, the floor
+ * alone decided: a branch that touched most specs burned in 268 tests x5, so
+ * 1,340 runs and 55 minutes of every pull request run.
  */
 const RUN_BUDGET = 200;
 const MIN_REPEAT_EACH = 5;
 const MAX_REPEAT_EACH = 30;
+/**
+ * Twice is still two passes under parallel load. The ordinary run adds a third,
+ * serialized pass, and the high-rate races this step exists for show up in it.
+ */
+const NARROWED_MIN_REPEAT_EACH = 2;
 
-export function repeatEachFor(listedTests: number): number {
+export function repeatEachFor(listedTests: number, minimum: number = MIN_REPEAT_EACH): number {
   if (listedTests < 1) return MAX_REPEAT_EACH;
-  return Math.max(MIN_REPEAT_EACH, Math.min(MAX_REPEAT_EACH, Math.floor(RUN_BUDGET / listedTests)));
+  return Math.max(minimum, Math.min(MAX_REPEAT_EACH, Math.floor(RUN_BUDGET / listedTests)));
 }
 
 /** One `test(...)` declaration and the lines its call spans, 1-based inclusive. */
@@ -186,27 +201,84 @@ export function findTestDeclarations(source: string, fileName = 'spec.ts'): Test
   return declarations;
 }
 
+/** What one changed spec contributes to a burn-in, as Playwright locations. */
+export interface SpecSelection {
+  /** Tests whose own code changed: each edited test, or the whole of a new spec. */
+  readonly direct: readonly string[];
+  /**
+   * The spec, when a change outside every test (a helper, a hook, a
+   * describe-level skip) reaches all of its tests; otherwise null.
+   */
+  readonly wholeFile: string | null;
+}
+
 /**
- * Playwright `file:line` locations to burn in. A changed line of code inside a
+ * The tests a spec's changed lines select. A changed line of code inside a
  * test selects that test; one outside every test selects the whole file.
  */
 export function selectLocations(
   file: string,
   source: string,
   lines: ReadonlySet<number> | 'all',
-): string[] {
+): SpecSelection {
   const declarations = findTestDeclarations(source, file);
-  if (declarations.length === 0) return [];
-  if (lines === 'all') return [file];
+  if (declarations.length === 0) return { direct: [], wholeFile: null };
+  if (lines === 'all') return { direct: [file], wholeFile: null };
   const codeLines = findCodeLines(source, file);
   const selected = new Set<number>();
+  let outsideEveryTest = false;
   for (const line of lines) {
     if (!codeLines.has(line)) continue;
     const owner = declarations.find((test) => line >= test.line && line <= test.endLine);
-    if (!owner) return [file];
-    selected.add(owner.line);
+    if (owner) selected.add(owner.line);
+    else outsideEveryTest = true;
   }
-  return [...selected].sort((a, b) => a - b).map((line) => `${file}:${line}`);
+  return {
+    direct: [...selected].sort((a, b) => a - b).map((line) => `${file}:${line}`),
+    wholeFile: outsideEveryTest ? file : null,
+  };
+}
+
+/** Every location the change reaches: whole specs where a helper changed. */
+export function reachOf(selections: readonly SpecSelection[]): string[] {
+  return selections.flatMap(({ direct, wholeFile }) => (wholeFile ? [wholeFile] : [...direct]));
+}
+
+export interface BurnInPlan {
+  readonly locations: string[];
+  /** Specs whose changes outside any test are left to the ordinary run. */
+  readonly leftToOrdinaryRun: string[];
+  /** The fewest repeats repeatEachFor may give the burned-in tests. */
+  readonly minRepeatEach: number;
+  /** Whether the change reached more tests than the budget, narrowing it. */
+  readonly narrowed: boolean;
+}
+
+/**
+ * What to burn in, given how many tests the change's whole reach lists.
+ * Within the budget, all of it, at least MIN_REPEAT_EACH times. Past it, only
+ * the tests the change added or edited, at least NARROWED_MIN_REPEAT_EACH
+ * times; a change outside a spec's tests is then treated like a change to a
+ * shared helper and left to the ordinary run.
+ */
+export function chooseLocations(
+  selections: readonly SpecSelection[],
+  reachedTests: number,
+): BurnInPlan {
+  if (reachedTests * MIN_REPEAT_EACH <= RUN_BUDGET) {
+    return {
+      locations: reachOf(selections),
+      leftToOrdinaryRun: [],
+      minRepeatEach: MIN_REPEAT_EACH,
+      narrowed: false,
+    };
+  }
+  return {
+    locations: selections.flatMap(({ direct }) => direct),
+    leftToOrdinaryRun: selections.flatMap(({ wholeFile }) => (wholeFile ? [wholeFile] : [])),
+    minRepeatEach: NARROWED_MIN_REPEAT_EACH,
+    narrowed: true,
+  };
 }
 
 function git(args: readonly string[]): { ok: boolean; stdout: string } {
@@ -290,6 +362,24 @@ function intFromEnvironment(name: string, fallback: number): number {
   return value;
 }
 
+/** How many tests the root config lists at these locations. */
+function countTests(
+  locations: readonly string[],
+  passthrough: readonly string[],
+  env: NodeJS.ProcessEnv,
+): { ok: true; tests: number } | { ok: false; status: number } {
+  const listed = spawnSync(
+    process.execPath,
+    [playwrightCli, 'test', ...locations, '--list', '--reporter=list', ...passthrough],
+    { cwd: repoRoot, env, encoding: 'utf8', windowsHide: true },
+  );
+  if (listed.status !== 0) {
+    process.stderr.write(listed.stdout + listed.stderr);
+    return { ok: false, status: listed.status ?? 1 };
+  }
+  return { ok: true, tests: Number(/^Total: (\d+) tests?\b/mu.exec(listed.stdout)?.[1] ?? 0) };
+}
+
 /**
  * Enough workers to load the machine, not so many that the browsers starve
  * past the assertion timeouts. A 4-vCPU CI runner gets 2.
@@ -307,7 +397,7 @@ export async function runBurnIn(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
-  const locations: string[] = [];
+  const selections: SpecSelection[] = [];
   for (const spec of changedSpecs(base.ref)) {
     let source: string;
     try {
@@ -315,9 +405,10 @@ export async function runBurnIn(argv: readonly string[]): Promise<number> {
     } catch {
       continue; // Renamed away or deleted in the working tree.
     }
-    locations.push(...selectLocations(spec.file, source, spec.lines));
+    selections.push(selectLocations(spec.file, source, spec.lines));
   }
-  if (locations.length === 0) {
+  const reach = reachOf(selections);
+  if (reach.length === 0) {
     process.stdout.write(`E2E burn-in: no site E2E test changed since ${base.ref}.\n`);
     return 0;
   }
@@ -325,24 +416,47 @@ export async function runBurnIn(argv: readonly string[]): Promise<number> {
   // The gate built every package before this step; skip the config's local
   // rebuild.
   const env = { ...process.env, DOCBLOCKS_E2E_PREBUILT: '1' };
-  const listed = spawnSync(
-    process.execPath,
-    [playwrightCli, 'test', ...locations, '--list', '--reporter=list', ...passthrough],
-    { cwd: repoRoot, env, encoding: 'utf8', windowsHide: true },
-  );
-  if (listed.status !== 0) {
-    process.stderr.write(listed.stdout + listed.stderr);
-    return listed.status ?? 1;
-  }
-  const listedTests = Number(/^Total: (\d+) tests?\b/mu.exec(listed.stdout)?.[1] ?? 0);
-  if (listedTests === 0) {
-    process.stdout.write(
-      `E2E burn-in: the changed specs since ${base.ref} hold no test the root config runs.\n`,
-    );
+  const noTestMessage = `E2E burn-in: the changed specs since ${base.ref} hold no test the root config runs.\n`;
+  const reached = countTests(reach, passthrough, env);
+  if (!reached.ok) return reached.status;
+  if (reached.tests === 0) {
+    process.stdout.write(noTestMessage);
     return 0;
   }
 
-  const repeatEach = intFromEnvironment('DOCBLOCKS_BURN_IN_REPEAT', repeatEachFor(listedTests));
+  const plan = chooseLocations(selections, reached.tests);
+  const { locations, leftToOrdinaryRun } = plan;
+  let listedTests = reached.tests;
+  if (plan.narrowed) {
+    process.stdout.write(
+      `E2E burn-in: the change reaches ${reached.tests} tests, more than ${RUN_BUDGET} runs can repeat ${MIN_REPEAT_EACH} times each, ` +
+        `so only the tests it added or edited are burned in, at least ${plan.minRepeatEach} times each.\n` +
+        (leftToOrdinaryRun.length > 0
+          ? 'Changes outside any test in these specs are left to the ordinary run:\n' +
+            leftToOrdinaryRun.map((file) => `  ${file}\n`).join('')
+          : ''),
+    );
+    if (locations.length === 0) {
+      process.stdout.write(
+        `E2E burn-in: no site E2E test was added or edited since ${base.ref}.\n`,
+      );
+      return 0;
+    }
+  }
+  if (leftToOrdinaryRun.length > 0) {
+    const narrowed = countTests(locations, passthrough, env);
+    if (!narrowed.ok) return narrowed.status;
+    if (narrowed.tests === 0) {
+      process.stdout.write(noTestMessage);
+      return 0;
+    }
+    listedTests = narrowed.tests;
+  }
+
+  const repeatEach = intFromEnvironment(
+    'DOCBLOCKS_BURN_IN_REPEAT',
+    repeatEachFor(listedTests, plan.minRepeatEach),
+  );
   const workers = intFromEnvironment('DOCBLOCKS_BURN_IN_WORKERS', defaultWorkers());
   process.stdout.write(
     `E2E burn-in: ${listedTests} tests x${repeatEach} with ${workers} workers, changed since ${base.ref}:\n` +
@@ -358,6 +472,8 @@ export async function runBurnIn(argv: readonly string[]): Promise<number> {
       `--repeat-each=${repeatEach}`,
       `--workers=${workers}`,
       '--retries=0',
+      // The first failure is the verdict; see the header.
+      '--max-failures=1',
       '--reporter=list',
       // Kept apart from the ordinary run's results, which the gate already
       // wrote and CI uploads alongside these.

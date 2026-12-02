@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request supersedes the run still testing the old head;
+# pushes to main are keyed by commit, so each one runs to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
     name: Build & Test
@@ -48,11 +54,11 @@ jobs:
       - name: Run canonical quality gate
         run: xvfb-run -a npm run all
 
-      # `npm run all` already runs every E2E suite on this runner, but it used
-      # to upload nothing -- so an ubuntu failure here was undiagnosable and the
-      # only reports came from the dedicated jobs below, which rerun the very
-      # same suites on the very same OS purely to produce them. Collecting the
-      # reports here is what makes that duplication removable.
+      # `npm run all` runs every E2E suite on this runner, and these are their
+      # only ubuntu reports: the separate Site E2E and VS Code Web jobs that
+      # once reran the very same suites on the very same OS, purely to upload
+      # reports, are gone, and so is the ubuntu Desktop Build leg, whose
+      # packaged smoke and filesystem tests the gate also runs.
       - name: Upload E2E diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -70,18 +76,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The cross-OS jobs below start alongside `build-and-test` rather than after
+  # it. Waiting serialized them behind a gate of an hour or more, so a
+  # Windows-only failure surfaced near the two-hour mark instead of within
+  # about fifteen minutes, and a green run took the gate plus another 40.
   desktop-build:
-    # GitHub leaves expressions in job names unresolved when a failed
-    # dependency skips the job before its matrix is expanded.
     name: Desktop Build
-    needs: build-and-test
     # A healthy run takes 10-15 minutes; cap it so a hung step cannot hold a
     # runner for the default six hours.
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # Not ubuntu: `npm run all` in `build-and-test` packages the desktop app
+      # and smokes it there under xvfb, and its unit tests include the native
+      # filesystem suite.
       matrix:
-        os: [macos-26, windows-2025-vs2026, ubuntu-24.04]
+        os: [macos-26, windows-2025-vs2026]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -108,16 +118,19 @@ jobs:
 
       # Both Mocha steps run without --exit, so a leaked native handle would
       # otherwise keep the step alive after the run; the watchdog reports it
-      # and exits.
+      # and exits. --no-config drops .mocharc.yml's spec glob and its
+      # per-test timeout with it, so the timeout is restated: Mocha's own 2s
+      # default failed a 4,500-file listing test on the Windows runner that
+      # takes 1s on a developer machine.
       - name: Run full desktop unit suite (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 10
-        run: npx mocha --no-config --require tsx --require ./packages/react/test/setup.ts --require ./packages/desktop/test/helpers/mocha-exit-watchdog.ts "packages/desktop/test/**/*.test.ts"
+        run: npx mocha --no-config --timeout 10000 --require tsx --require ./packages/react/test/setup.ts --require ./packages/desktop/test/helpers/mocha-exit-watchdog.ts "packages/desktop/test/**/*.test.ts"
 
       - name: Verify native filesystem semantics
         if: runner.os != 'Windows'
         timeout-minutes: 5
-        run: npx mocha --no-config --require tsx --require ./packages/desktop/test/helpers/mocha-exit-watchdog.ts packages/desktop/test/node-filesystem-v2.test.ts
+        run: npx mocha --no-config --timeout 10000 --require tsx --require ./packages/desktop/test/helpers/mocha-exit-watchdog.ts packages/desktop/test/node-filesystem-v2.test.ts
 
       - name: Build + package desktop (dir)
         run: npm run dist:dir -w docblocks-desktop
@@ -143,9 +156,9 @@ jobs:
           retention-days: 14
 
   desktop-e2e:
-    # Keep this static for the same pre-matrix skip behavior described above.
     name: Desktop E2E
-    needs: desktop-build
+    # Not after Desktop Build: this job builds from source itself and uses
+    # nothing that one produces, so waiting only added its 15 minutes.
     # Electron launches serially at workers=1; cap the job so a hung window
     # cannot hold a runner for the default six hours.
     timeout-minutes: 45
@@ -208,105 +221,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  e2e:
-    name: Site E2E Tests
-    runs-on: ubuntu-24.04
-    needs: build-and-test
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-
-      - name: Setup governed npm
-        uses: ./.github/actions/setup-npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-
-      - name: Run E2E tests
-        run: npm run test:e2e
-
-      - name: Run Firefox and WebKit compatibility E2E tests
-        run: npm run test:e2e:browsers
-
-      - name: Run offline PWA E2E tests
-        run: npm run test:e2e:offline
-
-      - name: Upload Playwright report
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: ${{ !cancelled() }}
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            playwright-report-offline/
-          retention-days: 14
-
-  vscode-e2e:
-    name: VS Code Web E2E Tests
-    runs-on: ubuntu-24.04
-    needs: build-and-test
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-
-      - name: Setup governed npm
-        uses: ./.github/actions/setup-npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
-
-      - name: Run VS Code Web E2E tests
-        run: npm run test:e2e:vscode
-
-      - name: Run VS Code desktop extension-host E2E tests
-        run: xvfb-run -a npm run test:e2e:vscode:desktop
-
-      - name: Upload VS Code Playwright diagnostics
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: ${{ !cancelled() }}
-        with:
-          name: vscode-playwright-diagnostics
-          path: |
-            packages/vscode/playwright-report/
-            packages/vscode/test-results/
-          if-no-files-found: ignore
-          retention-days: 14
-
   vscode-desktop-host:
-    # The Web suite above runs a browser build of VS Code and is the same on
-    # every OS, so it stays on ubuntu. This one launches a real Electron VS Code
-    # through @vscode/test-electron, where the extension host is the platform's
-    # own — file URIs, path semantics and window lifecycle all differ — so it is
-    # the suite worth paying for a second and third runner.
+    # The VS Code Web suite runs a browser build of VS Code and is the same on
+    # every OS, so it runs only in the ubuntu gate. This one launches a real
+    # Electron VS Code through @vscode/test-electron, where the extension host
+    # is the platform's own — file URIs, path semantics and window lifecycle
+    # all differ — so it is the suite worth paying for a second and third
+    # runner (the gate is the ubuntu one).
     name: VS Code Desktop Host (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    needs: build-and-test
     # A real VS Code download plus an Electron launch; cap it so a hung host
     # cannot hold a runner for the job's full default allowance.
     timeout-minutes: 30

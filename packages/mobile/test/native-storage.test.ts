@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect } from 'chai';
@@ -42,9 +42,10 @@ nativeDescribe('real mobile native storage', () => {
     processes = [];
     directories = [];
   });
-  const makeProvider = async () => {
+  const makeProvider = async (seed?: (root: string) => Promise<void>) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'docblocks-mobile-test-'));
     directories.push(directory);
+    await seed?.(directory);
     const child = spawn(harness![0], [...harness!.slice(1), directory]);
     processes.push(child);
     child.stderr.resume();
@@ -79,6 +80,45 @@ nativeDescribe('real mobile native storage', () => {
     });
   };
   defineFileSystemProviderV2Conformance('Native storage', makeProvider);
+  for (const [limit, sizes] of [
+    ['individual file', [MOBILE_STORAGE_LIMITS.fileBytes + 1]],
+    [
+      'total bytes',
+      Array.from({ length: 3 }, () => Math.floor(MOBILE_STORAGE_LIMITS.totalBytes / 3) + 1),
+    ],
+  ] as const) {
+    it(`acknowledges removal when unrelated media exceeds the ${limit} limit`, async () => {
+      const media: string[] = [];
+      const provider = await makeProvider(async (root) => {
+        for (const [i, size] of sizes.entries()) {
+          const video = path.join(root, `video-${i}.mp4`);
+          await writeFile(video, '');
+          await truncate(video, size);
+          media.push(video);
+        }
+      });
+      try {
+        const note = parseWorkspacePath('scratch.md');
+        const created = await provider.writeFile(note, new TextEncoder().encode('# Draft'));
+        const current = await provider.writeFile(note, new TextEncoder().encode('# Revised'));
+        await provider.remove(note, { expectedVersion: created.version }).then(
+          () => expect.fail('stale version accepted'),
+          (error: Error) => expect(error).to.have.property('code', 'conflict'),
+        );
+        expect((await provider.stat(note))?.version).to.equal(current.version);
+        const result = await provider.remove(note, { expectedVersion: current.version });
+        expect(result.removed).to.equal(true);
+        expect(result.version).to.be.a('string').with.length.greaterThan(0);
+        expect(await provider.stat(note)).to.equal(null);
+        expect((await provider.remove(note, { missing: 'ignore' })).removed).to.equal(false);
+        expect(await Promise.all(media.map(async (file) => (await stat(file)).size))).to.deep.equal(
+          sizes,
+        );
+      } finally {
+        await provider.dispose();
+      }
+    });
+  }
   it('round-trips multiple bridge chunks and releases transfer slots', async () => {
     const provider = await makeProvider();
     try {

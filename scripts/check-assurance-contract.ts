@@ -928,14 +928,12 @@ async function main(): Promise<void> {
   }
 
   const workflowRequirements: Readonly<Record<string, readonly string[]>> = {
+    // `all` runs every suite on ubuntu (test:e2e:all is pinned above); the
+    // rest are the macOS and Windows legs, which nothing else covers.
     '.github/workflows/ci.yml': [
       'all',
-      'test:e2e',
-      'test:e2e:browsers',
-      'test:e2e:offline',
       'test:e2e:desktop',
       'test:e2e:packaged:only',
-      'test:e2e:vscode',
       'test:e2e:vscode:desktop',
     ],
     '.github/workflows/mobile-native.yml': [

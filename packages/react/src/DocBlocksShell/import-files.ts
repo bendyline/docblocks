@@ -25,11 +25,16 @@
  *     everything it needs to tell the user what happened.
  */
 
-import type { DbkWorkspaceSnapshot, FileSystemProvider } from '@bendyline/docblocks/filesystem';
+import type {
+  FileSystemProvider,
+  FileSystemVersion,
+  WorkspacePath,
+} from '@bendyline/docblocks/filesystem';
 import {
   FsError,
   getFileSystemProviderV2,
   parseWorkspacePath,
+  workspacePathDirname,
 } from '@bendyline/docblocks/filesystem';
 import { decodeDbkWorkspace } from './dbk-import.js';
 import {
@@ -39,7 +44,12 @@ import {
   loadPageTemplateEngine,
   resolveOutsideInLayout,
 } from './outside-in-contract.js';
-import { providerEntryExists, removeProviderEntry, writeProviderText } from './provider-io.js';
+import {
+  providerEntryExists,
+  removeProviderEntry,
+  replaceReservedProviderText,
+  writeProviderText,
+} from './provider-io.js';
 import {
   BUNDLE_IMPORT_EXTENSIONS,
   extensionOfFileName,
@@ -92,14 +102,14 @@ function isAlreadyExists(error: unknown): boolean {
  * that cannot lose a race with a concurrent import of the same filename.
  */
 async function claimAvailablePath(
-  provider: FileSystemProvider,
   desiredPath: string,
-): Promise<{ path: string; renamed: boolean }> {
+  create: (path: string) => Promise<FileSystemVersion | undefined>,
+): Promise<{ path: string; renamed: boolean; version: FileSystemVersion | undefined }> {
   for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt++) {
     const candidate = attempt === 1 ? desiredPath : withCopySuffix(desiredPath, attempt);
     try {
-      await writeProviderText(provider, candidate, '', 'create');
-      return { path: candidate, renamed: attempt > 1 };
+      const version = await create(candidate);
+      return { path: candidate, renamed: attempt > 1, version };
     } catch (error: unknown) {
       if (!isAlreadyExists(error)) throw error;
     }
@@ -240,45 +250,114 @@ async function isPageTemplateFile(file: File, ext: string): Promise<boolean> {
   return engine !== null && engine.isHtmlPageTemplate(await file.text());
 }
 
-async function readImportedMarkdown(
+/** Reserve the primary name and keep every bundle write reversible until it is filled. */
+async function importBundleFile(
   file: File,
-  destPath: string,
   provider: FileSystemProvider,
-): Promise<string> {
-  const snapshot = await decodeDbkWorkspace(await file.arrayBuffer(), {
-    targetDocumentPath: destPath,
-  });
-  await writeDbkCompanions(snapshot, provider);
-  return snapshot.documentContent;
-}
+  desiredPath: string,
+): Promise<{ path: string; renamed: boolean }> {
+  const bytes = await file.arrayBuffer();
+  const v2 = getFileSystemProviderV2(provider);
+  const undo: Array<() => Promise<void>> = [];
 
-/**
- * Write a decoded DBK's *secondary* Markdown alongside the primary document.
- *
- * A `.dbk` is a workspace bundle, not a lone document: it can carry up to 255
- * further Markdown files. `decodeDbkWorkspace` has already rebased them beneath
- * `<document>_files/` -- the default `auto` layout resolves to `companion` here,
- * because a bundle's own primary path never matches the freshly claimed target
- * -- so the snapshot arrives ready to write. Returning only `documentContent`,
- * as this path used to, silently dropped every one of them while reporting the
- * drop as a complete success. (The OS-open path never had this bug: it hands
- * the whole snapshot to `replaceContents`.)
- *
- * `create` mode, like every other write here: a companion landing on a file the
- * user already has is a real conflict, and failing the import loudly beats
- * overwriting it.
- */
-async function writeDbkCompanions(
-  snapshot: DbkWorkspaceSnapshot,
-  provider: FileSystemProvider,
-): Promise<void> {
-  for (const entry of snapshot.files) {
-    // The caller writes the primary itself, onto the path it claimed.
-    if (entry.path === snapshot.targetDocumentPath) continue;
-    // Workspace DBKs are Markdown-only by contract: createDbkWorkspaceSnapshot
-    // fails the whole snapshot on a binary member, so this never skips data.
-    if (entry.kind !== 'text') continue;
-    await writeProviderText(provider, entry.path, entry.content, 'create');
+  // Try the write first. In an existing folder this avoids statting its
+  // entire subtree on a native provider. Only new directories need undoing.
+  async function createWithParents<T>(path: WorkspacePath, create: () => Promise<T>): Promise<T> {
+    try {
+      return await create();
+    } catch (error) {
+      const parent = workspacePathDirname(path);
+      if (!v2 || !parent || !(error instanceof FsError && error.code === 'not-found')) throw error;
+      await createWithParents(parent, async () => {
+        try {
+          await v2.createDirectory(parent, { mode: 'create' });
+        } catch (mkdirError) {
+          if (isAlreadyExists(mkdirError)) return;
+          throw mkdirError;
+        }
+        undo.push(async () => {
+          const current = await v2.stat(parent);
+          if (current?.kind === 'directory') {
+            await v2.remove(parent, {
+              expectedVersion: current.version,
+              missing: 'ignore',
+              recursive: false,
+            });
+          }
+        });
+      });
+      return create();
+    }
+  }
+
+  async function createText(path: string, content: string): Promise<FileSystemVersion | undefined> {
+    if (!v2) {
+      // Legacy providers create parents implicitly and expose only recursive delete.
+      // Leave those directories in place so a concurrent addition cannot be erased.
+      await writeProviderText(provider, path, content, 'create');
+      undo.push(async () => {
+        if ((await provider.readFile(path)) === content) await removeProviderEntry(provider, path);
+      });
+      return undefined;
+    }
+
+    const target = parseWorkspacePath(path);
+    const data = new TextEncoder().encode(content);
+    const created = await createWithParents(target, () =>
+      v2.writeFile(target, data, { mode: 'create', expectedVersion: null }),
+    );
+    undo.push(async () => {
+      await v2.remove(target, { expectedVersion: created.version, missing: 'ignore' });
+    });
+    return created.version;
+  }
+
+  try {
+    const claim = await claimAvailablePath(desiredPath, (path) => createText(path, ''));
+    const snapshot = await decodeDbkWorkspace(bytes, { targetDocumentPath: claim.path });
+    const companions = snapshot.files.filter((entry) => entry.path !== snapshot.targetDocumentPath);
+    for (const entry of companions) {
+      if (await providerEntryExists(provider, entry.path)) {
+        throw new FsError('already-exists', `“${entry.path}” already exists.`, {
+          operation: 'write',
+          path: entry.path,
+        });
+      }
+    }
+    for (const entry of companions) {
+      if (entry.kind !== 'text') throw new Error('Expected a Markdown document in the bundle.');
+      await createText(entry.path, entry.content);
+    }
+    await replaceReservedProviderText(
+      provider,
+      claim.path,
+      claim.version,
+      snapshot.documentContent,
+    );
+    return { path: claim.path, renamed: claim.renamed };
+  } catch (error) {
+    const failedCleanup: string[] = [];
+    for (const rollback of undo.reverse()) {
+      try {
+        await rollback();
+      } catch (cleanupError) {
+        // A concurrent edit or addition belongs to the other writer.
+        if (
+          cleanupError instanceof FsError &&
+          ['conflict', 'not-empty', 'not-found'].includes(cleanupError.code)
+        )
+          continue;
+        failedCleanup.push(
+          cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        );
+      }
+    }
+    if (failedCleanup.length) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}. Import cleanup failed: ${failedCleanup.join(', ')}`,
+      );
+    }
+    throw error;
   }
 }
 
@@ -312,18 +391,20 @@ export async function importDroppedFiles(
         result.imported.push({ source: file.name, ...imported });
         continue;
       }
-      const isBundle = BUNDLE_IMPORT_EXTENSIONS.has(ext);
-      const desiredPath = inFolder(
-        isBundle ? `${file.name.replace(/\.[^.]+$/, '')}.md` : file.name,
-      );
-      const claim = await claimAvailablePath(provider, desiredPath);
-      claimed = claim.path;
-      if (isBundle) {
-        const markdown = await readImportedMarkdown(file, claim.path, provider);
-        await writeProviderText(provider, claim.path, markdown);
-      } else {
-        await writeProviderBytes(provider, claim.path, await file.arrayBuffer(), 'upsert');
+      if (BUNDLE_IMPORT_EXTENSIONS.has(ext)) {
+        const imported = await importBundleFile(
+          file,
+          provider,
+          inFolder(`${file.name.replace(/\.[^.]+$/, '')}.md`),
+        );
+        result.imported.push({ source: file.name, ...imported });
+        continue;
       }
+      const claim = await claimAvailablePath(inFolder(file.name), (path) =>
+        writeProviderText(provider, path, '', 'create'),
+      );
+      claimed = claim.path;
+      await writeProviderBytes(provider, claim.path, await file.arrayBuffer(), 'upsert');
       result.imported.push({ source: file.name, path: claim.path, renamed: claim.renamed });
     } catch (error: unknown) {
       // The placeholder only ever exists to hold the name; a conversion that

@@ -45,8 +45,8 @@ export default defineConfig({
   },
   // Device projects are added here rather than behind a new `test:e2e:*`
   // script: scripts/check-assurance-contract.ts pins the exact suite list in
-  // two places and ci.yml mirrors it, so a new script means editing the
-  // contract and five workflow requirement lists for no added coverage.
+  // two places, so a new script means editing the contract for no added
+  // coverage.
   // `ADAPTIVE_SPECS` keeps the 1200-line app.spec.ts off the device projects
   // and keeps the desktop project off the touch-only assertions.
   projects: [
