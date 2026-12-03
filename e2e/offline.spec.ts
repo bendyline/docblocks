@@ -319,6 +319,21 @@ test.describe('DocBlocks offline (PWA)', () => {
     expect(
       precachedUrls.some((url) => /\/assets\/rnnoise-[\w-]+\.wasm$/.test(new URL(url).pathname)),
     ).toBeTruthy();
+    // Squisq's export fonts are fetched files since squisq-formats 2.8.30:
+    // the ~10 MB CJK face is the largest (closest to the per-file cap), and
+    // the Font Awesome faces are .otf, an extension the precache glob must
+    // name. Without them a Chinese PDF or an icon in a Word export needs the
+    // network.
+    expect(
+      precachedUrls.some((url) =>
+        /\/assets\/NotoSansSC-Regular-[\w-]+\.ttf$/.test(new URL(url).pathname),
+      ),
+    ).toBeTruthy();
+    expect(
+      precachedUrls.some((url) =>
+        /\/assets\/fa-solid-900-[\w-]+\.otf$/.test(new URL(url).pathname),
+      ),
+    ).toBeTruthy();
     // Both wordmarks: the boot splash and app menu pick one by color scheme.
     for (const wordmark of ['docblocks.svg', 'docblocks-dark.svg']) {
       expect(

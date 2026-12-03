@@ -113,15 +113,11 @@ assert.ok(
   assets.every((name) => !name.includes('ffmpeg-core')),
   'GPL FFmpeg engine must not enter the mobile payload.',
 );
-// Code chunks stay under 8 MB. Squisq's embedded PDF fonts (CJK ~13.4 MiB,
-// Hangul ~7.9 MiB since squisq-formats 2.8.17) are base64 font bytes, not
-// code: each loads only when a PDF export needs its glyphs, so they get their
-// own ceiling.
-const pdfFontData = /FontData\.generated-[^/]+\.js$/;
+// Code chunks stay under 8 MB. Squisq's export fonts are .ttf/.otf files
+// since squisq-formats 2.8.30, not JavaScript, so no chunk is exempt.
 for (const name of assets.filter((name) => name.endsWith('.js'))) {
   const size = statSync(path.join(mobile, 'dist/assets', name)).size;
-  const limit = pdfFontData.test(name) ? 16_000_000 : 8_000_000;
-  assert.ok(size < limit, `Oversized mobile chunk: ${name} (${size} bytes, limit ${limit})`);
+  assert.ok(size < 8_000_000, `Oversized mobile chunk: ${name} (${size} bytes, limit 8000000)`);
 }
 process.stdout.write(
   'Mobile native configuration, offline assets, fonts, notices and bundle limits passed.\n',
