@@ -6,6 +6,7 @@
  */
 
 import {
+  Fragment,
   forwardRef,
   useCallback,
   useEffect,
@@ -23,7 +24,7 @@ import {
   type FileSystemEntryMoveOptions,
 } from '@bendyline/docblocks/filesystem';
 import type { FolderKind, KindFolder } from '@bendyline/docblocks/folders';
-import { useFileTree } from './useFileTree.js';
+import { useFileTree, type FileTreeReadIssue } from './useFileTree.js';
 import { readIssueText } from './read-issue-text.js';
 import {
   FileTreeNode,
@@ -71,6 +72,7 @@ import {
   type NewFileFormat,
 } from './new-file-formats.js';
 import { NewFileFormatOptions } from './NewFileFormatOptions.js';
+import { ExplorerToolbar, type ExplorerToolbarAction } from './ExplorerToolbar.js';
 
 export type { FileExplorerSortMode } from './entry-sort.js';
 export type { NewFileFormat } from './new-file-formats.js';
@@ -159,9 +161,24 @@ function isInternalDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes(INTERNAL_DRAG_TYPE);
 }
 
+/**
+ * A way out of a read problem that the host knows and the tree does not, such
+ * as asking the browser again for a folder's access.
+ */
+export interface FileTreeIssueAction {
+  readonly label: string;
+  /** Resolves `true` when the failed listing is worth reading again. */
+  readonly run: () => Promise<boolean>;
+}
+
 export interface FileExplorerProps {
   /** The filesystem to display. */
   provider: FileSystemProvider | null;
+  /**
+   * Extra buttons beside a read problem's Retry, from the host (the shell
+   * offers Allow access / Choose folder… for a browser folder workspace).
+   */
+  issueActions?: (issue: FileTreeReadIssue) => readonly FileTreeIssueAction[];
   /**
    * The host is still opening the workspace `provider` will become. Shows
    * the loading state instead of "No files yet" before anything was read.
@@ -273,6 +290,7 @@ export interface FileExplorerProps {
 export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(function FileExplorer(
   {
     provider,
+    issueActions,
     loading = false,
     metadataRefreshKey,
     activeFilePath,
@@ -314,6 +332,33 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
 ) {
   const tree = useFileTree(provider, metadataRefreshKey, activeFilePath);
   const { childEntries, childIssues } = tree;
+  // The host's ways out of a read problem. One at a time: each may ask the
+  // browser or open a picker, and the listing is read again only after.
+  const [issueActionPending, setIssueActionPending] = useState(false);
+  const renderIssueActions = useCallback(
+    (issue: FileTreeReadIssue): ReactNode =>
+      (issueActions?.(issue) ?? []).map((action) => (
+        <Fragment key={action.label}>
+          {' '}
+          <button
+            type="button"
+            className="db-tree-error-retry"
+            disabled={issueActionPending}
+            onClick={() => {
+              setIssueActionPending(true);
+              void action
+                .run()
+                .then((retry) => (retry ? tree.retryDirectory(issue.directoryPath) : undefined))
+                .catch(() => undefined)
+                .finally(() => setIssueActionPending(false));
+            }}
+          >
+            {action.label}
+          </button>
+        </Fragment>
+      )),
+    [issueActionPending, issueActions, tree],
+  );
   const { reveal } = tree;
   // Null on surfaces without git (site, tests) — everything degrades.
   const git = useGitContext();
@@ -923,6 +968,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
                   >
                     Retry folder
                   </button>
+                  {renderIssueActions(childIssue)}
                 </div>
               ) : undefined
             }
@@ -954,8 +1000,75 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       pinnedPathSet,
       onTogglePin,
       orderedVisibleEntries,
+      renderIssueActions,
     ],
   );
+
+  // In row order. When the sidebar is too narrow for all of them, they fold
+  // into the toolbar's More menu lowest `foldOrder` first: Import, then
+  // opening the folder, Search, New Folder, and New File last.
+  const toolbarActions: ExplorerToolbarAction[] = [];
+  if (onShowSearch) {
+    toolbarActions.push({
+      id: 'search',
+      label: 'Search workspace',
+      title: searchShortcutLabel ? `Search (${searchShortcutLabel})` : 'Search',
+      icon: <SearchIcon />,
+      onSelect: () => onShowSearch(),
+      foldOrder: 3,
+    });
+  }
+  if (onOpenWorkspaceFolder) {
+    toolbarActions.push({
+      id: 'open-folder',
+      label: `Open this folder in ${currentFileManagerName()}`,
+      icon: <OpenFolderIcon />,
+      onSelect: () => onOpenWorkspaceFolder(),
+      foldOrder: 2,
+    });
+  }
+  toolbarActions.push(
+    {
+      id: 'new-folder',
+      label: 'New Folder',
+      icon: <NewFolderIcon />,
+      disabled: newItemCreationPending,
+      onSelect: () => {
+        setNewItemError(null);
+        setNewItemType('directory');
+      },
+      foldOrder: 4,
+    },
+    {
+      id: 'new-file',
+      label: 'New File',
+      icon: <NewFileIcon />,
+      disabled: newItemCreationPending,
+      onSelect: () => {
+        if (onRequestNewDocument) {
+          onRequestNewDocument(
+            tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '',
+          );
+          return;
+        }
+        setNewItemError(null);
+        setNewFileFormat(defaultNewFileFormat);
+        setNewItemType('file');
+      },
+      foldOrder: 5,
+    },
+  );
+  if (onImportFiles) {
+    toolbarActions.push({
+      id: 'import',
+      label: 'Import files',
+      title: 'Import files (or drop them on the file list)',
+      menuLabel: 'Import files…',
+      icon: <ImportFilesIcon />,
+      onSelect: () => importInputRef.current?.click(),
+      foldOrder: 1,
+    });
+  }
 
   return (
     <div
@@ -978,125 +1091,63 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       )}
 
       {/* Toolbar */}
-      <div
+      <ExplorerToolbar
         className={`db-explorer-toolbar${toolbarStart ? ' db-explorer-toolbar--workspace' : ''}`}
-      >
-        {toolbarStart ? (
-          // The host's workspace picker names the workspace itself.
-          <div className="db-explorer-workspace-controls">{toolbarStart}</div>
-        ) : (
-          // A long name is cut short; the tooltip carries all of it. In a
-          // narrow sidebar it is hidden outright, leaving the actions the room.
-          <span
-            className="db-explorer-title db-explorer-workspace-name"
-            title={workspaceName || undefined}
-          >
-            {workspaceName || 'Files'}
-          </span>
-        )}
-        <div className="db-explorer-actions">
-          <div className="db-explorer-sort-actions" role="group" aria-label="File sorting">
-            <button
-              type="button"
-              className="db-explorer-btn"
-              onClick={() => selectSortMode('name')}
-              title="Sort by name"
-              aria-label="Sort by name"
-              aria-pressed={selectedSortMode === 'name'}
+        start={
+          toolbarStart ? (
+            // The host's workspace picker names the workspace itself.
+            <div className="db-explorer-workspace-controls">{toolbarStart}</div>
+          ) : (
+            // A long name is cut short; the tooltip carries all of it. In a
+            // narrow sidebar it is hidden outright, leaving the actions the room.
+            <span
+              className="db-explorer-title db-explorer-workspace-name"
+              title={workspaceName || undefined}
             >
-              <SortByNameIcon />
-            </button>
-            <button
-              type="button"
-              className="db-explorer-btn"
-              onClick={() => selectSortMode('last-modified')}
-              title="Sort by last modified"
-              aria-label="Sort by last modified"
-              aria-pressed={selectedSortMode === 'last-modified'}
-            >
-              <SortByLastModifiedIcon />
-            </button>
-          </div>
-          <span className="db-explorer-action-divider" aria-hidden="true" />
-          {onShowSearch && (
-            <button
-              type="button"
-              className="db-explorer-btn"
-              onClick={onShowSearch}
-              title={searchShortcutLabel ? `Search (${searchShortcutLabel})` : 'Search'}
-              aria-label="Search workspace"
-            >
-              <SearchIcon />
-            </button>
-          )}
-          {onOpenWorkspaceFolder && (
-            <button
-              type="button"
-              className="db-explorer-btn"
-              onClick={onOpenWorkspaceFolder}
-              title={`Open this folder in ${currentFileManagerName()}`}
-              aria-label={`Open this folder in ${currentFileManagerName()}`}
-            >
-              <OpenFolderIcon />
-            </button>
-          )}
-          <button
-            type="button"
-            className="db-explorer-btn"
-            disabled={newItemCreationPending}
-            onClick={() => {
-              setNewItemError(null);
-              setNewItemType('directory');
-            }}
-            title="New Folder"
-            aria-label="New Folder"
-          >
-            <NewFolderIcon />
-          </button>
-          <button
-            type="button"
-            className="db-explorer-btn"
-            disabled={newItemCreationPending}
-            onClick={() => {
-              if (onRequestNewDocument) {
-                onRequestNewDocument(
-                  tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '',
-                );
-                return;
-              }
-              setNewItemError(null);
-              setNewFileFormat(defaultNewFileFormat);
-              setNewItemType('file');
-            }}
-            title="New File"
-            aria-label="New File"
-          >
-            <NewFileIcon />
-          </button>
-          {onImportFiles && (
-            <>
+              {workspaceName || 'Files'}
+            </span>
+          )
+        }
+        fixed={
+          <>
+            <div className="db-explorer-sort-actions" role="group" aria-label="File sorting">
               <button
                 type="button"
                 className="db-explorer-btn"
-                onClick={() => importInputRef.current?.click()}
-                title="Import files (or drop them on the file list)"
-                aria-label="Import files"
+                onClick={() => selectSortMode('name')}
+                title="Sort by name"
+                aria-label="Sort by name"
+                aria-pressed={selectedSortMode === 'name'}
               >
-                <ImportFilesIcon />
+                <SortByNameIcon />
               </button>
-              <input
-                ref={importInputRef}
-                type="file"
-                multiple
-                hidden
-                accept={IMPORT_ACCEPT}
-                aria-label="Choose files to import"
-                onChange={handleImportPicked}
-              />
-            </>
-          )}
-        </div>
-      </div>
+              <button
+                type="button"
+                className="db-explorer-btn"
+                onClick={() => selectSortMode('last-modified')}
+                title="Sort by last modified"
+                aria-label="Sort by last modified"
+                aria-pressed={selectedSortMode === 'last-modified'}
+              >
+                <SortByLastModifiedIcon />
+              </button>
+            </div>
+            <span className="db-explorer-action-divider" aria-hidden="true" />
+          </>
+        }
+        actions={toolbarActions}
+      />
+      {onImportFiles && (
+        <input
+          ref={importInputRef}
+          type="file"
+          multiple
+          hidden
+          accept={IMPORT_ACCEPT}
+          aria-label="Choose files to import"
+          onChange={handleImportPicked}
+        />
+      )}
 
       {onMoveToWorkspace && (
         <div className="db-transient-move">
@@ -1265,6 +1316,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
           >
             Retry
           </button>
+          {renderIssueActions(tree.rootIssue)}
         </div>
       )}
 

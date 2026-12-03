@@ -1,6 +1,7 @@
 import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import type { KindFolder } from '@bendyline/docblocks/folders';
 import { buildTaskBoard, type BoardColumn, type TaskItem } from '../Tasks/task-model.js';
+import { PlusIcon } from '../icons.js';
 import { PageFrame } from './PageFrame.js';
 import type { ShellPageContext } from './page-context.js';
 import { TaskMeta } from './TaskRow.js';
@@ -105,6 +106,7 @@ function AddToColumn({
       if (added) setText((current) => (current === value ? '' : current));
     });
   };
+  const empty = !text.trim();
   return (
     <form className="db-task-column-add" onSubmit={submit}>
       <input
@@ -117,6 +119,18 @@ function AddToColumn({
         enterKeyHint="done"
         onChange={(event) => setText(event.target.value)}
       />
+      {/* Enter does the same. A press leaves focus (and a phone's keyboard)
+          in the box, ready for the next task. */}
+      <button
+        type="submit"
+        className="db-task-column-add-btn"
+        disabled={empty}
+        title={`Add task to ${columnName(column)}`}
+        aria-label={`Add task to ${columnName(column)}`}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <PlusIcon />
+      </button>
     </form>
   );
 }
@@ -179,18 +193,9 @@ export function TasksFolderPage({
       label={`${name}, tasks`}
       wide
       singlePane={context.singlePane}
+      // Making it an ordinary folder again is in the folder's own actions
+      // menu in the file list, not on the board.
       onShowFiles={context.onShowFiles}
-      actions={
-        actions && (
-          <button
-            type="button"
-            className="db-page-link"
-            onClick={() => void actions.clearKind(`/${folder.path}`)}
-          >
-            Make an ordinary folder
-          </button>
-        )
-      }
     >
       <div className="db-task-board">
         {board.columns.map((column) => {

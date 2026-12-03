@@ -324,7 +324,9 @@
       .db-seo-bootstrap {
         box-sizing: border-box;
         display: grid;
-        grid-template-columns: 260px minmax(0, 1fr);
+        /* The app's default sidebar (SIDEBAR_WIDTH_DEFAULT), so nothing jumps
+           sideways when the shell mounts. */
+        grid-template-columns: 320px minmax(0, 1fr);
         height: 100%;
         background: var(--db-boot-bg);
         color: var(--db-boot-text);
@@ -384,8 +386,8 @@
         }
       }
 
-      /* The workspace picker leads the files toolbar, folded to its folder
-         glyph as the app shows it short of a wide sidebar. */
+      /* The workspace picker leads the files toolbar, named as the app names
+         the first workspace. */
       .db-seo-bootstrap-workspace {
         display: flex;
         flex: none;
@@ -395,12 +397,10 @@
         border: 1px solid var(--db-boot-border);
         border-radius: 4px;
         color: var(--db-boot-text-secondary);
-      }
-
-      .db-seo-bootstrap-folder {
-        width: 14px;
-        height: 14px;
-        flex: none;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0;
+        text-transform: none;
       }
 
       .db-seo-bootstrap-caret {
@@ -486,30 +486,40 @@
         font-weight: 600;
       }
 
-      .db-seo-bootstrap-tabs {
+      /* The document's name in its title field, then the one view button
+         ("Write" with its menu caret), as the toolbar opens since 2.9.0. */
+      .db-seo-bootstrap-title-group {
         display: flex;
         align-self: stretch;
         align-items: center;
-        gap: 0;
-        padding: 0 16px 0 12px;
+        gap: 10px;
+        padding: 0 14px 0 6px;
         border-right: 1px solid var(--db-boot-border-strong);
-        background: var(--db-boot-canvas);
         white-space: nowrap;
       }
 
-      .db-seo-bootstrap-tab {
-        align-self: stretch;
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        padding: 6px 14px 0;
-        border-bottom: 2px solid transparent;
+      .db-seo-bootstrap-title {
         box-sizing: border-box;
+        min-width: 90px;
+        padding: 5px 10px;
+        border: 1px solid var(--db-boot-border);
+        border-radius: 6px;
+        background: var(--db-boot-canvas);
+        color: var(--db-boot-text);
       }
 
-      .db-seo-bootstrap-tab-active {
-        border-bottom-color: var(--db-boot-text);
+      .db-seo-bootstrap-view {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         color: var(--db-boot-text);
+      }
+
+      .db-seo-bootstrap-view-icon {
+        width: 14px;
+        height: 14px;
+        flex: none;
+        opacity: 0.85;
       }
 
       .db-seo-bootstrap-tools {
@@ -643,12 +653,13 @@
           padding-right: 8px;
         }
 
-        .db-seo-bootstrap-tabs {
-          padding-inline: 6px;
+        .db-seo-bootstrap-title-group {
+          gap: 8px;
+          padding-inline: 6px 10px;
         }
 
-        .db-seo-bootstrap-tab {
-          padding-inline: 9px;
+        .db-seo-bootstrap-title {
+          min-width: 0;
         }
 
         .db-seo-bootstrap-tools .db-seo-bootstrap-tool:nth-child(n + 4) {
@@ -683,19 +694,7 @@
           </div>
           <div class="db-seo-bootstrap-files-header">
             <span class="db-seo-bootstrap-workspace" aria-hidden="true"
-              ><svg
-                class="db-seo-bootstrap-folder"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-                /></svg
-              ><svg
+              >My Documents<svg
                 class="db-seo-bootstrap-caret"
                 viewBox="0 0 10 6"
                 fill="none"
@@ -706,23 +705,33 @@
               >
                 <path d="m1 1.25 4 3.5 4-3.5" /></svg
             ></span>
-            <span class="db-seo-bootstrap-files-actions" aria-hidden="true">＋ ▯</span>
+            <span class="db-seo-bootstrap-files-actions" aria-hidden="true">⇅ ◷ ＋ ▯</span>
           </div>
           <div class="db-seo-bootstrap-file">Welcome</div>
           <div class="db-seo-bootstrap-spacer"></div>
           <nav class="db-seo-bootstrap-sidebar-nav" aria-label="DocBlocks policies">
             <a href="/docs/">Docs</a><span aria-hidden="true">·</span> <a href="/terms/">Terms</a
             ><span aria-hidden="true">·</span>
-            <a href="https://github.com/bendyline/docblocks">Issues</a>
+            <a href="https://github.com/bendyline/docblocks/issues/new">Report issue</a>
           </nav>
         </aside>
         <section class="db-seo-bootstrap-editor" aria-label="DocBlocks editor">
           <div class="db-seo-bootstrap-toolbar" aria-hidden="true">
-            <div class="db-seo-bootstrap-tabs">
-              <span class="db-seo-bootstrap-tab db-seo-bootstrap-tab-active">Write</span>
-              <span class="db-seo-bootstrap-tab">Source</span>
-              <span class="db-seo-bootstrap-tab"
-                >Slideshow<svg
+            <div class="db-seo-bootstrap-title-group">
+              <span class="db-seo-bootstrap-title">Welcome</span>
+              <span class="db-seo-bootstrap-view"
+                ><svg
+                  class="db-seo-bootstrap-view-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 2v6h6M8 13h8M8 17h5" /></svg
+                >Write<svg
                   class="db-seo-bootstrap-caret"
                   viewBox="0 0 10 6"
                   fill="none"
@@ -730,17 +739,17 @@
                   stroke-width="1.4"
                   stroke-linecap="round"
                   stroke-linejoin="round"
-                  aria-hidden="true"
                 >
                   <path d="m1 1.25 4 3.5 4-3.5" /></svg
               ></span>
             </div>
             <div class="db-seo-bootstrap-tools">
+              <span class="db-seo-bootstrap-tool">&#8630;</span>
+              <span class="db-seo-bootstrap-tool">&#8631;</span>
+              <span class="db-seo-bootstrap-tool">&#xFF0B;</span>
               <span class="db-seo-bootstrap-tool"><strong>B</strong></span>
               <span class="db-seo-bootstrap-tool"><em>I</em></span>
               <span class="db-seo-bootstrap-tool">H1</span>
-              <span class="db-seo-bootstrap-tool">&#9776;</span>
-              <span class="db-seo-bootstrap-tool">&#9673;</span>
             </div>
             <span class="db-seo-bootstrap-toolbar-spacer"></span>
             <span class="db-seo-bootstrap-export">

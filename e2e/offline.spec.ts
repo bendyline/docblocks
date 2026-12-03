@@ -312,9 +312,13 @@ test.describe('DocBlocks offline (PWA)', () => {
         new URL(url).pathname.endsWith('/harper/harper_wasm_slim_bg.wasm'),
       ),
     ).toBeTruthy();
-    // Media edits (audio cleanup) render in a worker that carries RNNoise
-    // (~5 MB); without it, cleanup would need the network on a plane.
+    // Media edits (audio cleanup) render in a worker, and RNNoise ships beside
+    // it as its own WASM (Squisq's rnnoiseWasmPlugin); without both, cleanup
+    // would need the network on a plane.
     expect(precachedUrls.some((url) => /mediaEdit\.worker/.test(url))).toBeTruthy();
+    expect(
+      precachedUrls.some((url) => /\/assets\/rnnoise-[\w-]+\.wasm$/.test(new URL(url).pathname)),
+    ).toBeTruthy();
     // Both wordmarks: the boot splash and app menu pick one by color scheme.
     for (const wordmark of ['docblocks.svg', 'docblocks-dark.svg']) {
       expect(

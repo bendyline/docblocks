@@ -10,7 +10,7 @@ function fakePlugin(display: 'granted' | 'denied' | 'prompt' = 'prompt') {
   const calls: string[] = [];
   let pending: Array<{ id: number }> = [{ id: 7 }];
   let tap: ((action: { notification: { extra?: unknown } }) => void) | null = null;
-  const scheduled: Array<{ id: number; title: string; extra?: Record<string, string> }> = [];
+  const scheduled: Parameters<LocalNotificationsPlugin['schedule']>[0]['notifications'] = [];
   const plugin: LocalNotificationsPlugin = {
     checkPermissions: async () => ({ display }),
     requestPermissions: async () => {
@@ -58,6 +58,19 @@ describe('mobile reminders', () => {
     expect(fake.scheduled.map((entry) => entry.title)).to.deep.equal(['Call Priya']);
     expect(fake.scheduled[0]?.id).to.equal(notificationId('a'));
     expect(fake.scheduled[0]?.extra).to.deep.equal({ workspaceId: 'w1', path: 'Tasks/a.md' });
+  });
+
+  it('schedules inexact alarms that still fire while the phone idles', async () => {
+    // Exact alarms would send the person to Android's "Alarms & reminders"
+    // settings on every sync until they allowed them.
+    const fake = fakePlugin('granted');
+    const notifications = createMobileNotifications(fake.plugin, () => undefined);
+    const soon = new Date(Date.now() + 3_600_000).toISOString();
+    await notifications.syncReminders([
+      { id: 'a', at: soon, title: 'Call Priya', body: '', workspaceId: 'w1', path: 'Tasks/a.md' },
+    ]);
+    expect(fake.scheduled[0]?.isExactNotification).to.equal(false);
+    expect(fake.scheduled[0]?.schedule.allowWhileIdle).to.equal(true);
   });
 
   it('opens the document a tapped reminder names, and nothing for a malformed one', () => {

@@ -16,7 +16,9 @@ export const SITE_PRECACHE_MAX_BYTES = 18 * 1024 * 1024;
  * RNNoise engine (~4.8 MiB, WASM embedded) ships inside the media-edit worker,
  * which must be one IIFE-capable bundle for the VS Code webview, and again as
  * the lazy chunk behind the main-thread fallback used when a worker cannot
- * start.
+ * start. Since 2026-12-02 the site builds with Squisq's `rnnoiseWasmPlugin`:
+ * RNNoise ships once, as `rnnoise.wasm` (~3.4 MiB), and the worker shrank
+ * from ~5.1 to ~0.5 MiB (total measured 99.29 MiB).
  *
  * Raised by 4 MiB for the full Squisq player, measured 77.9 MiB: a rendered
  * HTML export of a document with a Mermaid diagram (which AI illustrations

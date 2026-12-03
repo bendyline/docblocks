@@ -28,6 +28,12 @@ assert.doesNotMatch(
   read('android/app/src/main/AndroidManifest.xml'),
   /MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|usesCleartextTraffic="true"/,
 );
+// The local notifications plugin's manifest brings SCHEDULE_EXACT_ALARM; reminders
+// are inexact (src/notifications.ts), so the app's manifest removes it from the merge.
+assert.match(
+  read('android/app/src/main/AndroidManifest.xml'),
+  /<uses-permission android:name="android\.permission\.SCHEDULE_EXACT_ALARM" tools:node="remove" \/>/,
+);
 const infoPlist = read('ios/App/App/Info.plist');
 assert.match(infoPlist, /net.daringfireball.markdown/);
 // Files shows device storage as On My iPhone › DocBlocks and the container as iCloud Drive › DocBlocks.

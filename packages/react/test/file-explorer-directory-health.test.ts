@@ -145,4 +145,76 @@ describe('FileExplorer directory health', () => {
       await provider.v2.dispose();
     }
   });
+  it('offers the host’s ways out of a read problem and reads again after one', async () => {
+    const provider = new MemoryFileSystemProvider('health', 'Health');
+    await provider.v2.writeFile(parseWorkspacePath('notes.md'), new TextEncoder().encode('n'), {
+      mode: 'create',
+    });
+    const readDirectory = provider.v2.readDirectory.bind(provider.v2);
+    let denied = true;
+    provider.v2.readDirectory = async (path) => {
+      if (denied) {
+        throw new FsError('permission-denied', 'NotAllowedError', { operation: 'list', path });
+      }
+      return readDirectory(path);
+    };
+    const offered: string[] = [];
+    const ran: string[] = [];
+    const issueActions = (issue: { readonly code: string }) => {
+      offered.push(issue.code);
+      return [
+        {
+          label: 'Allow access',
+          run: async () => {
+            ran.push('allow');
+            denied = false;
+            return true;
+          },
+        },
+        {
+          label: 'Choose folder…',
+          run: async () => {
+            ran.push('choose');
+            return false;
+          },
+        },
+      ];
+    };
+
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(FileExplorer, { provider, issueActions }));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      const alert = container.querySelector('.db-file-explorer > .db-tree-error');
+      expect(alert?.textContent).to.include(
+        "DocBlocks doesn't have permission to open this workspace.",
+      );
+      const labels = [...(alert?.querySelectorAll('button') ?? [])].map((b) => b.textContent);
+      expect(labels).to.deep.equal(['Retry', 'Allow access', 'Choose folder…']);
+      expect(offered).to.include('permission-denied');
+
+      const allow = [...(alert?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+        (b) => b.textContent === 'Allow access',
+      );
+      await act(async () => {
+        allow?.click();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(ran).to.deep.equal(['allow']);
+      expect(container.querySelector('.db-file-explorer > .db-tree-error')).to.equal(null);
+      expect(
+        [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].map(
+          (r) => r.dataset.path,
+        ),
+      ).to.include('notes.md');
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      await provider.v2.dispose();
+    }
+  });
 });

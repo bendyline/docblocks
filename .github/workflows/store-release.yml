@@ -1072,6 +1072,25 @@ jobs:
             echo "$1" >> "$GITHUB_STEP_SUMMARY"
           }
 
+          # Sets submission and submission_id to the flight's uncommitted
+          # submission, when it has one. A new flight starts with one, and the
+          # API refuses to create another (409 InvalidState) until it is
+          # committed or deleted, while deleting a flight's only submission
+          # deletes the flight. So an uncommitted submission is filled in,
+          # never replaced.
+          use_uncommitted() {
+            local id state
+            id="$(api GET "flights/$flight_id" | jq -r '.pendingFlightSubmission.id // empty')"
+            [ -n "$id" ] || return 0
+            state="$(api GET "flights/$flight_id/submissions/$id")"
+            case "$(jq -r '.status // "unknown"' <<< "$state")" in
+              None|PendingCommit)
+                submission="$state"
+                submission_id="$id"
+                ;;
+            esac
+          }
+
           find_or_create_flight
           flight="$(api GET "flights/$flight_id")"
           published_id="$(jq -r '.lastPublishedFlightSubmission.id // empty' <<< "$flight")"
@@ -1083,18 +1102,27 @@ jobs:
               exit 0
             fi
           fi
+          submission=
+          submission_id=
           if [ -n "$pending_id" ]; then
-            submission="$(api GET "flights/$flight_id/submissions/$pending_id")"
-            status="$(jq -r '.status // "unknown"' <<< "$submission")"
+            pending="$(api GET "flights/$flight_id/submissions/$pending_id")"
+            status="$(jq -r '.status // "unknown"' <<< "$pending")"
             case "$status" in
-              None|PendingCommit|Canceled|CommitFailed|PreProcessingFailed|CertificationFailed|ReleaseFailed|PublishFailed)
-                echo "Replacing the flight's unfinished submission ($status)."
-                api DELETE "flights/$flight_id/submissions/$pending_id"
-                # Deleting a flight's only submission deletes the flight with it.
+              None|PendingCommit)
+                echo "Filling in the flight's uncommitted submission."
+                submission="$pending"
+                submission_id="$pending_id"
+                ;;
+              Canceled|CommitFailed|PreProcessingFailed|CertificationFailed|ReleaseFailed|PublishFailed)
+                echo "Replacing the flight's failed submission ($status)."
+                api DELETE "flights/$flight_id/submissions/$pending_id" > /dev/null
+                # When that was the flight's only submission, the flight went
+                # with it, and the new one starts with an uncommitted submission.
                 find_or_create_flight
+                use_uncommitted
                 ;;
               *)
-                if has_this_build <<< "$submission"; then
+                if has_this_build <<< "$pending"; then
                   report "\`$VERSION\` is already submitted to the **Microsoft Store flight** ($status)."
                   exit 0
                 fi
@@ -1104,14 +1132,19 @@ jobs:
             esac
           fi
 
-          submission="$(api POST "flights/$flight_id/submissions")"
-          submission_id="$(jq -er .id <<< "$submission")"
+          if [ -z "$submission_id" ]; then
+            submission="$(api POST "flights/$flight_id/submissions")"
+            submission_id="$(jq -er .id <<< "$submission")"
+          fi
           upload_url="$(jq -er .fileUploadUrl <<< "$submission")"
           echo "::add-mask::$upload_url"
-          # A new submission copies the last one: replace every package it lists.
+          # A submission starts as a copy of the last one: replace every package
+          # it lists. Entries still PendingUpload were never uploaded (a run that
+          # stopped before its commit); they are dropped, and this build's
+          # packages are listed afresh.
           jq --arg x64 "$X64_PACKAGE" --arg arm64 "$ARM64_PACKAGE" --arg notes "$NOTES" '{
             flightPackages: (
-              [.flightPackages[]? | {id, fileName, fileStatus: "PendingDelete", minimumDirectXVersion, minimumSystemRam}]
+              [.flightPackages[]? | select(.fileStatus != "PendingUpload") | {id, fileName, fileStatus: "PendingDelete", minimumDirectXVersion, minimumSystemRam}]
               + [$x64, $arm64 | {fileName: ., fileStatus: "PendingUpload", minimumDirectXVersion: "None", minimumSystemRam: "None"}]
             ),
             packageDeliveryOptions,

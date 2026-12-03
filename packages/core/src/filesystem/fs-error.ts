@@ -232,6 +232,18 @@ export function isQuotaExceededError(error: unknown): boolean {
   return getErrorStringField(error, 'name') === 'QuotaExceededError';
 }
 
+/**
+ * Whether storage refused the operation: a browser grant that lapsed, an OS
+ * permission, or a file another program holds locked. Recognises FsErrors in
+ * either form and raw DOMExceptions from browser handles.
+ */
+export function isPermissionDeniedError(error: unknown): boolean {
+  if (error instanceof FsError) return error.code === 'permission-denied';
+  if (isSerializedFsError(error)) return error.code === 'permission-denied';
+  const name = getErrorStringField(error, 'name');
+  return name !== null && mapDomExceptionToFsErrorCode(name) === 'permission-denied';
+}
+
 function getErrorStringField(error: unknown, key: 'name' | 'message' | 'code'): string | null {
   if (!error || typeof error !== 'object') return null;
   const value = (error as Record<string, unknown>)[key];

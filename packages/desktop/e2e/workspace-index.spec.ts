@@ -33,7 +33,13 @@ test('keeps a persistent index across relaunch and ranks passages', async ({
   );
   fs.writeFileSync(
     path.join(workspaceDir, 'kitchen.md'),
-    '# Kitchen\n\nRoast the tomatoes slowly with garlic.\n',
+    '# Kitchen\n\n## Roasting {[content]}\n\nRoast the **tomatoes** slowly with [garlic](https://example.com/garlic).\n',
+  );
+  // A chat Ask saved: titled by its file, not by its `## You` heading.
+  fs.mkdirSync(path.join(workspaceDir, 'Chats'), { recursive: true });
+  fs.writeFileSync(
+    path.join(workspaceDir, 'Chats', 'What did I decide about the hotel.md'),
+    '## You\n\nWhat did I decide about the hotel?\n\n## AI\n\nThe Panama Hotel.\n',
   );
 
   const first = await launchApp();
@@ -48,6 +54,11 @@ test('keeps a persistent index across relaunch and ranks passages', async ({
   await expect(results.locator('.db-search-document', { hasText: 'Garden pests' })).toBeVisible({
     timeout: 30_000,
   });
+  await input.fill('Panama');
+  await expect(results.locator('.db-search-document').first()).toContainText(
+    'What did I decide about the hotel',
+    { timeout: 30_000 },
+  );
 
   const best = first.window.getByRole('button', { name: 'Best matches' });
   await best.click();
@@ -56,6 +67,10 @@ test('keeps a persistent index across relaunch and ranks passages', async ({
   await expect(results.locator('.db-search-document').first()).toContainText('Kitchen', {
     timeout: 30_000,
   });
+  // The passage reads as the note does, without its Markdown.
+  await expect(results.locator('.db-search-snippet').first()).toHaveText(
+    'Roast the tomatoes slowly with garlic.',
+  );
   await expect(first.window.locator('.db-search-status')).toContainText('best first');
   await first.close();
 

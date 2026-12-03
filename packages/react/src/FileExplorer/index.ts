@@ -3,6 +3,7 @@ export type {
   FileExplorerHandle,
   FileExplorerProps,
   FileExplorerSortMode,
+  FileTreeIssueAction,
   FileTreeChange,
   FileTreeMutationHandler,
   NewFileFormat,

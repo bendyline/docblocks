@@ -62,7 +62,8 @@ else:
         # Android 13 and later show no notification without it; the plugin's manifest supplies it.
         assert b'POST_NOTIFICATIONS' in manifest or 'POST_NOTIFICATIONS'.encode('utf-16le') in manifest, 'Missing POST_NOTIFICATIONS for reminders'
         # AAPT binary XML and bundle protobuf retain string values in UTF-8 or UTF-16.
-        for forbidden in ['MANAGE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'com.bendyline.docblocks.mobile.tests']:
+        # Reminders are inexact (src/notifications.ts): no exact-alarm permission, which Play restricts (USE_) or the person must grant (SCHEDULE_).
+        for forbidden in ['MANAGE_EXTERNAL_STORAGE', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'SCHEDULE_EXACT_ALARM', 'USE_EXACT_ALARM', 'com.bendyline.docblocks.mobile.tests']:
             assert forbidden.encode() not in manifest and forbidden.encode('utf-16le') not in manifest, forbidden
 assert config['appId'] == 'com.bendyline.docblocks'
 assert 'url' not in config.get('server', {}) and not config.get('server', {}).get('allowNavigation')

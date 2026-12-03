@@ -5,8 +5,26 @@ import {
   fsErrorFromUnknown,
   isSerializedFsError,
   isQuotaExceededError,
+  isPermissionDeniedError,
   serializeFsError,
 } from '@bendyline/docblocks/filesystem';
+
+describe('isPermissionDeniedError', () => {
+  it('detects permission-denied FsErrors in either form', () => {
+    const denied = new FsError('permission-denied', 'access lapsed');
+    expect(isPermissionDeniedError(denied)).to.equal(true);
+    expect(isPermissionDeniedError(serializeFsError(denied))).to.equal(true);
+    expect(isPermissionDeniedError(new FsError('io', 'other'))).to.equal(false);
+  });
+
+  it('detects raw DOMException refusals from browser handles', () => {
+    expect(isPermissionDeniedError({ name: 'NotAllowedError', message: 'no' })).to.equal(true);
+    expect(isPermissionDeniedError({ name: 'SecurityError', message: 'no' })).to.equal(true);
+    expect(isPermissionDeniedError({ name: 'NotFoundError', message: 'gone' })).to.equal(false);
+    expect(isPermissionDeniedError(new Error('plain'))).to.equal(false);
+    expect(isPermissionDeniedError(null)).to.equal(false);
+  });
+});
 
 describe('isQuotaExceededError', () => {
   it('detects typed FsError quota codes', () => {

@@ -14,8 +14,9 @@
  *   npm run ux:crawl -- --affordances     # click every control; contact sheet
  *   npm run ux:crawl -- --pages           # every static page × 7 profiles; downloads
  *   npm run ux:crawl -- --journey         # author a document like a new user; modes, exports
+ *   npm run ux:crawl -- --organize        # gallery, paste, rename, Home, Tasks, journal, Quick Jot
  *   npm run ux:crawl -- --scale           # isolated editor typing/load benchmark
- *   npm run ux:crawl -- --all             # crawl, pages, affordances, review, journey into one folder
+ *   npm run ux:crawl -- --all             # crawl, pages, affordances, review, journey, organize
  *   LIVE_UX_BASE_URL=https://docblocks.com npm run ux:crawl   # the live site
  *   LIVE_UX_BASE_URL=https://docblocks.com npm run ux:crawl -- --all reports/teardown
  *
@@ -33,6 +34,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const sitePackageRoot = path.join(repoRoot, 'packages', 'site');
 const crawlEntry = path.join(repoRoot, 'e2e', 'live-ux-crawl.ts');
 const journeyEntry = path.join(repoRoot, 'e2e', 'site-journey-review.ts');
+const organizeEntry = path.join(repoRoot, 'e2e', 'site-organize-review.ts');
 /**
  * The teardown `--all` runs, in order, each into a subfolder of one output
  * directory. Scale is left out: its typing timings need an otherwise idle
@@ -48,6 +50,7 @@ const ALL_DRIVERS = [
   ['affordances', path.join(repoRoot, 'e2e', 'site-affordance-crawl.ts')],
   ['review', path.join(repoRoot, 'e2e', 'site-ship-review.ts')],
   ['journey', journeyEntry],
+  ['organize', organizeEntry],
 ] as const;
 
 // Distinct from the site dev server (5220), the desktop dev server (5221), and
@@ -127,10 +130,11 @@ async function main(): Promise<void> {
   const pages = passThrough.includes('--pages');
   const scale = passThrough.includes('--scale');
   const journey = passThrough.includes('--journey');
+  const organize = passThrough.includes('--organize');
   const all = passThrough.includes('--all');
-  if ([review, affordances, pages, scale, journey, all].filter(Boolean).length > 1) {
+  if ([review, affordances, pages, scale, journey, organize, all].filter(Boolean).length > 1) {
     throw new Error(
-      'Choose one of --review, --affordances, --pages, --journey, --scale, or --all.',
+      'Choose one of --review, --affordances, --pages, --journey, --organize, --scale, or --all.',
     );
   }
   const entry = review
@@ -141,9 +145,11 @@ async function main(): Promise<void> {
         ? path.join(repoRoot, 'e2e', 'site-pages-crawl.ts')
         : journey
           ? journeyEntry
-          : scale
-            ? path.join(repoRoot, 'e2e', 'site-scale-review.ts')
-            : crawlEntry;
+          : organize
+            ? organizeEntry
+            : scale
+              ? path.join(repoRoot, 'e2e', 'site-scale-review.ts')
+              : crawlEntry;
   const crawlArgs = passThrough.filter(
     (argument) =>
       ![
@@ -152,6 +158,7 @@ async function main(): Promise<void> {
         '--affordances',
         '--pages',
         '--journey',
+        '--organize',
         '--scale',
         '--all',
       ].includes(argument),

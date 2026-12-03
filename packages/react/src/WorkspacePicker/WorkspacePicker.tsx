@@ -22,8 +22,13 @@ function isNativeFileSystemSupported(): boolean {
 export interface WorkspacePickerProps {
   /** Currently active workspace id. */
   activeWorkspaceId: string | null;
-  /** Called when the user picks a different workspace. */
-  onSelect: (descriptor: WorkspaceDescriptor) => void;
+  /**
+   * Called when the user picks a different workspace. Return (or resolve
+   * to) `false` when it did not open: the picker marks a workspace as
+   * recently used only after it opened, so a folder that failed is not the
+   * one tried first next time.
+   */
+  onSelect: (descriptor: WorkspaceDescriptor) => void | boolean | Promise<void | boolean>;
   /** Called when the user chooses "Open Folder" (native FS). */
   onOpenFolder: () => void;
   /**
@@ -240,9 +245,13 @@ export function WorkspacePicker({
 
   const handleSelect = useCallback(
     async (ws: WorkspaceDescriptor) => {
-      await touchWorkspace(ws.id);
-      onSelect(ws);
+      // A failed switch (false, or a rejection) leaves recency alone.
+      const opened = Promise.resolve(onSelect(ws)).then(
+        (result) => result !== false,
+        () => false,
+      );
       setIsOpen(false);
+      if (await opened) await touchWorkspace(ws.id).catch(() => undefined);
     },
     [onSelect],
   );

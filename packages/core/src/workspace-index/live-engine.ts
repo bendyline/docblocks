@@ -2,6 +2,7 @@ import { tryParseFileSystemVersion } from '../filesystem/v2.js';
 import type { WorkspacePath } from '../filesystem/workspace-path.js';
 import { DOCUMENT_ANALYZER_REVISION, analyzeDocumentBytes } from './analyze.js';
 import type { StoredDocument, WorkspaceIndexEngine } from './engine.js';
+import { readablePassageSnippet } from './passage-snippet.js';
 import type { SearchText } from './search-text.js';
 import { buildLiteralMatcher, searchDocuments, type SearchableDocument } from './search.js';
 import type {
@@ -296,10 +297,20 @@ export function createLiveIndexEngine(
         text && live.passageTexts
           ? live.passageTexts(hits.flatMap((hit) => (hit.chunk === undefined ? [] : [hit.chunk])))
           : null;
+      // Each document's rendered lines, read once for all its passages.
+      const rendered = new Map<string, SearchText | null>();
+      const renderedText = (path: string): SearchText | null => {
+        if (!rendered.has(path)) {
+          rendered.set(path, searchTextOf(decodePayload(live.get(path)?.payload)));
+        }
+        return rendered.get(path) ?? null;
+      };
       return hits.map(({ chunk, similarity, arms, ...hit }): WorkspacePassageHit => {
         const passage = chunk === undefined ? undefined : texts?.get(chunk);
         return {
           ...hit,
+          // The index quotes the Markdown; the panel shows the text as it reads.
+          ...readablePassageSnippet(hit, renderedText(hit.path)),
           ...(arms?.vector !== undefined || similarity !== undefined ? { meaning: true } : {}),
           ...(similarity !== undefined ? { similarity } : {}),
           ...(passage !== undefined ? { text: passage.slice(0, MAX_PASSAGE_TEXT) } : {}),

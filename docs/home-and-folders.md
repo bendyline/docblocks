@@ -49,8 +49,9 @@ folder when it holds `<folder>/.docblocks/folder.json`:
 
 - The file sits inside the folder it describes, so the folder keeps its kind
   when it is moved, zipped, synced or opened as a workspace of its own.
-  Deleting the file (or "Make an ordinary folder") turns it back into an
-  ordinary folder; nothing in it moves.
+  Deleting the file (or "Make an ordinary folder" in the folder's actions
+  menu in the file list) turns it back into an ordinary folder; nothing in it
+  moves.
 - It is parsed as `unknown` with the exact v1 shape. A newer version or an
   unknown kind is reported as unsupported and the folder behaves as an
   ordinary one; a file that cannot be read keeps the kind it last had.
@@ -375,10 +376,14 @@ channel when one is chosen. Reminders are off until turned on from Home.
   plugin release that changes the calls DocBlocks makes fails the typecheck.
   Android shows reminders with `ic_stat_docblocks` (the "D" as a silhouette).
   A tap that launches the app is held until the shell listens for it.
-  On Android 14 and later exact alarms are off unless the person allows them,
-  and the plugin then schedules inexact ones, which can arrive some minutes
-  late. `verify-package.py` fails a store build that lacks the plugin or, on
-  Android, `POST_NOTIFICATIONS`.
+  Android reminders are inexact alarms that still fire while the phone idles
+  (`isExactNotification: false`), so one can arrive some minutes late. Exact,
+  the plugin's default, opens the system "Alarms & reminders" settings on
+  every schedule until the person allows exact alarms (off by default on
+  Android 14 and later), and reminders are scheduled at each launch. The app's
+  manifest removes the plugin's `SCHEDULE_EXACT_ALARM` to match.
+  `verify-package.py` fails a store build that lacks the plugin or, on
+  Android, `POST_NOTIFICATIONS`, or that carries an exact-alarm permission.
 - **Limit:** a device reminds only about tasks it has seen. A task added on
   another device is reminded about after it syncs and DocBlocks next runs.
 
