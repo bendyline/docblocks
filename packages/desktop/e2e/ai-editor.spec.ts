@@ -942,10 +942,23 @@ test('AI rewrite shows prefill and token activity, and Stop works before text ar
       await openAiMenuItem(window, 'Rewrite selection…');
       const dialog = window.getByRole('dialog', { name: 'Rewrite with AI' });
       const selection = dialog.locator('.db-ai-selection-preview blockquote');
-      for (const side of ['top', 'right', 'bottom', 'left']) {
-        await expect(selection).toHaveCSS(`border-${side}-style`, 'solid');
-        await expect(selection).toHaveCSS(`border-${side}-width`, '1px');
-      }
+      // A solid 1px frame on every side. Chromium draws borders in whole device
+      // pixels, so at a fractional Windows scale 1px measures less (0.666667px
+      // at 150%); compare against that hairline, which is exactly 1px at 100%.
+      await expect
+        .poll(() =>
+          selection.evaluate((element) => {
+            const style = getComputedStyle(element);
+            const ratio = globalThis.devicePixelRatio;
+            const hairline = Math.max(1, Math.floor(ratio)) / ratio;
+            return ['top', 'right', 'bottom', 'left'].map((side) => {
+              const width = parseFloat(style.getPropertyValue(`border-${side}-width`));
+              const measured = Math.abs(width - hairline) < 0.001 ? '1px' : `${width}px`;
+              return `${side} ${style.getPropertyValue(`border-${side}-style`)} ${measured}`;
+            });
+          }),
+        )
+        .toEqual(['top solid 1px', 'right solid 1px', 'bottom solid 1px', 'left solid 1px']);
       await dialog.getByRole('button', { name: 'Generate' }).click();
       await expect(dialog.getByRole('progressbar')).toHaveAttribute('value', '50');
       await expect(dialog.getByRole('status')).toContainText('Processing input (prefill)… 50%');

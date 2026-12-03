@@ -312,9 +312,28 @@ test.describe('DocBlocks offline (PWA)', () => {
         new URL(url).pathname.endsWith('/harper/harper_wasm_slim_bg.wasm'),
       ),
     ).toBeTruthy();
-    // Media edits (audio cleanup) render in a worker that carries RNNoise
-    // (~5 MB); without it, cleanup would need the network on a plane.
+    // Media edits (audio cleanup) render in a worker, and RNNoise ships beside
+    // it as its own WASM (Squisq's rnnoiseWasmPlugin); without both, cleanup
+    // would need the network on a plane.
     expect(precachedUrls.some((url) => /mediaEdit\.worker/.test(url))).toBeTruthy();
+    expect(
+      precachedUrls.some((url) => /\/assets\/rnnoise-[\w-]+\.wasm$/.test(new URL(url).pathname)),
+    ).toBeTruthy();
+    // Squisq's export fonts are fetched files since squisq-formats 2.8.30:
+    // the ~10 MB CJK face is the largest (closest to the per-file cap), and
+    // the Font Awesome faces are .otf, an extension the precache glob must
+    // name. Without them a Chinese PDF or an icon in a Word export needs the
+    // network.
+    expect(
+      precachedUrls.some((url) =>
+        /\/assets\/NotoSansSC-Regular-[\w-]+\.ttf$/.test(new URL(url).pathname),
+      ),
+    ).toBeTruthy();
+    expect(
+      precachedUrls.some((url) =>
+        /\/assets\/fa-solid-900-[\w-]+\.otf$/.test(new URL(url).pathname),
+      ),
+    ).toBeTruthy();
     // Both wordmarks: the boot splash and app menu pick one by color scheme.
     for (const wordmark of ['docblocks.svg', 'docblocks-dark.svg']) {
       expect(

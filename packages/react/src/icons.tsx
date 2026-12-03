@@ -45,6 +45,7 @@ import {
   Paperclip,
   Pencil,
   Pin,
+  Plus,
   Presentation,
   Search,
   Settings2,
@@ -325,4 +326,9 @@ export function PreviousIcon() {
 
 export function NextIcon() {
   return <ShellIcon icon={ChevronRight} />;
+}
+
+/** Commit what was typed as a new item, such as a task added to a list. */
+export function PlusIcon() {
+  return <ShellIcon icon={Plus} />;
 }

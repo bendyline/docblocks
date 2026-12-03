@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { rnnoiseWasmPlugin } from '@bendyline/squisq-video-react/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 import docblocksPackage from '../core/package.json';
@@ -214,6 +215,11 @@ export default defineConfig({
     serveStaticDirectoryIndexes(),
     harperWasmPlugin(),
     ironCalcWasmPlugin(),
+    // RNNoise (audio cleanup) as one emitted rnnoise.wasm, fetched only when
+    // a clip is denoised. Without it the 3.6 MB WASM rides inside the
+    // media-edit worker as 4.8 MB of base64, so the clip editor's waveform
+    // waited seconds (tens on a first visit) for a model it never uses.
+    rnnoiseWasmPlugin(),
     thirdPartyComponentManifestPlugin(),
     react({ exclude: linkedSquisqDistJavaScript }),
     docblocksPwa(),
@@ -327,6 +333,8 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
+    // The media-edit worker imports RNNoise statically; see `plugins`.
+    plugins: () => [rnnoiseWasmPlugin()],
   },
   server: {
     port: 5220,

@@ -10,7 +10,7 @@
  * shell makes.
  */
 
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useEditorContext } from '@bendyline/squisq-editor-react';
 import { parseFrontmatter, splitFrontmatterBlock } from '@bendyline/squisq/markdown';
 import {
@@ -26,6 +26,7 @@ import {
   type RepeatRule,
 } from '@bendyline/docblocks/properties';
 import { offersListChoice, type StripTask } from './list-choice.js';
+import { useFieldLayout } from './field-layout.js';
 
 export type { StripTask } from './list-choice.js';
 
@@ -104,7 +105,13 @@ export function DocumentPropertiesStrip({
   useEffect(() => setTagsText((properties.tags ?? []).join(', ')), [properties.tags]);
   useEffect(() => setCategoryText(properties.category ?? ''), [properties.category]);
 
-  if (!forceOpen && !task && !hasAny(properties)) return null;
+  const shown = forceOpen || Boolean(task) || hasAny(properties);
+  const showList = Boolean(task && offersListChoice(task));
+  const showHide = forceOpen && !task && !hasAny(properties);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const layout = useFieldLayout(fieldsRef, `${shown} ${showList} ${showHide}`);
+
+  if (!shown) return null;
 
   const apply = async (patch: DocumentPropertiesPatch) => {
     setProblem(null);
@@ -149,119 +156,123 @@ export function DocumentPropertiesStrip({
 
   return (
     <form className="db-properties" aria-label="Document details" onSubmit={submit}>
-      <label className="db-properties-done">
-        <input
-          type="checkbox"
-          className="db-task-check"
-          checked={done}
-          disabled={busy}
-          onChange={toggleDone}
-        />
-        Done
-      </label>
-
-      <label className="db-properties-field">
-        <span className="db-properties-label">Due</span>
-        <input
-          type="date"
-          className="db-properties-input"
-          aria-label="Due date"
-          value={due ? dueDate(due) : ''}
-          onChange={(event) => {
-            const day = event.target.value;
-            const time = due ? dueTime(due) : null;
-            void apply({ due: day ? (time ? `${day}T${time}` : day) : null });
-          }}
-        />
-      </label>
-
-      <label className="db-properties-field">
-        <span className="db-properties-label">Category</span>
-        <input
-          type="text"
-          className="db-properties-input"
-          list={`${id}-categories`}
-          aria-label="Category"
-          value={categoryText}
-          size={10}
-          placeholder="None"
-          onChange={(event) => setCategoryText(event.target.value)}
-          onBlur={commitCategory}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commitCategory();
-          }}
-        />
-        <datalist id={`${id}-categories`}>
-          {categories.map((category) => (
-            <option key={category} value={category} />
-          ))}
-        </datalist>
-      </label>
-
-      <label className="db-properties-field">
-        <span className="db-properties-label">Tags</span>
-        <input
-          type="text"
-          className="db-properties-input"
-          value={tagsText}
-          size={14}
-          placeholder="Separated by commas"
-          aria-label="Tags"
-          onChange={(event) => setTagsText(event.target.value)}
-          onBlur={commitTags}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') commitTags();
-          }}
-        />
-      </label>
-
-      <label className="db-properties-field">
-        <span className="db-properties-label">Repeat</span>
-        <select
-          className="db-properties-input"
-          value={properties.repeat ?? ''}
-          aria-label="Repeat"
-          onChange={(event) =>
-            void apply({ repeat: (event.target.value || null) as RepeatRule | null })
-          }
-        >
-          <option value="">Never</option>
-          {REPEAT_RULES.map((rule) => (
-            <option key={rule} value={rule}>
-              {REPEAT_LABELS[rule]}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      {task && offersListChoice(task) && (
+      {/* On one line while the fields fit, else lined up as a form. Each is
+          a label then its control, Done included, so the columns line up. */}
+      <div ref={fieldsRef} className="db-properties-fields" data-layout={layout}>
         <label className="db-properties-field">
-          <span className="db-properties-label">List</span>
+          <span className="db-properties-label">Done</span>
+          <input
+            type="checkbox"
+            className="db-task-check"
+            checked={done}
+            disabled={busy}
+            onChange={toggleDone}
+          />
+        </label>
+
+        <label className="db-properties-field">
+          <span className="db-properties-label">Due</span>
+          <input
+            type="date"
+            className="db-properties-input"
+            aria-label="Due date"
+            value={due ? dueDate(due) : ''}
+            onChange={(event) => {
+              const day = event.target.value;
+              const time = due ? dueTime(due) : null;
+              void apply({ due: day ? (time ? `${day}T${time}` : day) : null });
+            }}
+          />
+        </label>
+
+        <label className="db-properties-field">
+          <span className="db-properties-label">Category</span>
+          <input
+            type="text"
+            className="db-properties-input"
+            list={`${id}-categories`}
+            aria-label="Category"
+            value={categoryText}
+            size={10}
+            placeholder="None"
+            onChange={(event) => setCategoryText(event.target.value)}
+            onBlur={commitCategory}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitCategory();
+            }}
+          />
+          <datalist id={`${id}-categories`}>
+            {categories.map((category) => (
+              <option key={category} value={category} />
+            ))}
+          </datalist>
+        </label>
+
+        <label className="db-properties-field">
+          <span className="db-properties-label">Tags</span>
+          <input
+            type="text"
+            className="db-properties-input"
+            value={tagsText}
+            size={14}
+            placeholder="Separated by commas"
+            aria-label="Tags"
+            onChange={(event) => setTagsText(event.target.value)}
+            onBlur={commitTags}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitTags();
+            }}
+          />
+        </label>
+
+        <label className="db-properties-field">
+          <span className="db-properties-label">Repeat</span>
           <select
             className="db-properties-input"
-            value={task.bucket ?? ''}
-            aria-label="List"
-            disabled={busy}
-            onChange={(event) => {
-              setBusy(true);
-              void onMoveToBucket(event.target.value || null).finally(() => setBusy(false));
-            }}
+            value={properties.repeat ?? ''}
+            aria-label="Repeat"
+            onChange={(event) =>
+              void apply({ repeat: (event.target.value || null) as RepeatRule | null })
+            }
           >
-            {task.bucket === null && <option value="">Not in a list</option>}
-            {task.buckets.map((bucket) => (
-              <option key={bucket.name} value={bucket.name}>
-                {bucket.name}
+            <option value="">Never</option>
+            {REPEAT_RULES.map((rule) => (
+              <option key={rule} value={rule}>
+                {REPEAT_LABELS[rule]}
               </option>
             ))}
           </select>
         </label>
-      )}
 
-      {forceOpen && !task && !hasAny(properties) && (
-        <button type="button" className="db-page-link" onClick={onClose}>
-          Hide
-        </button>
-      )}
+        {task && showList && (
+          <label className="db-properties-field">
+            <span className="db-properties-label">List</span>
+            <select
+              className="db-properties-input"
+              value={task.bucket ?? ''}
+              aria-label="List"
+              disabled={busy}
+              onChange={(event) => {
+                setBusy(true);
+                void onMoveToBucket(event.target.value || null).finally(() => setBusy(false));
+              }}
+            >
+              {task.bucket === null && <option value="">Not in a list</option>}
+              {task.buckets.map((bucket) => (
+                <option key={bucket.name} value={bucket.name}>
+                  {bucket.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {showHide && (
+          <button type="button" className="db-page-link" onClick={onClose}>
+            Hide
+          </button>
+        )}
+      </div>
       {problem && (
         <p className="db-properties-problem" role="alert">
           {problem}

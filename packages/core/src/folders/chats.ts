@@ -26,6 +26,27 @@ export const CHAT_QUESTION_HEADING = 'You';
 /** The heading over each answer. */
 export const CHAT_ANSWER_HEADING = 'AI';
 
+/**
+ * Whether `title`, the heading a document would be titled by, is only one of
+ * a saved chat's role headings: `secondLevelHeadings` (the document's `##`
+ * heading texts) hold both of them. Every chat opens with `## You`, so a
+ * chat is named by its file instead.
+ */
+export function isChatRoleTitle(
+  title: string | undefined,
+  secondLevelHeadings: Iterable<string>,
+): boolean {
+  if (title !== CHAT_QUESTION_HEADING && title !== CHAT_ANSWER_HEADING) return false;
+  let asked = false;
+  let answered = false;
+  for (const heading of secondLevelHeadings) {
+    if (heading === CHAT_QUESTION_HEADING) asked = true;
+    else if (heading === CHAT_ANSWER_HEADING) answered = true;
+    if (asked && answered) return true;
+  }
+  return false;
+}
+
 const QUESTION = new RegExp(`^ {0,3}## +${CHAT_QUESTION_HEADING} *#* *$`, 'u');
 const ANSWER = new RegExp(`^ {0,3}## +${CHAT_ANSWER_HEADING} *#* *$`, 'u');
 const FENCE = /^ {0,3}(`{3,}|~{3,})/u;

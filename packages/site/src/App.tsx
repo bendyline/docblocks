@@ -29,7 +29,7 @@ export function App() {
           pwa.installFailed ? (
             <button
               type="button"
-              className="squisq-status-item db-pwa-offline-unavailable"
+              className="squisq-status-item db-pwa-offline-status db-pwa-offline-unavailable"
               onClick={() => void retryOfflineSetup()}
               aria-label="Offline unavailable. Retry offline setup"
               title="Offline mode is unavailable. Click to retry; online editing is unaffected."
@@ -38,7 +38,7 @@ export function App() {
             </button>
           ) : import.meta.env.PROD && !pwa.offlineReady ? (
             <span
-              className="squisq-status-item"
+              className="squisq-status-item db-pwa-offline-status"
               role="status"
               title="Downloading the full app so every feature works offline. Editing is available now."
             >

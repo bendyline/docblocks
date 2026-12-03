@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { newDocumentGallery } from './helpers/new-document.js';
 import { openInitializedSite } from './helpers/site.js';
 import { expect, test } from './helpers/test.js';
+import { selectUseMode, viewButton } from './helpers/toolbar.js';
 
 /**
  * Home, the Tasks page and a tasks folder's board: everything is a Markdown
@@ -125,6 +126,16 @@ test('a tasks folder shows a board whose columns are its folders', async ({ page
   await board.getByLabel('Add a task to Waiting').press('Enter');
   await expect(waiting).toContainText('Refund from airline');
 
+  // So does the box's + button, idle while the box is empty. Pressing it
+  // leaves the box focused for the next task.
+  const addToWaiting = board.getByRole('button', { name: 'Add task to Waiting' });
+  await expect(addToWaiting).toBeDisabled();
+  await board.getByLabel('Add a task to Waiting').fill('Return library books');
+  await addToWaiting.click();
+  await expect(waiting).toContainText('Return library books');
+  await expect(board.getByLabel('Add a task to Waiting')).toHaveValue('');
+  await expect(board.getByLabel('Add a task to Waiting')).toBeFocused();
+
   // The board is a route: a reload comes back to it.
   await page.reload();
   await expect(page.getByRole('region', { name: 'Tasks, tasks' })).toBeVisible({
@@ -227,6 +238,22 @@ test('any document can be given a due date from the file list', async ({ page })
   await expect(page.getByRole('region', { name: 'Tasks', exact: true })).toContainText(
     'Welcome to DocBlocks',
   );
+});
+
+test('asking for a due date from a slideshow switches to Write, where the details row is', async ({
+  page,
+}) => {
+  await openInitializedSite(page);
+  await selectUseMode(page, 'Slideshow');
+  await expect(viewButton(page)).toHaveAttribute('data-active-view', 'preview');
+
+  await treeRow(page, 'Welcome.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add a due date or tags' }).click();
+  // The row lives in Write; from a Use view it used to appear nowhere.
+  await expect(viewButton(page)).toHaveAttribute('data-active-view', 'wysiwyg');
+  const details = page.getByRole('form', { name: 'Document details' });
+  await expect(details).toBeVisible();
+  await expect(details.getByLabel('Due date')).toBeVisible();
 });
 
 test('opens on Home when asked to', async ({ page }) => {

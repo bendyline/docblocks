@@ -12,6 +12,11 @@ import { NativeFileSystemProviderV2 } from './native-provider-v2.js';
 import { parseWorkspacePath } from './workspace-path.js';
 import { FsError, type FsOperation } from './fs-error.js';
 import { decodeUtf8Text } from './utf8.js';
+import {
+  queryHandlePermission,
+  requestHandlePermission,
+  type HandlePermissionOptions,
+} from './handle-permission.js';
 
 // ── Feature detection ──────────────────────────────────────────────
 
@@ -138,11 +143,6 @@ function notAFile(operation: FsOperation, path: string): FsError {
     operation,
     path,
   });
-}
-
-function isPermissionError(error: unknown): boolean {
-  const name = errorName(error);
-  return name === 'NotAllowedError' || name === 'SecurityError';
 }
 
 class NativeMoveRecoveryError extends Error {
@@ -557,50 +557,128 @@ export async function openNativeFolder(): Promise<NativeFileSystemProvider> {
   return new NativeFileSystemProvider(id, handle);
 }
 
+export interface RestoreNativeFolderOptions {
+  /**
+   * `false` never asks: the folder is returned only while the browser still
+   * grants `mode` access (a grant kept for every visit, or one given earlier
+   * in this session). Anything that runs without a click (startup, background
+   * readers) must pass `false`. A prompting restore asks only right after a
+   * click or key press; see {@link requestHandlePermission}.
+   */
+  readonly prompt?: boolean;
+  /** Access a non-prompting restore requires. Defaults to `'read'`. */
+  readonly mode?: 'read' | 'readwrite';
+  /** Overrides how long a permission check may take (tests). */
+  readonly queryTimeoutMs?: number;
+}
+
+/**
+ * Why a folder workspace did not open. `needs-permission`: its browser grant
+ * lapsed or the request was declined, and a click can ask again. `blocked`:
+ * the person blocked access, so asking again shows nothing and only choosing
+ * the folder again helps. `missing`: DocBlocks no longer holds a handle to
+ * the folder (site data cleared, or the folder is gone).
+ */
+export type NativeFolderUnavailable = 'needs-permission' | 'blocked' | 'missing';
+
+export type NativeFolderRestore =
+  | { readonly kind: 'ready'; readonly provider: NativeFileSystemProvider }
+  | { readonly kind: NativeFolderUnavailable };
+
+/**
+ * Restore a previously opened native folder from a persisted handle, saying
+ * why when it cannot. Prompts like {@link restoreNativeFolder}.
+ */
+export async function tryRestoreNativeFolder(
+  workspaceId: string,
+  options: RestoreNativeFolderOptions = {},
+): Promise<NativeFolderRestore> {
+  const handle = await loadDirectoryHandle(workspaceId);
+  if (!handle) return { kind: 'missing' };
+
+  const permissionOptions =
+    options.queryTimeoutMs === undefined ? {} : { queryTimeoutMs: options.queryTimeoutMs };
+  const ready = (): NativeFolderRestore => ({
+    kind: 'ready',
+    provider: new NativeFileSystemProvider(workspaceId, handle),
+  });
+  try {
+    if (options.prompt === false) {
+      const state = await queryHandlePermission(handle, options.mode ?? 'read', permissionOptions);
+      if (state === 'granted') return ready();
+      return { kind: state === 'denied' ? 'blocked' : 'needs-permission' };
+    }
+    if (await requestHandlePermission(handle, 'readwrite', permissionOptions)) return ready();
+    const after = await queryHandlePermission(handle, 'readwrite', permissionOptions);
+    return { kind: after === 'denied' ? 'blocked' : 'needs-permission' };
+  } catch (error: unknown) {
+    if (errorName(error) === 'NotFoundError') return { kind: 'missing' };
+    throw error;
+  }
+}
+
 /**
  * Restore a previously opened native folder from a persisted handle.
  * Re-requests read/write permission (browser will show a prompt).
- * Returns null if the handle is not found or permission is denied.
- *
- * With `prompt: false` nothing is asked: the folder is returned only while
- * the browser still lets this page read it (a grant kept for every visit, or
- * one given earlier in this session), for readers working in the background.
+ * Returns null if the handle is not found or permission is denied; see
+ * {@link tryRestoreNativeFolder} for why. See
+ * {@link RestoreNativeFolderOptions.prompt} for restoring without asking.
  */
 export async function restoreNativeFolder(
   workspaceId: string,
-  options: { readonly prompt?: boolean } = {},
+  options: RestoreNativeFolderOptions = {},
 ): Promise<NativeFileSystemProvider | null> {
+  const restored = await tryRestoreNativeFolder(workspaceId, options);
+  return restored.kind === 'ready' ? restored.provider : null;
+}
+
+/**
+ * Point an existing folder workspace at a folder the person picks: after the
+ * folder moved, or when the browser lost or blocked access to it. The
+ * workspace keeps its id, so its pins, recent documents and settings carry
+ * over. Picking grants access. Call it from a click; rejects with an
+ * AbortError when the person cancels. Resolves with the picked folder's name.
+ */
+export async function chooseNativeFolderAgain(workspaceId: string): Promise<string> {
+  if (!isNativeFileSystemSupported()) {
+    throw new Error('File System Access API is not supported in this browser');
+  }
+  const handle = await (
+    globalThis as unknown as {
+      showDirectoryPicker: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+    }
+  ).showDirectoryPicker({ mode: 'readwrite' });
+  await storeDirectoryHandle(workspaceId, handle);
+  return handle.name;
+}
+
+/**
+ * Ask again for read/write access to a folder workspace whose grant lapsed
+ * while it was open, without building a new provider: browser grants belong
+ * to the folder, so the provider already in use can write again once this
+ * resolves `true`. Call it from a click.
+ */
+export async function requestNativeFolderAccess(
+  workspaceId: string,
+  options: HandlePermissionOptions = {},
+): Promise<boolean> {
   const handle = await loadDirectoryHandle(workspaceId);
-  if (!handle) return null;
+  if (!handle) return false;
+  return requestHandlePermission(handle, 'readwrite', options);
+}
 
-  const h = handle as FileSystemDirectoryHandle & {
-    queryPermission?(desc: { mode: string }): Promise<string>;
-    requestPermission(desc: { mode: string }): Promise<string>;
-  };
-  if (options.prompt === false) {
-    if (typeof h.queryPermission !== 'function') return null;
-    try {
-      return (await h.queryPermission({ mode: 'read' })) === 'granted'
-        ? new NativeFileSystemProvider(workspaceId, handle)
-        : null;
-    } catch (error: unknown) {
-      if (isPermissionError(error)) return null;
-      throw error;
-    }
-  }
-
-  // Verify/request permission
-  const opts = { mode: 'readwrite' as const };
-  try {
-    if ((await h.queryPermission!(opts)) === 'granted') {
-      return new NativeFileSystemProvider(workspaceId, handle);
-    }
-    if ((await h.requestPermission(opts)) === 'granted') {
-      return new NativeFileSystemProvider(workspaceId, handle);
-    }
-  } catch (error: unknown) {
-    if (!isPermissionError(error)) throw error;
-  }
-
-  return null;
+/**
+ * Whether a folder workspace's browser grant has lapsed, checked without
+ * asking. A check the browser never answers counts as lapsed: asking again
+ * from a click is the way through it. `false` when access is fine or the
+ * folder's handle is gone.
+ */
+export async function nativeFolderAccessLapsed(
+  workspaceId: string,
+  options: HandlePermissionOptions = {},
+): Promise<boolean> {
+  const handle = await loadDirectoryHandle(workspaceId);
+  if (!handle) return false;
+  const state = await queryHandlePermission(handle, 'readwrite', options);
+  return state === 'prompt' || state === 'denied' || state === 'unanswered';
 }

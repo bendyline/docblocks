@@ -92,6 +92,12 @@ async function main(): Promise<void> {
       undefined,
       { timeout: SETTLE_TIMEOUT },
     );
+    // Finishing the offline cache announces it with a toast over the document
+    // for a few seconds; a capture taken now would sell the toast.
+    await page
+      .locator('.db-save-toast')
+      .waitFor({ state: 'detached', timeout: SETTLE_TIMEOUT })
+      .catch(() => undefined);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     // Park the pointer off every control so no hover state or tooltip shows.
     await page.mouse.move(VIEWPORT.width / 2, VIEWPORT.height - 2);

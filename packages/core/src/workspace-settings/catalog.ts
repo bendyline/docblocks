@@ -17,6 +17,7 @@ import type {
   MarkdownInlineNode,
   MarkdownListItem,
 } from '@bendyline/squisq/markdown';
+import { isChatRoleTitle } from '../folders/chats.js';
 import type { OutsideInFormatId } from './outside-in-layout.js';
 import type { CatalogSortOrder } from './settings.js';
 import { sha256Bytes } from './sha256.js';
@@ -174,8 +175,17 @@ export async function catalogEntryFromDocument(
     withoutAccessorySectionNodes,
   } = await loadMarkdown();
   const frontmatter = document.frontmatter;
+  const inferred = inferDocumentTitle(document);
+  // A saved chat's leading `## You` is a role, not a title; the chat is named by its file.
+  const titled = typeof frontmatter?.title === 'string' && frontmatter.title.trim() !== '';
+  function* secondLevelHeadings(): Generator<string> {
+    for (const node of document.children) {
+      if (node.type === 'heading' && node.depth === 2) yield extractPlainText(node).trim();
+    }
+  }
+  const roleOnly = !titled && isChatRoleTitle(inferred, secondLevelHeadings());
   const title =
-    metadataText(inferDocumentTitle(document), CATALOG_LIMITS.maxMetadataCharacters) ??
+    metadataText(roleOnly ? undefined : inferred, CATALOG_LIMITS.maxMetadataCharacters) ??
     metadataText(hints.fallbackTitle, CATALOG_LIMITS.maxMetadataCharacters) ??
     stemOf(source.path);
 

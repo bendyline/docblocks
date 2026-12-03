@@ -465,17 +465,12 @@
 }
 
 /* The shell's workspace picker and workspace settings button lead the
-   toolbar, sized to its controls. From the default desktop sidebar up they
-   share one row with the file actions, the workspace's name cut short to fit
-   (below). Narrower than that the picker folds to its folder glyph, and where
-   even that leaves the file actions too little room -- a narrow drawer, a
-   touch drawer -- the actions drop to a second row rather than overlapping
-   the picker. */
-.db-explorer-toolbar--workspace {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
+   toolbar, sized to its controls, on one row with the file actions. From the
+   default desktop sidebar up the picker names the workspace, cut short to fit
+   (below). Narrower than that -- and in a phone's touch drawer -- it folds to
+   a folder-glyph dropdown, and where even that leaves the file actions too
+   little room, the least-used of them fold into a More menu at the row's end
+   (ExplorerToolbar measures for that). The row never breaks in two. */
 .db-explorer-workspace-controls {
   display: flex;
   align-items: center;
@@ -530,10 +525,10 @@
   left: 0;
 }
 
-/* A row is broken before anything in it shrinks, so the controls ask for no
-   room of their own: they take what the file actions leave, and a name too
-   long for it is cut short rather than pushing the actions to a second row.
-   The default 320px desktop sidebar leaves the toolbar 304px. */
+/* The controls ask for no room of their own: they take what the file actions
+   leave, and a name too long for it is cut short rather than folding the
+   actions into the More menu. The default 320px desktop sidebar leaves the
+   toolbar 304px. */
 @container db-explorer-toolbar (min-width: 300px) {
   .db-explorer-workspace-controls {
     flex: 1 1 0;
@@ -542,7 +537,10 @@
 }
 
 /* Narrower than any desktop sidebar -- a drawer in a narrow window -- the
-   name would hardly show, so the picker folds to its folder glyph. */
+   name would hardly show, so the picker folds to its folder glyph. A phone's
+   drawer (at most 400px) cannot fit the name beside the touch-sized actions
+   either; a tablet's 420px drawer keeps it. The flex rule leaves the folded
+   picker one size, which is what ExplorerToolbar counts on. */
 @container db-explorer-toolbar (max-width: 299px) {
   .db-explorer-workspace-controls .db-workspace-picker {
     flex: 0 0 auto;
@@ -562,25 +560,22 @@
   }
 }
 
-/* A phone's drawer cannot fit the picker beside seven touch-sized actions, so
-   there the toolbar is always two rows -- and the picker's own row has room
-   for the workspace's name. A tablet's 420px drawer keeps the single row. */
 @container db-explorer-toolbar (max-width: 399px) {
-  [data-db-pointer='coarse'] .db-explorer-workspace-controls {
-    flex: 1 0 100%;
-    margin-right: 0;
+  [data-db-pointer='coarse'] .db-explorer-workspace-controls .db-workspace-picker {
+    flex: 0 0 auto;
   }
 
-  [data-db-pointer='coarse'] .db-explorer-workspace-controls .db-workspace-picker {
-    flex: 0 1 auto;
+  [data-db-pointer='coarse'] .db-explorer-workspace-controls .db-workspace-picker-btn {
+    width: auto;
+    gap: 6px;
   }
 
   [data-db-pointer='coarse'] .db-explorer-workspace-controls .db-workspace-picker-label {
-    display: block;
+    display: none;
   }
 
   [data-db-pointer='coarse'] .db-explorer-workspace-controls .db-workspace-picker-compact-icon {
-    display: none;
+    display: inline-flex;
   }
 }
 
@@ -588,7 +583,8 @@
    open the explorer stops clipping, so the menu reaches as far as the sidebar
    allows -- and past it on desktop, where the sidebar itself does not clip. */
 .db-file-explorer:has(
-  > .db-explorer-toolbar :is(.db-workspace-dropdown, .db-ws-settings-dropdown)
+  > .db-explorer-toolbar
+    :is(.db-workspace-dropdown, .db-ws-settings-dropdown, .db-explorer-more-menu)
 ) {
   overflow: visible;
 }
@@ -612,6 +608,63 @@
   height: 16px;
   margin: 0 2px;
   background: var(--db-border-strong);
+}
+
+/* The file actions that did not fit the row. The menu hangs from the More
+   button at the row's end and opens leftward, over the tree. */
+.db-explorer-more {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.db-explorer-more-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 100;
+  min-width: 180px;
+  margin-top: 2px;
+  padding: 4px 0;
+  background: var(--db-bg-raised);
+  border: 1px solid var(--db-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px var(--db-shadow);
+}
+
+.db-explorer-more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--db-target-min);
+  padding: 6px 14px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--db-text);
+  cursor: pointer;
+}
+
+.db-explorer-more-item svg {
+  flex: 0 0 auto;
+  color: var(--db-text-muted);
+}
+
+.db-explorer-more-item:hover:not(:disabled),
+.db-explorer-more-item:focus-visible {
+  background: var(--db-bg-hover);
+}
+
+.db-explorer-more-item:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: -2px;
+}
+
+.db-explorer-more-item:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .db-pinned-documents {
@@ -778,6 +831,13 @@
 }
 
 .db-explorer-btn:hover:not(:disabled) {
+  background: var(--db-bg-hover);
+  border-color: var(--db-border);
+  color: var(--db-text-secondary);
+}
+
+/* The More button while its menu is open. */
+.db-explorer-btn[aria-expanded='true'] {
   background: var(--db-bg-hover);
   border-color: var(--db-border);
   color: var(--db-text-secondary);
@@ -8033,8 +8093,13 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 /* Storage-full alert — the origin quota is exhausted and autosave is
-   failing. Danger-toned variant of the same top-center banner pattern. */
-.db-storage-full-banner {
+   failing. Danger-toned variant of the same top-center banner pattern.
+   The folder-access offer (a browser folder startup could not reopen
+   without asking) shares it in the accent tone, and the save-failure
+   notice (saves of the open document keep failing) in the warning tone. */
+.db-storage-full-banner,
+.db-folder-access-banner,
+.db-save-failure-banner {
   position: fixed;
   top: 16px;
   left: 50%;
@@ -8052,13 +8117,25 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   transform: translateX(-50%);
 }
 
-.db-storage-full-banner-actions {
+.db-folder-access-banner {
+  border-color: var(--db-accent);
+}
+
+.db-save-failure-banner {
+  border-color: var(--db-warning, #b7791f);
+}
+
+.db-storage-full-banner-actions,
+.db-folder-access-banner-actions,
+.db-save-failure-banner-actions {
   display: flex;
   flex: none;
   gap: 8px;
 }
 
-.db-storage-full-banner-actions button {
+.db-storage-full-banner-actions button,
+.db-folder-access-banner-actions button,
+.db-save-failure-banner-actions button {
   padding: 5px 9px;
   color: var(--db-text);
   cursor: pointer;
@@ -8067,7 +8144,9 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   border-radius: 5px;
 }
 
-.db-storage-full-banner-actions button:focus-visible {
+.db-storage-full-banner-actions button:focus-visible,
+.db-folder-access-banner-actions button:focus-visible,
+.db-save-failure-banner-actions button:focus-visible {
   outline: 2px solid var(--db-focus, var(--db-accent));
   outline-offset: 2px;
 }
@@ -12771,12 +12850,60 @@ button.db-git-file-row:hover {
 }
 
 .db-task-column-add {
+  position: relative;
   display: flex;
 }
 
+/* The right-hand end of the box is the + button's. */
 .db-task-column-add .db-task-column-input {
   flex: 1 1 auto;
+  padding-right: calc(var(--db-target-min) + 4px);
   border-style: dashed;
+}
+
+/* Inside the box at its right edge. Muted until there is something to add,
+   then in the accent. Its reach is the box's full height on a touch pointer
+   without growing the glyph. */
+.db-task-column-add-btn {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--db-target-min) - 8px);
+  height: calc(var(--db-target-min) - 8px);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--db-accent);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.db-task-column-add-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.db-task-column-add-btn:hover:not(:disabled) {
+  background: var(--db-bg-hover);
+  border-color: var(--db-border);
+}
+
+.db-task-column-add-btn:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: 1px;
+}
+
+.db-task-column-add-btn:disabled {
+  color: var(--db-text-muted);
+  cursor: default;
+  opacity: 0.55;
 }
 
 .db-task-column-empty {
@@ -13028,10 +13155,6 @@ button.db-git-file-row:hover {
 
 /* The details row between the editor's toolbar and the document. */
 .db-properties {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
   padding: 6px 16px;
   /* The same seam as the toolbar's edge above (`.db-shell .squisq-editor-header`),
      so the row's two edges read alike and the controls look centred. */
@@ -13041,23 +13164,72 @@ button.db-git-file-row:hover {
   font-size: 13px;
 }
 
-.db-properties-done {
-  display: inline-flex;
+/* useFieldLayout picks the layout from these gaps and the fields' natural
+   widths: one line while everything fits (`row`), else a form whose labels
+   and controls line up in columns, two pairs to a row (`pairs`) or one
+   (`single`). Controls keep their natural width in all three. */
+.db-properties-fields {
+  --db-properties-inner-gap: 6px;
+  --db-properties-outer-gap: 16px;
+  --db-properties-column-gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  color: var(--db-text);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.db-properties-done .db-task-check {
-  margin: 0;
+  gap: 6px var(--db-properties-outer-gap);
 }
 
 .db-properties-field {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--db-properties-inner-gap);
+  cursor: pointer;
+}
+
+.db-properties-field .db-task-check {
+  margin: 0;
+}
+
+.db-properties-fields:is([data-layout='pairs'], [data-layout='single']) {
+  display: grid;
+  grid-template-columns: max-content minmax(0, max-content);
+  justify-content: start;
+  align-items: center;
+  gap: 6px var(--db-properties-column-gap);
+}
+
+/* Nothing shrinks in two pairs: a control squeezed to fit would be measured
+   squeezed, and two pairs would look as if they fit. Only one pair to a row,
+   the last resort, lets a control give way in a very narrow pane. */
+.db-properties-fields[data-layout='pairs'] {
+  grid-template-columns: repeat(4, max-content);
+}
+
+.db-properties-fields[data-layout='pairs'] .db-properties-input {
+  max-width: none;
+}
+
+/* The label and control become the form's cells. */
+.db-properties-fields:is([data-layout='pairs'], [data-layout='single']) .db-properties-field {
+  display: contents;
+}
+
+.db-properties-fields:is([data-layout='pairs'], [data-layout='single'])
+  :is(.db-properties-label, .db-properties-input, .db-task-check) {
+  justify-self: start;
+}
+
+/* The right-hand pair's labels: the pairs sit further apart than a label
+   from its control. */
+.db-properties-fields[data-layout='pairs']
+  .db-properties-field:nth-child(even)
+  .db-properties-label {
+  margin-left: calc(var(--db-properties-outer-gap) - var(--db-properties-column-gap));
+}
+
+/* Hide (shown while the row is empty) starts a row of its own. */
+.db-properties-fields:is([data-layout='pairs'], [data-layout='single']) > .db-page-link {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .db-properties-label {
@@ -13087,8 +13259,7 @@ button.db-git-file-row:hover {
 }
 
 .db-properties-problem {
-  flex-basis: 100%;
-  margin: 0;
+  margin: 4px 0 0;
   color: var(--db-danger);
   font-size: 12px;
 }

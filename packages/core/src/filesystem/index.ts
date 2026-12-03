@@ -33,6 +33,7 @@ export {
   mapNodeErrorCodeToFsErrorCode,
   isSerializedFsError,
   isQuotaExceededError,
+  isPermissionDeniedError,
   serializeFsError,
   deserializeFsError,
   fsErrorFromUnknown,
@@ -42,6 +43,15 @@ export {
   type FsErrorContext,
 } from './fs-error.js';
 export { decodeUtf8Text, type DecodeUtf8TextOptions } from './utf8.js';
+export {
+  HANDLE_PERMISSION_QUERY_TIMEOUT_MS,
+  hasTransientUserActivation,
+  queryHandlePermission,
+  requestHandlePermission,
+  type HandlePermissionMode,
+  type HandlePermissionOptions,
+  type HandlePermissionState,
+} from './handle-permission.js';
 export type {
   FileSystemProviderV2,
   FileSystemProviderCapabilities,
@@ -195,7 +205,13 @@ export {
   NativeFileSystemProvider,
   isNativeFileSystemSupported,
   openNativeFolder,
+  tryRestoreNativeFolder,
+  chooseNativeFolderAgain,
+  type NativeFolderRestore,
+  type NativeFolderUnavailable,
   restoreNativeFolder,
+  requestNativeFolderAccess,
+  nativeFolderAccessLapsed,
   storeDirectoryHandle,
   loadDirectoryHandle,
   removeDirectoryHandle,

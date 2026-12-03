@@ -14,3 +14,16 @@
 .db-shell[data-theme='dark'] .db-pwa-offline-unavailable {
   color: var(--db-warning, #e8bc61);
 }
+
+/*
+ * In a Use view the status bar centres the slide navigator or the Narrate
+ * controls, leaving the end column a sliver on a phone; the offline label
+ * then painted over the next-slide arrow and the Camera toggle. Squisq hides
+ * its own document counts below the same width, so the offline status steps
+ * aside too. Write keeps showing it, and so does any wider bar.
+ */
+@container squisq-status-bar (max-width: 520px) {
+  .squisq-status-bar[data-view-content] .db-pwa-offline-status {
+    display: none;
+  }
+}

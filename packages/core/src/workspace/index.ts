@@ -20,6 +20,7 @@ export {
   saveWorkspace,
   removeWorkspace,
   touchWorkspace,
+  setWorkspaceRegistryStore,
   ensureDefaultWorkspace,
   registerTransientWorkspace,
   getTransientWorkspace,

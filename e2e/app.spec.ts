@@ -60,7 +60,13 @@ test.describe('SEO bootstrap shell', () => {
     });
 
     expect(metrics.display).toBe('grid');
-    expect(metrics.sidebarWidth).toBe(260);
+    // The app's default sidebar width, so the mounted shell does not jump.
+    expect(metrics.sidebarWidth).toBe(320);
+    // The toolbar the app opens with: the document's name and one Write view
+    // button, not the Write / Source / Slideshow tabs it replaced.
+    await expect(toolbar.locator('.db-seo-bootstrap-title')).toHaveText('Welcome');
+    await expect(toolbar.locator('.db-seo-bootstrap-view')).toHaveText('Write');
+    await expect(toolbar).not.toContainText('Slideshow');
     expect(metrics.toolbarHeight).toBe(48);
     expect(metrics.documentStartsAfterSidebar).toBe(true);
     expect(metrics.background).toBe('rgb(26, 24, 18)');

@@ -6,6 +6,7 @@
 import { FsError } from '../filesystem/fs-error.js';
 import { decodeUtf8Text } from '../filesystem/utf8.js';
 import type { WorkspacePath } from '../filesystem/workspace-path.js';
+import { isChatRoleTitle } from '../folders/chats.js';
 import {
   countChecklist,
   countChecklistLines,
@@ -32,11 +33,12 @@ function loadMarkdown(): Promise<MarkdownModule> {
 
 /**
  * Bumped when analysis learns something new from the same bytes (revision 2
- * added document properties and checklist progress). A persistent engine
+ * added document properties and checklist progress; revision 4 names a saved
+ * chat by its file rather than its `## You` heading). A persistent engine
  * records the revision with each document, so records an earlier version of
  * the app stored are brought up to date instead of being trusted as they are.
  */
-export const DOCUMENT_ANALYZER_REVISION = 3;
+export const DOCUMENT_ANALYZER_REVISION = 4;
 
 export interface DocumentIdentity {
   readonly path: WorkspacePath;
@@ -83,6 +85,7 @@ export function nameOnlyDocument(
 }
 
 const ATX_HEADING = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/u;
+const SECOND_LEVEL_HEADING = /^\s{0,3}##\s+(.+?)\s*#*\s*$/u;
 
 type PropertyFields = Pick<
   IndexedDocument,
@@ -129,7 +132,15 @@ async function linesDocument(
   issue: IndexedDocumentIssue,
 ): Promise<AnalyzedDocument> {
   const text = lineSearchText(source);
-  const heading = text.lines.map((line) => ATX_HEADING.exec(line)?.[1]).find(Boolean);
+  const first = text.lines.map((line) => ATX_HEADING.exec(line)?.[1]).find(Boolean);
+  function* secondLevelHeadings(): Generator<string> {
+    for (const line of text.lines) {
+      const heading = SECOND_LEVEL_HEADING.exec(line)?.[1];
+      if (heading) yield heading;
+    }
+  }
+  // A saved chat's leading `## You` is a role, not a title; the chat is named by its file.
+  const heading = isChatRoleTitle(first, secondLevelHeadings()) ? undefined : first;
   const frontmatter = await leadingFrontmatter(source);
   return {
     record: {

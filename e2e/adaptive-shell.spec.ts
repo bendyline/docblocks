@@ -459,6 +459,97 @@ test.describe('adaptive shell on a phone', () => {
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
+  test('keeps the files toolbar on one row, folding into dropdowns as it narrows', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('ipad'), 'phone projects only');
+    await openWelcomeDocument(page);
+    await page.getByRole('button', { name: 'Show file list' }).click();
+    await expect(page.locator('.db-shell')).toHaveAttribute('data-db-drawer', 'open');
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator('aside.db-shell-sidebar').boundingBox())?.x ?? -1),
+      )
+      .toBe(0);
+
+    const toolbar = page.locator('.db-file-explorer > .db-explorer-toolbar');
+    // The row's visible buttons share one top, and the workspace controls end
+    // before the file actions begin (once they wrapped to a second row).
+    const layout = () =>
+      toolbar.evaluate((element) => {
+        const visible = [...element.querySelectorAll('button')].filter(
+          (button) => button.getBoundingClientRect().width > 0,
+        );
+        const controls = element.querySelector('.db-explorer-workspace-controls')!;
+        const actions = element.querySelector('.db-explorer-actions')!.getBoundingClientRect();
+        return {
+          rows: new Set(visible.map((button) => Math.round(button.getBoundingClientRect().top)))
+            .size,
+          clear: [...controls.children].every(
+            (child) => child.getBoundingClientRect().right <= actions.left + 0.5,
+          ),
+          inside: actions.right <= element.getBoundingClientRect().right + 0.5,
+        };
+      });
+
+    // A phone's drawer has no room for the workspace's name beside the
+    // touch-sized actions: the picker folds to its folder-glyph dropdown.
+    await expect(toolbar.locator('.db-workspace-picker-compact-icon')).toBeVisible();
+    await expect(toolbar.locator('.db-workspace-picker-label')).toBeHidden();
+    expect(await layout()).toEqual({ rows: 1, clear: true, inside: true });
+
+    // On the narrowest phones the least-used actions fold into More too, and
+    // New File stays in the row.
+    await page.setViewportSize({ width: 320, height: 640 });
+    const more = toolbar.getByRole('button', { name: 'More file actions' });
+    await expect(more).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'New File', exact: true })).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Import files' })).toHaveCount(0);
+    expect(await layout()).toEqual({ rows: 1, clear: true, inside: true });
+
+    await more.click();
+    const menu = page.getByRole('menu', { name: 'More file actions' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['New Folder', 'Import files…']);
+    await menu.getByRole('menuitem', { name: 'New Folder' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'New folder name' })).toBeVisible();
+  });
+
+  test('lines the details row up as a form when it cannot fit one line', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('ipad'), 'phone projects only');
+    await openWelcomeDocument(page);
+    await page.getByRole('button', { name: 'Show file list' }).click();
+    await expect(page.locator('.db-shell')).toHaveAttribute('data-db-drawer', 'open');
+    await page
+      .locator('.db-tree-row[data-path="Welcome.md"], .db-tree-row[data-path="/Welcome.md"]')
+      .locator('.db-tree-more')
+      .click();
+    await page.getByRole('menuitem', { name: 'Add a due date or tags' }).click();
+    const details = page.getByRole('form', { name: 'Document details' });
+    await expect(details).toBeVisible();
+
+    // Rather than wrapping wherever the fields happen to break, every label
+    // starts at one edge and every control at another, one pair to a row.
+    const columns = await details.evaluate((form) => {
+      const lefts = (selector: string) =>
+        [...form.querySelectorAll(selector)].map((element) =>
+          Math.round(element.getBoundingClientRect().left),
+        );
+      return {
+        layout: form.querySelector('.db-properties-fields')?.getAttribute('data-layout'),
+        labels: new Set(lefts('.db-properties-label')).size,
+        controls: new Set(lefts('.db-properties-field :is(input, select)')).size,
+        clipped: [...form.querySelectorAll('.db-properties-field :is(input, select)')].some(
+          (control) => control.getBoundingClientRect().right > form.getBoundingClientRect().right,
+        ),
+      };
+    });
+    expect(columns).toEqual({ layout: 'single', labels: 1, controls: 1, clipped: false });
+    await expect(details.getByRole('checkbox', { name: 'Done' })).toBeVisible();
+  });
+
   test('keeps editor and drawer controls clear of phone cutouts', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name.startsWith('ipad'), 'phone projects only');
     await openWelcomeDocument(page);

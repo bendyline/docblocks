@@ -8,6 +8,7 @@ import {
 import { MemoryFileSystemProviderV2 } from '@bendyline/docblocks/filesystem/memory';
 import { parseWorkspacePath } from '@bendyline/docblocks/filesystem';
 import {
+  DOCUMENT_ANALYZER_REVISION,
   LIVE_ENGINE_PAYLOAD_FORMAT,
   createLiveIndexEngine,
   createWorkspaceIndex,
@@ -235,6 +236,56 @@ describe('persistent workspace index (live index engine)', () => {
     expect(three.index.getDocument('task.md')?.due).to.equal('2026-12-05');
     expect(third.reads).to.deep.equal([]);
     three.index.dispose();
+    await provider.dispose();
+  });
+
+  it('quotes passages as they read and names a saved chat by its file, even one stored before', async () => {
+    const chat = 'Chats/What did I decide about the hotel.md';
+    const named = 'What did I decide about the hotel';
+    const provider = await seed({
+      ...files,
+      'Welcome.md':
+        '# Welcome\n\n## Present it {[content]}\n\nOpen the **Slideshow** view.\n\n- Click **New File** in the toolbar\n',
+      [chat]: '## You\n\nWhat did I decide about the hotel?\n\n## AI\n\nThe **Panama Hotel**.\n',
+    });
+    const db = new DatabaseSync(':memory:');
+    const one = launch(db, reading(provider).source);
+    await ready(one.index);
+    const [toolbar] = one.engine.find('toolbar');
+    expect(toolbar).to.include({ path: 'Welcome.md', snippet: 'Click New File in the toolbar' });
+    expect(toolbar?.ranges).to.deep.equal([[22, 29]]);
+    const [hotel] = one.engine.find('panama');
+    expect(hotel).to.include({ path: chat, title: named, snippet: 'The Panama Hotel.' });
+    expect(one.index.getDocument(chat)?.title).to.equal(named);
+
+    // What an earlier version stored: the chat titled by its `## You` heading.
+    const decoder = new TextDecoder();
+    const stored = one.live.documents();
+    for (const document of [...stored].filter((entry) => entry.path === chat)) {
+      const payload = JSON.parse(decoder.decode(document.payload!)) as {
+        analyzer: number;
+        record: Record<string, unknown>;
+      };
+      payload.analyzer = DOCUMENT_ANALYZER_REVISION - 1;
+      payload.record.title = 'You';
+      one.live.upsert({
+        path: document.path,
+        version: document.version,
+        title: 'You',
+        body: one.live.body(document.path) ?? '',
+        payload: encode(JSON.stringify(payload)),
+      });
+    }
+    expect(one.engine.find('panama')[0]?.title).to.equal('You');
+    one.index.dispose();
+
+    const second = reading(provider);
+    const two = launch(db, second.source);
+    await upToDate(two.index);
+    expect(second.reads).to.deep.equal([]);
+    expect(two.index.getDocument(chat)?.title).to.equal(named);
+    expect(two.engine.find('panama')[0]?.title).to.equal(named);
+    two.index.dispose();
     await provider.dispose();
   });
 

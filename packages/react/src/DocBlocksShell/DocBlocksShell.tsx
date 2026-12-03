@@ -56,6 +56,7 @@ import type {
   FileSystemEntryMoveOptions,
   FileSystemSnapshotEntry,
   MemoryFileSystemProvider,
+  NativeFolderUnavailable,
 } from '@bendyline/docblocks/filesystem';
 import {
   FileSystemContentContainer,
@@ -65,11 +66,14 @@ import {
   getFileSystemProviderV2,
   imageEditCompanionPath,
   isEditableImagePath,
+  isPermissionDeniedError,
   isQuotaExceededError,
   moveFileBetweenWorkspaces,
   moveFileSystemEntry,
   rewriteCompanionReferences,
   parseWorkspacePath,
+  queryHandlePermission,
+  requestHandlePermission,
   workspacePathContains,
   workspacePathDirname,
   workspacePathJoin,
@@ -138,8 +142,10 @@ import {
   type FileExplorerHandle,
   type FileExplorerSortMode,
   type FileTreeChange,
+  type FileTreeIssueAction,
   type FileTreeMutationHandler,
 } from '../FileExplorer/FileExplorer.js';
+import type { FileTreeReadIssue } from '../FileExplorer/useFileTree.js';
 import { DocumentTitleField } from './DocumentTitleField.js';
 import { filterVisibleFileEntries } from '../FileExplorer/entry-visibility.js';
 import { indexFolderContents } from '../FileExplorer/folder-contents.js';
@@ -201,6 +207,10 @@ const DocumentConflictDialog = lazy(() => import('./DocumentConflictDialog.js'))
 // Reads the editor context, so a static import would pull the editor into the entry.
 const NewDocumentCaret = lazy(() =>
   import('./NewDocumentCaret.js').then((m) => ({ default: m.NewDocumentCaret })),
+);
+// Reads the editor context too, for the same reason.
+const ShowWriteView = lazy(() =>
+  import('./ShowWriteView.js').then((m) => ({ default: m.ShowWriteView })),
 );
 // The git dialogs/status bar only ever render under the Electron host, so
 // they load as a split chunk -- the site never pays for them (the entry
@@ -618,6 +628,49 @@ function loadHostFileSystem() {
   return hostFileSystemModule;
 }
 
+/**
+ * A browser folder workspace that could not open, why, and where to go once
+ * it can: where startup was headed, or what the person clicked.
+ */
+interface FolderAccessRequest {
+  readonly workspace: WorkspaceDescriptor;
+  readonly filePath: string | null;
+  readonly view?: EditorView;
+  readonly reason: NativeFolderUnavailable;
+}
+
+/**
+ * Whether opening a browser folder may ask the person for access. Only a
+ * click may; anything else must restore silently or not at all.
+ */
+type FolderAccess = 'prompt' | 'silent';
+
+/** Browser access the open document lost, which a click can ask for again. */
+type LapsedSaveAccess =
+  | { readonly kind: 'folder'; readonly workspaceId: string; readonly name: string }
+  | { readonly kind: 'file'; readonly handle: FileSystemFileHandle; readonly name: string };
+
+/**
+ * Saves of the open document are failing. Latched from the session's error,
+ * which clears on every keystroke and retry; released once a save succeeds
+ * or another document opens.
+ */
+interface SaveFailure {
+  readonly targetKey: string;
+  readonly since: number;
+  /** Set when the failure is lost browser access, so the notice can ask. */
+  readonly access: LapsedSaveAccess | null;
+  /** Failing long enough that retries are not going to fix it alone. */
+  readonly overdue: boolean;
+  readonly dismissed: boolean;
+}
+
+/**
+ * How long ordinary save failures may go on before the notice appears.
+ * Autosave retries at 1, 3 and 10 seconds; a passing hiccup never shows.
+ */
+const SAVE_FAILURE_NOTICE_DELAY_MS = 15_000;
+
 async function createIndexedDbFileSystemProvider(id: string, label: string) {
   const { IndexedDBFileSystemProvider } = await loadIndexedDbFileSystem();
   return new IndexedDBFileSystemProvider(id, label);
@@ -1001,29 +1054,6 @@ async function removePinnedProviderFile(
 async function sha256Hex(data: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * Ask for write access to a file handle delivered by the web File Handling
- * API. Chromium grants read on launch; readwrite needs one prompt, ideally
- * requested while the OS-launch user activation is still fresh. The
- * permission methods are Chromium-only extensions (same inline typing
- * approach as core's native-provider), so absent methods are treated as
- * writable and the write itself surfaces any failure.
- */
-async function ensureHandleWritePermission(handle: FileSystemFileHandle): Promise<boolean> {
-  const h = handle as FileSystemFileHandle & {
-    queryPermission?(desc: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
-    requestPermission?(desc: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
-  };
-  if (!h.queryPermission || !h.requestPermission) return true;
-  try {
-    const opts = { mode: 'readwrite' as const };
-    if ((await h.queryPermission(opts)) === 'granted') return true;
-    return (await h.requestPermission(opts)) === 'granted';
-  } catch {
-    return false;
-  }
 }
 
 /** Portable relative link from one workspace file to another. Walks up
@@ -1648,6 +1678,11 @@ export function DocBlocksShell({
   // its provider, and the provider never returns to null afterwards. Until
   // then the sidebar has nothing to show yet -- not "no workspace".
   const workspaceStarting = provider === null && workspaceStartupError === null;
+  // A browser folder that startup could not reopen without asking. Startup
+  // never prompts (no click has happened, so the browser either refuses or
+  // parks a prompt the person may never see); it moves on and offers access
+  // here instead, where the click that answers it can ask.
+  const [folderAccessRequest, setFolderAccessRequest] = useState<FolderAccessRequest | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   // The type last created in this workspace becomes the next default.
   const [defaultNewFileFormat, setDefaultNewFileFormat] =
@@ -2524,9 +2559,15 @@ export function DocBlocksShell({
         return {
           key: baseTarget.key,
           async commit(request) {
-            if (!(await ensureHandleWritePermission(webOrigin.handle))) {
-              throw new Error(
-                `DocBlocks needs permission to write to "${webOrigin.name}". Save again to grant it.`,
+            // Saves run on their own (autosave, a key press mid-typing), inside
+            // the session's one-at-a-time queue: a prompt here could park every
+            // later save. Check only; the save-failure notice asks from a click.
+            const access = await queryHandlePermission(webOrigin.handle, 'readwrite');
+            if (access !== 'granted' && access !== 'unsupported') {
+              throw new FsError(
+                'permission-denied',
+                `DocBlocks needs permission to save “${webOrigin.name}”.`,
+                { operation: 'write', path: filePath },
               );
             }
             if (webOrigin.kind === 'web-file') {
@@ -2757,6 +2798,7 @@ export function DocBlocksShell({
       view?: EditorView,
       navigationRequestId?: number,
       sharedMode: SharedDocumentMode | null = null,
+      folderAccess: FolderAccess = 'prompt',
     ): Promise<FileSystemProvider | null> => {
       const requestId = navigationRequestId ?? ++navigationRequestRef.current;
       if (requestId !== navigationRequestRef.current) return null;
@@ -2776,9 +2818,27 @@ export function DocBlocksShell({
           fsProvider = await createHostProviderFromWorkspace(ws);
           if (!fsProvider) return null;
         } else if (ws.type === 'native') {
-          const restored = await (await loadNativeFileSystem()).restoreNativeFolder(ws.id);
-          if (!restored) return null;
-          fsProvider = restored;
+          const restored = await (
+            await loadNativeFileSystem()
+          ).tryRestoreNativeFolder(
+            ws.id,
+            folderAccess === 'silent' ? { prompt: false, mode: 'readwrite' } : {},
+          );
+          if (restored.kind !== 'ready') {
+            const request: FolderAccessRequest = {
+              workspace: ws,
+              filePath,
+              reason: restored.kind,
+              ...(view ? { view } : {}),
+            };
+            // Startup keeps the first folder it could not open (the last
+            // session's); a click replaces it with the one just asked for.
+            setFolderAccessRequest((current) =>
+              folderAccess === 'silent' ? (current ?? request) : request,
+            );
+            return null;
+          }
+          fsProvider = restored.provider;
         } else {
           fsProvider = await createIndexedDbFileSystemProvider(ws.id, ws.name);
         }
@@ -3033,6 +3093,111 @@ export function DocBlocksShell({
   // changes restart initialization and supersede an OS-open navigation.
   const startupOpenFromIdsRef = useRef(openFromIds);
   startupOpenFromIdsRef.current = openFromIds;
+
+  // The offer is spent once its workspace is open, however that happened.
+  useEffect(() => {
+    if (folderAccessRequest && folderAccessRequest.workspace.id === activeWorkspaceId) {
+      setFolderAccessRequest(null);
+    }
+  }, [activeWorkspaceId, folderAccessRequest]);
+
+  /** From a click, so the browser may ask; then go where startup meant to. */
+  const handleAllowFolderAccess = useCallback(async () => {
+    const request = folderAccessRequest;
+    if (!request) return;
+    let opened: FileSystemProvider | null = null;
+    try {
+      opened = await openFromIds(request.workspace.id, request.filePath, true, request.view);
+    } catch {
+      opened = null;
+    }
+    if (!opened) {
+      showToast(
+        'error',
+        `DocBlocks still can’t open “${request.workspace.name}”. Allow access when the browser asks, or choose the folder again.`,
+      );
+    }
+  }, [folderAccessRequest, openFromIds, showToast]);
+
+  /**
+   * Point a folder workspace at a folder the person picks -- it moved, or the
+   * browser blocked or lost it -- then open it where they were headed. The
+   * workspace keeps its id, so pins and recent documents still lead to it.
+   * From a click: the folder picker needs one.
+   */
+  const chooseFolderAgain = useCallback(
+    async (
+      workspace: WorkspaceDescriptor,
+      filePath: string | null,
+      view?: EditorView,
+    ): Promise<boolean> => {
+      let pickedName: string;
+      try {
+        pickedName = await (await loadNativeFileSystem()).chooseNativeFolderAgain(workspace.id);
+      } catch (error: unknown) {
+        if ((error as { readonly name?: unknown } | null)?.name === 'AbortError') return false;
+        showToast('error', `DocBlocks couldn’t use that folder. ${describeActionError(error)}`);
+        return false;
+      }
+      let opened: FileSystemProvider | null = null;
+      try {
+        opened = await openFromIds(workspace.id, filePath, true, view);
+      } catch {
+        opened = null;
+      }
+      if (!opened) {
+        showToast('error', `DocBlocks couldn’t open “${pickedName}”. Try choosing it again.`);
+        return false;
+      }
+      return true;
+    },
+    [openFromIds, showToast],
+  );
+
+  /**
+   * Ways out of a file-tree read problem in a browser folder workspace:
+   * access the browser withdrew can be asked for again, and a folder that
+   * moved or vanished can be chosen again.
+   */
+  const fileTreeIssueActions = useCallback(
+    (issue: FileTreeReadIssue): readonly FileTreeIssueAction[] => {
+      const workspace = activeWorkspaceDescriptor;
+      if (!workspace || workspace.id !== activeWorkspaceId || workspace.type !== 'native') {
+        return [];
+      }
+      const chooseAgain: FileTreeIssueAction = {
+        label: 'Choose folder…',
+        run: async () => {
+          await chooseFolderAgain(workspace, null);
+          // Opening it again replaced the tree's storage; nothing to retry.
+          return false;
+        },
+      };
+      if (issue.code === 'permission-denied') {
+        return [
+          {
+            label: 'Allow access',
+            run: async () => {
+              const granted = await (await loadNativeFileSystem())
+                .requestNativeFolderAccess(workspace.id)
+                .catch(() => false);
+              if (!granted) {
+                showToast(
+                  'error',
+                  `DocBlocks still can’t open the “${workspace.name}” folder. Allow access when the browser asks, or choose the folder again.`,
+                );
+              }
+              return granted;
+            },
+          },
+          chooseAgain,
+        ];
+      }
+      if (issue.code === 'not-found' && issue.directoryPath === '') return [chooseAgain];
+      return [];
+    },
+    [activeWorkspaceDescriptor, activeWorkspaceId, chooseFolderAgain, showToast],
+  );
   const startupOpenSharedDocumentRef = useRef(openSharedDocument);
   startupOpenSharedDocumentRef.current = openSharedDocument;
   const startupSeedWelcomeFileRef = useRef(seedWelcomeFile);
@@ -3080,6 +3245,28 @@ export function DocBlocksShell({
       const defaultHostWorkspaceIds = new Set<string>();
       const isDefaultWorkspace = (workspaceId: string) =>
         isAppDefaultWorkspace(workspaceId, electron ? defaultHostWorkspaceIds : null);
+      // Startup never asks for folder access (see folderAccessRequest). A
+      // workspace it could not open is not retried by the fallback below:
+      // a folder whose permission check stalls would cost that wait twice.
+      const unopenedWorkspaceIds = new Set<string>();
+      const openAtStartup = async (
+        workspaceId: string,
+        filePath: string | null,
+        push: boolean,
+        view?: EditorView,
+      ): Promise<FileSystemProvider | null> => {
+        const opened = await startupOpenFromIdsRef.current(
+          workspaceId,
+          filePath,
+          push,
+          view,
+          requestId,
+          null,
+          'silent',
+        );
+        if (!opened) unopenedWorkspaceIds.add(workspaceId);
+        return opened;
+      };
       if (electron) {
         // Main-process persisted roots are authoritative after an upgrade or
         // collision repair. Reconcile renderer metadata before hash or
@@ -3154,13 +3341,7 @@ export function DocBlocksShell({
       if (pageRoute) {
         const restoredWorkspaceId =
           workspaceIdRemap[pageRoute.workspaceId] ?? pageRoute.workspaceId;
-        const restoredProvider = await startupOpenFromIdsRef.current(
-          restoredWorkspaceId,
-          null,
-          false,
-          undefined,
-          requestId,
-        );
+        const restoredProvider = await openAtStartup(restoredWorkspaceId, null, false);
         if (!isCurrent()) return;
         if (restoredProvider) {
           setPendingShellRoute({ workspaceId: restoredWorkspaceId, route: pageRoute.route });
@@ -3176,12 +3357,10 @@ export function DocBlocksShell({
         if (migratedWorkspaceId) {
           window.history.replaceState(null, '', buildHash(restoredWorkspaceId, hashState.filePath));
         }
-        const restoredProvider = await startupOpenFromIdsRef.current(
+        const restoredProvider = await openAtStartup(
           restoredWorkspaceId,
           hashState.filePath,
           false,
-          undefined,
-          requestId,
         );
         if (!isCurrent()) return;
         if (restoredProvider) {
@@ -3203,13 +3382,7 @@ export function DocBlocksShell({
         const last = loadLastState();
         if (last) {
           const homeWorkspaceId = workspaceIdRemap[last.workspaceId] ?? last.workspaceId;
-          const opened = await startupOpenFromIdsRef.current(
-            homeWorkspaceId,
-            null,
-            false,
-            undefined,
-            requestId,
-          );
+          const opened = await openAtStartup(homeWorkspaceId, null, false);
           if (!isCurrent()) return;
           if (opened) {
             setPendingShellRoute({ workspaceId: homeWorkspaceId, route: { kind: 'home' } });
@@ -3226,12 +3399,11 @@ export function DocBlocksShell({
         if (restoredWorkspaceId !== lastState.workspaceId) {
           saveLastState({ ...lastState, workspaceId: restoredWorkspaceId });
         }
-        const restoredProvider = await startupOpenFromIdsRef.current(
+        const restoredProvider = await openAtStartup(
           restoredWorkspaceId,
           lastState.filePath,
           true,
           lastState.view,
-          requestId,
         );
         if (!isCurrent()) return;
         if (restoredProvider) return;
@@ -3271,8 +3443,20 @@ export function DocBlocksShell({
           fsProvider = p;
           break;
         } else if (ws.type === 'native') {
-          const restored = await (await loadNativeFileSystem()).restoreNativeFolder(ws.id);
-          if (restored) {
+          if (unopenedWorkspaceIds.has(ws.id)) continue;
+          const outcome = await (
+            await loadNativeFileSystem()
+          ).tryRestoreNativeFolder(ws.id, { prompt: false, mode: 'readwrite' });
+          if (outcome.kind !== 'ready') {
+            if (!isCurrent()) return;
+            const request: FolderAccessRequest = {
+              workspace: ws,
+              filePath: null,
+              reason: outcome.kind,
+            };
+            setFolderAccessRequest((current) => current ?? request);
+          } else {
+            const restored = outcome.provider;
             if (!isCurrent()) {
               await getFileSystemProviderV2(restored)?.dispose();
               return;
@@ -3600,6 +3784,114 @@ export function DocBlocksShell({
       setStorageFull(false);
     }
   }, [documentSnapshot.error, documentSnapshot.status]);
+
+  // Any other save failure. Without this nothing on screen says the document
+  // stopped saving -- most often a browser folder whose access Chrome
+  // withdrew while the tab sat in the background.
+  const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null);
+  const saveAccessCheckRef = useRef<string | null>(null);
+  useEffect(() => {
+    const error = documentSnapshot.error;
+    const status = documentSnapshot.status;
+    const targetKey = documentSnapshot.targetKey;
+    if (!targetKey || status === 'saved' || status === 'idle' || status === 'closed') {
+      saveAccessCheckRef.current = null;
+      setSaveFailure(null);
+      return;
+    }
+    setSaveFailure((current) => (current && current.targetKey !== targetKey ? null : current));
+    // Quota and conflicts have notices of their own.
+    if (!error || isQuotaExceededError(error) || documentSnapshot.conflict) return;
+    setSaveFailure(
+      (current) =>
+        current ?? { targetKey, since: Date.now(), access: null, overdue: false, dismissed: false },
+    );
+    if (!isPermissionDeniedError(error) || saveAccessCheckRef.current === targetKey) return;
+    // Refused: find out, without asking, whether browser access lapsed.
+    saveAccessCheckRef.current = targetKey;
+    const workspaceId = activeWorkspaceId;
+    const descriptor = activeWorkspaceDescriptor;
+    void (async (): Promise<LapsedSaveAccess | null> => {
+      if (!workspaceId) return null;
+      const origin = getTransientWorkspace(workspaceId)?.descriptor.origin;
+      if (origin && (origin.kind === 'web-file' || origin.kind === 'web-dbk')) {
+        const state = await queryHandlePermission(origin.handle, 'readwrite');
+        return state === 'granted' || state === 'unsupported'
+          ? null
+          : { kind: 'file', handle: origin.handle, name: origin.name };
+      }
+      if (descriptor?.id !== workspaceId || descriptor.type !== 'native') return null;
+      const lapsed = await (await loadNativeFileSystem()).nativeFolderAccessLapsed(workspaceId);
+      return lapsed ? { kind: 'folder', workspaceId, name: descriptor.name } : null;
+    })()
+      .catch(() => null)
+      .then((access) => {
+        if (!access) return;
+        setSaveFailure((current) =>
+          current && current.targetKey === targetKey ? { ...current, access } : current,
+        );
+      });
+  }, [
+    activeWorkspaceDescriptor,
+    activeWorkspaceId,
+    documentSnapshot.conflict,
+    documentSnapshot.error,
+    documentSnapshot.status,
+    documentSnapshot.targetKey,
+  ]);
+  useEffect(() => {
+    if (!saveFailure || saveFailure.overdue) return;
+    const { targetKey, since } = saveFailure;
+    const timer = setTimeout(
+      () =>
+        setSaveFailure((current) =>
+          current && current.targetKey === targetKey && current.since === since
+            ? { ...current, overdue: true }
+            : current,
+        ),
+      Math.max(0, since + SAVE_FAILURE_NOTICE_DELAY_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [saveFailure]);
+  const saveFailureNotice =
+    saveFailure &&
+    saveFailure.targetKey === documentSnapshot.targetKey &&
+    !saveFailure.dismissed &&
+    (saveFailure.access !== null || saveFailure.overdue) &&
+    !storageFull &&
+    !documentSnapshot.conflict
+      ? saveFailure
+      : null;
+
+  /** From the notice's button: ask again for lapsed access, then save. */
+  const handleRetrySave = useCallback(async () => {
+    const access = saveFailure?.access ?? null;
+    if (access) {
+      let granted = false;
+      try {
+        granted =
+          access.kind === 'folder'
+            ? await (await loadNativeFileSystem()).requestNativeFolderAccess(access.workspaceId)
+            : await requestHandlePermission(access.handle, 'readwrite');
+      } catch {
+        granted = false;
+      }
+      if (!granted) {
+        showToast(
+          'error',
+          access.kind === 'folder'
+            ? `DocBlocks still can’t save in the “${access.name}” folder. Allow access when the browser asks.`
+            : `DocBlocks still can’t save “${access.name}”. Allow access when the browser asks.`,
+        );
+        return;
+      }
+    }
+    try {
+      await documentSession.flush('manual');
+    } catch {
+      showToast('error', 'DocBlocks still couldn’t save this document. Your edits are still here.');
+    }
+  }, [documentSession, saveFailure, showToast]);
 
   // Ask the browser to make origin storage durable the first time real work
   // is saved (browser surface only, once per session). Chromium decides
@@ -3949,36 +4241,45 @@ export function DocBlocksShell({
     };
   }, [documentSession]);
 
+  /**
+   * Switch to a workspace. Resolves whether it opened. It does not mark the
+   * workspace as recently used: callers do that once it has opened (the
+   * picker does it itself), so a folder that failed to open does not become
+   * the one startup tries first next time.
+   */
   const handleWorkspaceSelect = useCallback(
-    async (ws: WorkspaceDescriptor) => {
+    async (ws: WorkspaceDescriptor): Promise<boolean> => {
       const requestId = ++navigationRequestRef.current;
-      await touchWorkspace(ws.id);
-      if (requestId !== navigationRequestRef.current) return;
       let nextProvider: FileSystemProvider | null = null;
       const transient = getTransientWorkspace(ws.id);
       if (transient) {
         nextProvider = transient.provider;
       } else if (ws.type === 'host-native') {
         nextProvider = await createHostProviderFromWorkspace(ws);
-        if (!nextProvider) return;
+        if (!nextProvider) return false;
       } else if (ws.type === 'native') {
-        const restored = await (await loadNativeFileSystem()).restoreNativeFolder(ws.id);
-        if (!restored) {
-          // Permission denied or handle lost -- fall through without changing provider
-          return;
+        const restored = await (await loadNativeFileSystem()).tryRestoreNativeFolder(ws.id);
+        if (restored.kind !== 'ready') {
+          // The current workspace stays open; say why this one did not, with
+          // the way back in (ask again, or choose the folder again).
+          if (requestId === navigationRequestRef.current) {
+            setFolderAccessRequest({ workspace: ws, filePath: null, reason: restored.kind });
+          }
+          return false;
         }
-        nextProvider = restored;
+        nextProvider = restored.provider;
       } else {
         nextProvider = await createIndexedDbFileSystemProvider(ws.id, ws.name);
       }
-      if (requestId !== navigationRequestRef.current) return;
-      if (!(await transitionAwayFromDocument(requestId))) return;
+      if (requestId !== navigationRequestRef.current) return false;
+      if (!(await transitionAwayFromDocument(requestId))) return false;
       setProvider(nextProvider);
       setActiveWorkspaceId(ws.id);
       adoptSelectedDocument(null);
       setSelectedFolder(null);
       setFolderEntries([]);
       pushHash(ws.id, null);
+      return true;
     },
     [adoptSelectedDocument, pushHash, transitionAwayFromDocument],
   );
@@ -4076,8 +4377,22 @@ export function DocBlocksShell({
               : null;
             ownsNextProvider = nextProvider !== null;
           } else if (workspace.type === 'native') {
-            nextProvider = await (await loadNativeFileSystem()).restoreNativeFolder(workspace.id);
-            ownsNextProvider = nextProvider !== null;
+            const restored = await (
+              await loadNativeFileSystem()
+            ).tryRestoreNativeFolder(workspace.id);
+            if (restored.kind === 'ready') {
+              nextProvider = restored.provider;
+              ownsNextProvider = true;
+            } else if (requestId === navigationRequestRef.current) {
+              // The banner's way back in opens the pinned document after.
+              setPinnedAvailability(document, 'unknown');
+              setFolderAccessRequest({
+                workspace,
+                filePath: `/${document.path.replace(/^\/+/, '')}`,
+                reason: restored.kind,
+              });
+              return;
+            }
           } else {
             nextProvider = await createIndexedDbFileSystemProvider(workspace.id, workspace.name);
             ownsNextProvider = true;
@@ -5530,16 +5845,26 @@ export function DocBlocksShell({
    * after awaits, when the workspace that was open may have changed.
    */
   const acquireWorkspaceProviderRef = useRef<
-    ((document: PinnedDocument) => Promise<PinnedDocumentProviderAccess>) | null
+    | ((
+        document: PinnedDocument,
+        folderAccess?: FolderAccess,
+      ) => Promise<PinnedDocumentProviderAccess>)
+    | null
   >(null);
+  /**
+   * `folderAccess` is `'silent'` for callers that do not run from a click
+   * (saving an answer when it finishes): a browser folder whose access lapsed
+   * is then reported unavailable rather than asked for.
+   */
   const withWorkspaceStorage = useCallback(
     async <T,>(
       workspaceId: string,
       run: (storage: FileSystemProvider) => Promise<T>,
+      folderAccess: FolderAccess = 'prompt',
     ): Promise<{ readonly result: T } | { readonly unavailable: string | null }> => {
       const acquire = acquireWorkspaceProviderRef.current;
       if (!acquire) return { unavailable: null };
-      const access = await acquire({ workspaceId, workspaceName: '', path: '' });
+      const access = await acquire({ workspaceId, workspaceName: '', path: '' }, folderAccess);
       if (access.kind !== 'ready') {
         return { unavailable: access.kind === 'unavailable' ? access.workspace.name : null };
       }
@@ -5786,7 +6111,7 @@ export function DocBlocksShell({
       return;
     }
     let cancelled = false;
-    void withWorkspaceStorage(DEVICE_WORKSPACE_ID, (device) => listPhoneInbox(device))
+    void withWorkspaceStorage(DEVICE_WORKSPACE_ID, (device) => listPhoneInbox(device), 'silent')
       .then((outcome) => {
         if (cancelled) return;
         const declined = loadDeclinedInboxIds();
@@ -6104,6 +6429,9 @@ export function DocBlocksShell({
             } catch {
               return;
             }
+            // The details row lives in Write: from a Slideshow or any other
+            // Use view, nothing appeared until the author switched views.
+            setWriteViewRequested(true);
             void handleSelect(entry.path, 'file');
           },
         },
@@ -6143,6 +6471,9 @@ export function DocBlocksShell({
 
   /** A document whose details row was asked for although it carries no details yet. */
   const [detailsRequestedFor, setDetailsRequestedFor] = useState<string | null>(null);
+  /** Write was asked for (see `ShowWriteView`) and the editor has not shown it yet. */
+  const [writeViewRequested, setWriteViewRequested] = useState(false);
+  const clearWriteViewRequest = useCallback(() => setWriteViewRequested(false), []);
   const openSourcePath = selectedSourceFile ?? selectedFile;
   const documentHeader = useMemo(() => {
     if (!pageActions || !openSourcePath || !/\.(?:md|markdown|mdown)$/i.test(openSourcePath)) {
@@ -6580,13 +6911,19 @@ export function DocBlocksShell({
           if (!open.store.storage.capabilities.watch) void explorerRef.current?.refresh();
           return { workspaceId, path };
         }
-        // Started in a workspace that is no longer open: saved there all the same.
-        const outcome = await withWorkspaceStorage(workspaceId, async (other) => {
-          const storage = getFileSystemProviderV2(other);
-          if (!storage) return null;
-          const store = { gateway: createProviderTaskGateway(other), storage, kindFolders: [] };
-          return saveChatTurn(store, chat?.path ?? null, turn);
-        });
+        // Started in a workspace that is no longer open: saved there all the
+        // same. This runs when an answer finishes, not from a click, so a
+        // browser folder whose access lapsed is reported, never asked for.
+        const outcome = await withWorkspaceStorage(
+          workspaceId,
+          async (other) => {
+            const storage = getFileSystemProviderV2(other);
+            if (!storage) return null;
+            const store = { gateway: createProviderTaskGateway(other), storage, kindFolders: [] };
+            return saveChatTurn(store, chat?.path ?? null, turn);
+          },
+          'silent',
+        );
         if ('result' in outcome) {
           return outcome.result ? { workspaceId, path: outcome.result } : null;
         }
@@ -6936,7 +7273,10 @@ export function DocBlocksShell({
   );
 
   const acquirePinnedDocumentProvider = useCallback(
-    async (document: PinnedDocument): Promise<PinnedDocumentProviderAccess> => {
+    async (
+      document: PinnedDocument,
+      folderAccess: FolderAccess = 'prompt',
+    ): Promise<PinnedDocumentProviderAccess> => {
       const workspace = await getWorkspace(document.workspaceId);
       if (!workspace) return { kind: 'missing-workspace' };
       if (activeWorkspaceId === workspace.id && provider) {
@@ -6954,7 +7294,12 @@ export function DocBlocksShell({
           ? await createHostProviderFromWorkspace(workspace)
           : null;
       } else if (workspace.type === 'native') {
-        pinnedProvider = await (await loadNativeFileSystem()).restoreNativeFolder(workspace.id);
+        pinnedProvider = await (
+          await loadNativeFileSystem()
+        ).restoreNativeFolder(
+          workspace.id,
+          folderAccess === 'silent' ? { prompt: false, mode: 'readwrite' } : {},
+        );
       } else {
         pinnedProvider = await createIndexedDbFileSystemProvider(workspace.id, workspace.name);
       }
@@ -7214,7 +7559,10 @@ export function DocBlocksShell({
         await documentSession.flush('backup');
         const restored = await restoreBrowserBackup(file);
         setDescriptorRefreshKey((key) => key + 1);
-        if (restored[0]) await handleWorkspaceSelect(restored[0]);
+        const first = restored[0];
+        if (first && (await handleWorkspaceSelect(first))) {
+          await touchWorkspace(first.id).catch(() => undefined);
+        }
         showToast(
           'success',
           `Restored ${restored.length} workspace(s) as new copies. Your existing workspaces are unchanged.`,
@@ -7611,10 +7959,11 @@ export function DocBlocksShell({
       // entry instead of piling up session workspaces. Two different files
       // that share a name would collide -- acceptable for session-only state.
       const id = `transient-web-${isBundle ? 'bundle' : 'file'}-${name}`;
-      // Ask for write access while the OS-launch user activation is fresh so
-      // autosave doesn't have to prompt mid-typing. Best-effort: a denial
-      // surfaces on save, not on open.
-      await ensureHandleWritePermission(handle);
+      // Ask for write access up front so autosave need not, but never wait on
+      // it: Chromium grants read on launch, and a prompt the person ignores
+      // must not keep the file from opening. Without fresh user activation
+      // this does not ask at all; the save-failure notice asks from a click.
+      void requestHandlePermission(handle, 'readwrite').catch(() => undefined);
       const mem = await createMemoryFileSystemProvider(id, name);
       const file = await handle.getFile();
       let primaryFile: string;
@@ -7958,7 +8307,9 @@ export function DocBlocksShell({
       );
       if (remaining.length > 0) {
         const next = remaining[0];
-        await handleWorkspaceSelect(next);
+        if (await handleWorkspaceSelect(next)) {
+          await touchWorkspace(next.id).catch(() => undefined);
+        }
       } else if (electron) {
         const info = await getDocBlocksHost().workspaces.getDefault();
         const descriptor: WorkspaceDescriptor = {
@@ -8159,6 +8510,63 @@ export function DocBlocksShell({
             </div>
           </div>
         )}
+        {saveFailureNotice && (
+          <div className="db-save-failure-banner" role="alert">
+            <span>
+              {saveFailureNotice.access
+                ? saveFailureNotice.access.kind === 'folder'
+                  ? `Saving paused: DocBlocks lost access to the “${saveFailureNotice.access.name}” folder. Your edits stay here until it can save.`
+                  : `Saving paused: DocBlocks needs permission to save “${saveFailureNotice.access.name}”. Your edits stay here until it can.`
+                : 'Saving paused: DocBlocks couldn’t save this document. Your edits stay here until it can.'}
+            </span>
+            <div className="db-save-failure-banner-actions">
+              <button type="button" onClick={() => void handleRetrySave()}>
+                {saveFailureNotice.access ? 'Allow access' : 'Try again'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSaveFailure((current) => (current ? { ...current, dismissed: true } : current))
+                }
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+        {folderAccessRequest && !storageFull && !saveFailureNotice && (
+          <div className="db-folder-access-banner" role="status">
+            <span>
+              {folderAccessRequest.reason === 'missing'
+                ? `DocBlocks can no longer find the “${folderAccessRequest.workspace.name}” folder. Choose it again to keep using this workspace.`
+                : folderAccessRequest.reason === 'blocked'
+                  ? `Your browser is blocking access to the “${folderAccessRequest.workspace.name}” folder. Choose it again to allow access.`
+                  : `DocBlocks needs your permission to open the “${folderAccessRequest.workspace.name}” folder again.`}
+            </span>
+            <div className="db-folder-access-banner-actions">
+              {folderAccessRequest.reason === 'needs-permission' && (
+                <button type="button" onClick={() => void handleAllowFolderAccess()}>
+                  Allow access
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  void chooseFolderAgain(
+                    folderAccessRequest.workspace,
+                    folderAccessRequest.filePath,
+                    folderAccessRequest.view,
+                  )
+                }
+              >
+                Choose folder…
+              </button>
+              <button type="button" onClick={() => setFolderAccessRequest(null)}>
+                Not now
+              </button>
+            </div>
+          </div>
+        )}
         {isPageTemplateWarningFor(pageTemplateWarning, selectedOutsideIn?.targetPath) &&
           !documentSnapshot.conflict &&
           !storageFull && (
@@ -8347,6 +8755,7 @@ export function DocBlocksShell({
               ref={explorerRef}
               key={explorerKey}
               loading={workspaceStarting}
+              issueActions={fileTreeIssueActions}
               // Hidden, not unmounted, while search shows: it keeps its expanded folders.
               className={sidebarView === 'search' ? 'db-sidebar-view--hidden' : undefined}
               // Search is in the header beside Home: it can cover every workspace.
@@ -8829,6 +9238,13 @@ export function DocBlocksShell({
                                     {...(speech ? { speech } : {})}
                                   />
                                 </>
+                              }
+                              toolbarSlotAfterActions={
+                                writeViewRequested ? (
+                                  <Suspense fallback={null}>
+                                    <ShowWriteView onShown={clearWriteViewRequest} />
+                                  </Suspense>
+                                ) : undefined
                               }
                               toolbarSlotRight={
                                 newDocumentCaret &&

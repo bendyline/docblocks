@@ -1566,10 +1566,13 @@ async function looksPhase(page: Page): Promise<void> {
       const dialog = await documentSettings(page);
       await dialog.getByRole('button', { name: 'Theme' }).click();
       const picker = page.locator('[role="listbox"], [role="menu"]').last();
+      // Match the option's whole text (name and description, as the
+      // inventory read it). A first-word match picked Standard Light for
+      // "Standard Dark", so its slides looked like a dark theme gone white.
       await picker
         .getByRole('option')
         .or(picker.getByRole('menuitem'))
-        .filter({ hasText: theme.split(' ')[0] ?? theme })
+        .filter({ hasText: theme })
         .first()
         .click();
       await pause(page);
@@ -1577,6 +1580,9 @@ async function looksPhase(page: Page): Promise<void> {
       await pause(page, 900);
       await shoot(page, `theme-${theme}-write`);
       await openSlideshow(page);
+      // The first slide fades in after a theme change; a capture taken at once
+      // shows every title half transparent.
+      await pause(page, 1200);
       await walkSlides(page, `theme-${slug(theme)}-slide`, 3);
       return undefined;
     });

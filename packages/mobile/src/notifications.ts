@@ -32,6 +32,7 @@ export interface LocalNotificationsPlugin {
       body: string;
       schedule: { at: Date; allowWhileIdle?: boolean };
       extra?: Record<string, string>;
+      isExactNotification?: boolean;
     }>;
   }): Promise<unknown>;
   getPending(): Promise<{ notifications: Array<{ id: number }> }>;
@@ -101,6 +102,12 @@ export function createMobileNotifications(
           body: reminder.body,
           schedule: { at: new Date(reminder.at), allowWhileIdle: true },
           extra: { workspaceId: reminder.workspaceId, path: reminder.path },
+          // Inexact on Android: a reminder may arrive some minutes late on an
+          // idle phone. Exact (the plugin's default) opens the system "Alarms &
+          // reminders" settings on every schedule until the person allows
+          // exact alarms, and this runs at each launch. The app's manifest
+          // removes SCHEDULE_EXACT_ALARM to match. iOS ignores the field.
+          isExactNotification: false,
         })),
       });
     },
