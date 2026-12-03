@@ -80,15 +80,18 @@ export function createAiService(): AiService {
   });
 }
 
-/** Image generation rides the AI connection; the Mac App Store build ships no image engine. */
-export function createAiImageService(service: AiService): AiImageService | null {
-  if (process.mas === true) return null;
+/** Image generation rides the AI connection, in every desktop build including the Mac App Store's. */
+export function createAiImageService(service: AiService): AiImageService {
+  // The driver cannot change under a running app (the message asks for a
+  // restart), and access is asked often, so look once.
+  let driverBlock: ReturnType<typeof imageGraphicsDriverBlock> | undefined;
   return new AiImageService({
     images: () => service.imageProvider(),
     status: () => service.getStatus(),
     onStatus: (listener) => service.onStatus(listener),
     preferences: new ImagePreferenceStore(path.join(app.getPath('userData'), 'ai', 'images.json')),
-    blocked: () => imageGraphicsDriverBlock(),
+    blocked: () =>
+      driverBlock === undefined ? (driverBlock = imageGraphicsDriverBlock()) : driverBlock,
   });
 }
 

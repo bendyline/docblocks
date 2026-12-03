@@ -857,7 +857,7 @@ describe('Gezel connector with the real embedding SDK', () => {
     expect(fixture.verifications).to.deep.equal([]);
   });
 
-  it('asks the SDK for image generation except on the Mac App Store, and adapts it', async () => {
+  it('asks the SDK for image generation in every desktop build, and adapts it', async () => {
     const asked: unknown[] = [];
     const generated: unknown[] = [];
     const images = {
@@ -920,8 +920,9 @@ describe('Gezel connector with the real embedding SDK', () => {
       });
     const desktop = await connectorFor(false).connect({ interactive: false });
     const store = await connectorFor(true).connect({ interactive: false });
-    expect(asked).to.deep.equal([true, false]);
-    expect(store.images).to.equal(undefined);
+    // The Mac App Store build bundles sd.cpp too.
+    expect(asked).to.deep.equal([true, true]);
+    expect(store.images).not.to.equal(undefined);
     const signal = new AbortController().signal;
     expect(await desktop.images!.styles!.models(signal)).to.deep.equal([
       { id: 'watercolor', base_models: ['sd-cpp:x'] },

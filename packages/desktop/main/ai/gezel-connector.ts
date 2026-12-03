@@ -307,8 +307,9 @@ export class GezelConnector implements AiConnector {
         appName: GEZEL_APP_NAME,
         knowledge: true,
         // Never part of the first consent: a standalone Gezel grants images
-        // later, from Settings. The Mac App Store build ships no image engine.
-        images: hostNative?.macAppStore !== true,
+        // later, from Settings. Hosted inference, the Mac App Store build's
+        // only kind, renders with the bundled sd.cpp engine and needs no grant.
+        images: true,
         approvalTimeoutSec: 300,
         hostWhenRefused: true,
         ...(this.options.standalone === false ? { adoptUserDaemon: false } : {}),

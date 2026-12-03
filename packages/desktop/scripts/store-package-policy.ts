@@ -13,7 +13,11 @@ export const MAS_BUNDLE_ID = 'com.bendyline.docblocks';
  * Executables a MAS build ships besides Electron's own. UV is deliberately
  * absent: it only provisions Python for MLX, which store builds withhold.
  */
-export const MAS_NATIVE_HELPERS: readonly string[] = ['gezel-apple-fm', 'gezel-llama-server'];
+export const MAS_NATIVE_HELPERS: readonly string[] = [
+  'gezel-apple-fm',
+  'gezel-llama-server',
+  'gezel-sd-server',
+];
 /** Collects the versions iCloud sets aside; built from this repo by stage-cloud-helper.cjs. */
 export const MAS_CLOUD_HELPER = 'docblocks-cloud-helper';
 
