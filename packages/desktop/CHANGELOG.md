@@ -1,3 +1,15 @@
+## docblocks-desktop [2.9.1](https://github.com/bendyline/docblocks/compare/docblocks-desktop@2.9.0...docblocks-desktop@2.9.1) (2026-12-03)
+
+### Bug Fixes
+
+* recover browser folder access ([#63](https://github.com/bendyline/docblocks/issues/63)) ([ca97706](https://github.com/bendyline/docblocks/commit/ca97706f3def046d21e65574cdc94ef3aa7a86d3))
+
+
+### Dependencies
+
+* **@bendyline/docblocks:** upgraded to 2.9.1
+* **@bendyline/docblocks-react:** upgraded to 2.9.1
+
 ## docblocks-desktop [2.9.0](https://github.com/bendyline/docblocks/compare/docblocks-desktop@2.8.6...docblocks-desktop@2.9.0) (2026-12-02)
 
 ### Features
