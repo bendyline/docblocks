@@ -115,11 +115,60 @@ export function providerModelIsSystem(entry: { readonly preparation?: unknown })
   return entry.preparation === 'system-download' || entry.preparation === 'system-settings';
 }
 
-/** Best match first: the recommendation, then by score. Unrated entries keep the provider's order. */
-export function sortModelDownloads<T extends Pick<AiModelDownloadInfo, 'recommended' | 'score'>>(
-  models: readonly T[],
-): T[] {
-  return [...models].sort(
+/**
+ * Models DocBlocks never recommends, whatever the provider's ranking says.
+ *
+ * Nanbeige 4.2 (3B) tops the phone ranking on a 6 GB iPhone by docbench and
+ * download size, then fails to run there: its 22 layers run twice with
+ * separate context caches, so it needs far more memory than its 2.5 GiB
+ * download suggests, and Gezel's mobile fit check sizes the cache from the
+ * download alone. It stays in the picker, unrated; it is never the one-tap
+ * recommendation. Drop this once Gezel's fit accounts for it.
+ */
+const NEVER_RECOMMENDED = /nanbeige/i;
+
+/** The fields `sortModelDownloads` reads; `label` names the model when its id does not. */
+type RankedDownload = Pick<AiModelDownloadInfo, 'id' | 'recommended' | 'score'> & {
+  readonly label?: string;
+};
+
+function neverRecommended(model: RankedDownload): boolean {
+  return NEVER_RECOMMENDED.test(model.id) || NEVER_RECOMMENDED.test(model.label ?? '');
+}
+
+/**
+ * Unrate the models DocBlocks never recommends. When one of them was the
+ * provider's recommendation, the best-scored remaining model takes its place
+ * and the other scores are rescaled against it, as the provider rates them.
+ */
+function withoutNeverRecommended<T extends RankedDownload>(models: readonly T[]): T[] {
+  if (!models.some(neverRecommended)) return [...models];
+  const lostRecommendation = models.some((model) => model.recommended && neverRecommended(model));
+  const kept = models.map((model) =>
+    neverRecommended(model) ? { ...model, recommended: false, score: null } : model,
+  );
+  if (!lostRecommendation || kept.some((model) => model.recommended)) return kept;
+  const best = kept.reduce<T | null>(
+    (top, model) => (model.score !== null && model.score > (top?.score ?? 0) ? model : top),
+    null,
+  );
+  const bestScore = best?.score;
+  if (!best || !bestScore) return kept;
+  return kept.map((model) =>
+    model === best
+      ? { ...model, recommended: true, score: 100 }
+      : model.score === null
+        ? model
+        : { ...model, score: Math.min(99, Math.round((100 * model.score) / bestScore)) },
+  );
+}
+
+/**
+ * Best match first: the recommendation, then by score. Unrated entries keep
+ * the provider's order. Models DocBlocks never recommends are unrated first.
+ */
+export function sortModelDownloads<T extends RankedDownload>(models: readonly T[]): T[] {
+  return withoutNeverRecommended(models).sort(
     (a, b) => Number(b.recommended) - Number(a.recommended) || (b.score ?? -1) - (a.score ?? -1),
   );
 }

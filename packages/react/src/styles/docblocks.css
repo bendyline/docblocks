@@ -2430,8 +2430,15 @@ body.db-resizing-sidebar * {
    view options, Find) and the document actions (settings through Export) at
    its right; Squisq's formatting actions fill whatever width is left over and
    spill the remainder into its measured More menu, and on a phone the
-   document actions fold into their own Document actions menu. */
+   document actions fold into their own Document actions menu.
+
+   The toolbar is the containing block the menu buttons below hang their
+   dropdowns from. Squisq leaves it unpositioned, and without this the AI,
+   read-aloud and Export menus hung from the editor area instead and opened
+   below the bottom of the screen: on every tablet, and on a phone whenever
+   the document actions sat unfolded on the row. */
 .db-shell--mobile .squisq-toolbar {
+  position: relative;
   min-height: 88px;
   flex-wrap: wrap;
   align-content: stretch;
@@ -8279,12 +8286,61 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 .db-speech-transport-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 3.5em;
   padding: 0 6px;
   color: var(--db-text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* While the engine works (Preparing voice…, Generating…) an hourglass leads
+   the words and turns over now and then. */
+.db-speech-transport-label > svg {
+  flex: 0 0 auto;
+  animation: db-speech-hourglass 2.4s ease-in-out infinite;
+}
+
+@keyframes db-speech-hourglass {
+  0%,
+  75% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-speech-transport-label > svg {
+    animation: none;
+  }
+}
+
+/* On a phone or in a narrow window the transport shares its row with the
+   document actions, and "Preparing voice…" ran off the screen's edge. There
+   the hourglass stands in for the words, which stay in the live region for
+   screen readers. The segment count is short and keeps its text. */
+:root:is([data-db-width='compact'], [data-db-form-factor='phone'])
+  .db-speech-transport-label[data-busy] {
+  min-width: 0;
+}
+
+:root:is([data-db-width='compact'], [data-db-form-factor='phone'])
+  .db-speech-transport-label[data-busy]
+  > .db-speech-transport-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .db-ai-toolbar-status {
