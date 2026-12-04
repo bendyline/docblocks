@@ -1,14 +1,99 @@
 import {
   getFileSystemProviderV2,
+  isMediaTimingPath,
+  MEDIA_TIMING_SUFFIX,
+  resolveDocumentRelativeMediaPath,
+  tryParseWorkspacePath,
   type FileSystemFileSnapshot,
   type FileSystemProvider,
   type FileSystemSnapshotEntry,
   type FileSystemSnapshotFile,
   type WorkspacePath,
 } from '@bendyline/docblocks/filesystem';
+import { parseMarkdown } from '@bendyline/squisq/markdown';
+import type { LooseFileMediaReader } from './document-relative-media.js';
 
 function pathDepth(path: WorkspacePath): number {
   return path ? path.split('/').length : 0;
+}
+
+/** More references than any real document has; a guard, not a budget. */
+const MAX_LOOSE_FILE_MEDIA_REFERENCES = 512;
+
+/**
+ * Every media file a document refers to, as paths from the folder that holds
+ * it: images, `{[audio src=…]}` clips, video, in the sidecar or beside it.
+ * Like Squisq's export, every string of the parsed document is a candidate,
+ * so new block attributes are found without a list of them here; only plain
+ * relative paths with a media type survive. Block tags stay raw text in the
+ * Markdown tree, so the Squisq document (where a clip has its `src`) is
+ * walked as well.
+ */
+export async function documentMediaPaths(
+  markdown: string,
+  documentDirectory = '',
+): Promise<WorkspacePath[]> {
+  const { markdownToDoc } = await import('@bendyline/squisq/doc');
+  const found = new Set<WorkspacePath>();
+  const seen = new WeakSet<object>();
+  const visit = (value: unknown): void => {
+    if (found.size >= MAX_LOOSE_FILE_MEDIA_REFERENCES) return;
+    if (typeof value === 'string') {
+      const path = resolveDocumentRelativeMediaPath(documentDirectory, value);
+      if (path !== null) found.add(path);
+      return;
+    }
+    if (!value || typeof value !== 'object' || seen.has(value)) return;
+    seen.add(value);
+    for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child);
+  };
+  const tree = parseMarkdown(markdown);
+  visit(tree);
+  visit(markdownToDoc(tree));
+  return [...found];
+}
+
+/**
+ * A loose OS-opened document's session holds only the document and what was
+ * written during the session; the media it shows beside the file on disk --
+ * its `_files` sidecar included -- is read from there on demand and never
+ * enters the session. Before the session is copied into a workspace, read
+ * each referenced media file the session lacks from beside the original and
+ * write it into the session, so the copy carries the pictures and clips the
+ * document shows, and each clip's `.timing.json`, which its narration is
+ * timed by. A file that cannot be read is left out, as the editor leaves it
+ * out. Returns the paths added.
+ */
+export async function addLooseFileMediaToSession(
+  session: FileSystemProvider,
+  documentPath: string,
+  markdown: string,
+  readBeside: LooseFileMediaReader,
+): Promise<WorkspacePath[]> {
+  const sessionV2 = getFileSystemProviderV2(session);
+  if (!sessionV2) throw new Error('Copying documents requires a current workspace provider.');
+  const clean = documentPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const slash = clean.lastIndexOf('/');
+  const directory = slash < 0 ? '' : clean.slice(0, slash);
+  const added: WorkspacePath[] = [];
+  const candidates: WorkspacePath[] = [];
+  for (const path of await documentMediaPaths(markdown, directory)) {
+    candidates.push(path);
+    const timing = tryParseWorkspacePath(`${path}${MEDIA_TIMING_SUFFIX}`);
+    if (timing && isMediaTimingPath(timing)) candidates.push(timing);
+  }
+  for (const path of candidates) {
+    if ((await sessionV2.stat(path)) !== null) continue;
+    const data = await readBeside(path).catch(() => null);
+    if (!data) continue;
+    await sessionV2.writeFile(path, new Uint8Array(data), {
+      mode: 'create',
+      createParents: true,
+      expectedVersion: null,
+    });
+    added.push(path);
+  }
+  return added;
 }
 
 /**
@@ -22,7 +107,7 @@ export async function copyTransientWorkspaceContents(
 ): Promise<void> {
   const copied = await copyWorkspaceContents(source, destination);
   if (copied.length === 0) {
-    throw new Error('The temporary workspace does not contain anything to move.');
+    throw new Error('The temporary workspace does not contain anything to copy.');
   }
 }
 

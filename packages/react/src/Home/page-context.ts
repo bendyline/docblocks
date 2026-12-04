@@ -3,6 +3,7 @@ import type { WorkspaceIndex } from '@bendyline/docblocks/workspace-index';
 import type { FolderChoice, WorkspaceFolderSource } from '../FolderPicker/folder-tree.js';
 import type { ReminderPreferences } from '../preferences/reminders.js';
 import type { TaskItem } from '../Tasks/task-model.js';
+import type { SaveVoiceNote } from '../VoiceNotes/voice-note-session.js';
 import type { SearchTextStore } from '../WorkspaceSearch/search-text-store.js';
 import type { PageActions } from './page-actions.js';
 import type { WorkspaceSummary } from './useHomeDigests.js';
@@ -18,6 +19,18 @@ export interface FeatureOffers {
   readonly dictation?: () => void;
   readonly narration?: () => void;
   readonly quickJot?: () => void;
+  /** Record a first voice note: offered until this device has recorded one. */
+  readonly voiceNotes?: () => void;
+}
+
+/** What the voice note recorder needs from the shell. */
+export interface VoiceNotesContext {
+  /** Save a finished recording as a note in the Unfiled drawer and open it. */
+  readonly save: SaveVoiceNote;
+  /** Whether this device can transcribe a note once it is saved. */
+  readonly transcription: 'ready' | 'needs-setup' | 'elsewhere';
+  /** Ask before throwing a recording away. */
+  readonly confirm: (message: string) => Promise<boolean>;
 }
 
 /** What the shell hands every page: the active workspace, its index, and how to act. */
@@ -96,6 +109,8 @@ export interface ShellPageContext {
   readonly importToUnfiled?: (files: readonly File[]) => Promise<void>;
   /** Features Home offers to turn on; absent where none can be. */
   readonly featureOffers?: FeatureOffers;
+  /** Voice notes; absent where this workspace or device cannot record them. */
+  readonly voiceNotes?: VoiceNotesContext;
   /** Reminders when tasks come due; null where this device cannot show them. */
   readonly reminders: {
     readonly preferences: ReminderPreferences;

@@ -622,6 +622,15 @@ Dictation's UI is Squisq's `speechInput` capability; read aloud lives in
 `packages/react/src/Speech/`. See [`docs/speech.md`](docs/speech.md) for
 packaging, store builds, and the e2e harness.
 
+Voice notes (`packages/react/src/VoiceNotes/`, `@bendyline/docblocks/voice-notes`)
+record a note into the Unfiled drawer with its audio as the document narration,
+transcribe it with that recognizer (`timestamps: true`, matched to the text by
+Squisq's `alignTranscript`), and play it back from any word. The recording is
+kept on the device as IndexedDB drafts until Done; the transcript is kept beside
+the audio so timings can be rebuilt after edits. Play-from-word reads Squisq's
+public `tiptapEditor` and highlights with the CSS Custom Highlight API: never
+mutate the editor from DocBlocks. See [`docs/voice-notes.md`](docs/voice-notes.md).
+
 ### The CLI has one current command contract
 
 [`docs/cli.md`](docs/cli.md) is the authoritative behavioral guide for all
@@ -787,7 +796,7 @@ CLI (`docblocks workspace refresh`) supply only IO and a renderer.
   `IndexedDocument` means bumping `DOCUMENT_ANALYZER_REVISION`, not
   `LIVE_ENGINE_PAYLOAD_FORMAT`: older stored records are rebuilt from the
   engine's own text instead of wiping every stored index.
-- Page routes are `#<workspace>/:home`, `:tasks`, `:ask` and `:folder/<path>`.
+- Page routes are `#<workspace>/:home`, `:tasks`, `:ask`, `:voice-note` and `:folder/<path>`.
   The pages are one lazy chunk under `packages/react/src/Home/`.
 - Reminders cross the host seam as a whole set (`host.notifications.syncReminders`,
   `packages/core/src/host/notifications.ts`): the renderer decides what to

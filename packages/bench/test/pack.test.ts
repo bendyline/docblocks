@@ -464,6 +464,33 @@ describe('docbench pack', () => {
     });
   });
 
+  describe('notes-cleanup', () => {
+    const transcriptOf = (body: SentBody) =>
+      (JSON.parse(body.messages.at(-1)?.content ?? '{}') as { transcript?: string }).transcript ??
+      '';
+
+    it('keeps the facts and the structure, and sends only plain paragraphs', async () => {
+      const { outcome, sent } = await run('notes-cleanup', 'deploy-notes', (body) =>
+        transcriptOf(body),
+      );
+      expect(outcome.usable).to.equal(true);
+      const scores = Object.fromEntries(outcome.checks.map((item) => [item.id, item.score]));
+      expect(scores['keeps-facts']).to.equal(1);
+      expect(scores['keeps-structure']).to.equal(1);
+      expect(scores['drops-fillers']).to.equal(1);
+      expect(scores['not-summarized']).to.equal(1);
+      // Two plain paragraphs; the one with a link is the quick pass's alone.
+      expect(sent).to.have.length(2);
+    });
+
+    it('keeps a paragraph whose rewrite drops most of it', async () => {
+      const { outcome } = await run('notes-cleanup', 'site-visit', () => 'Fine.');
+      const scores = Object.fromEntries(outcome.checks.map((item) => [item.id, item.score]));
+      expect(scores['keeps-facts']).to.equal(1);
+      expect(scores['keeps-lists']).to.equal(1);
+    });
+  });
+
   describe('visuals', () => {
     it('scores chart picks against the gold and keeps only checked wording', async () => {
       // The sales menu, best first: C1 is a chart the gold names as best.

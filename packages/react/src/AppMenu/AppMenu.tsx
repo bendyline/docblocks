@@ -32,11 +32,11 @@ export type { AccentColor, ThemePreference } from '../preferences/theme.js';
 export type { AppSettingsSection } from '../Settings/AppSettingsDialog.js';
 
 export interface AppMenuProps {
-  /** Optional logo image URL to display instead of the text label. */
+  /** Optional square brand mark to display instead of the text label. */
   logoUrl?: string;
   /**
-   * The logo drawn for dark appearances. Without it, the light logo is
-   * inverted in dark mode, which suits only a flat black-on-transparent mark.
+   * The mark drawn for dark appearances. Without it, the light mark is shown
+   * as-is in both, which suits only a mark that carries its own background.
    */
   logoDarkUrl?: string;
   /** Current theme preference. */
@@ -244,17 +244,17 @@ export function AppMenu({
               <img
                 src={logoUrl}
                 alt="DocBlocks"
-                className={`db-app-menu-logo ${logoDarkUrl ? 'db-app-menu-logo--light' : 'db-app-menu-logo--invert'}`}
-                width={839}
-                height={121}
+                className={`db-app-menu-logo${logoDarkUrl ? ' db-app-menu-logo--light' : ''}`}
+                width={18}
+                height={18}
               />
               {logoDarkUrl && (
                 <img
                   src={logoDarkUrl}
                   alt="DocBlocks"
                   className="db-app-menu-logo db-app-menu-logo--dark"
-                  width={839}
-                  height={121}
+                  width={18}
+                  height={18}
                 />
               )}
             </>

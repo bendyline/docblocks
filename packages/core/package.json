@@ -95,6 +95,11 @@
       "import": "./dist/folders/index.js",
       "default": "./dist/folders/index.js"
     },
+    "./voice-notes": {
+      "types": "./dist/voice-notes/index.d.ts",
+      "import": "./dist/voice-notes/index.js",
+      "default": "./dist/voice-notes/index.js"
+    },
     "./host": {
       "types": "./dist/host/index.d.ts",
       "import": "./dist/host/index.js",

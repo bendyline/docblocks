@@ -54,6 +54,7 @@ import {
   setTaskProperties,
   type TaskGateway,
 } from '../Tasks/task-operations.js';
+import { voiceNoteFileStem, voiceNoteMarkdown } from '@bendyline/docblocks/voice-notes';
 import type { TaskItem } from '../Tasks/task-model.js';
 import { attachmentFileName, attachmentReference, type AttachmentFile } from './attachments.js';
 
@@ -91,6 +92,28 @@ export interface DescribedTask {
   readonly due?: DueValue;
   readonly category?: string;
   readonly notes?: string;
+}
+
+/** A finished recording, ready to become a voice note. */
+export interface VoiceNoteAudio {
+  readonly data: Uint8Array;
+  /** With its dot: `.m4a`, `.webm`. */
+  readonly extension: string;
+  /** When recording began, which names the note. */
+  readonly recordedAt: Date;
+  /** The note's heading. */
+  readonly heading: string;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** `20261203-140512`, local time, for the recording's own file name. */
+function recordingStamp(at: Date): string {
+  return `${at.getFullYear()}${pad2(at.getMonth() + 1)}${pad2(at.getDate())}-${pad2(
+    at.getHours(),
+  )}${pad2(at.getMinutes())}${pad2(at.getSeconds())}`;
 }
 
 /** A Markdown list item: `- `, `* `, `+ ` or `1. ` after any indent. */
@@ -237,6 +260,12 @@ export interface PageActions {
     attachments?: readonly AttachmentFile[],
     folder?: string,
   ): Promise<string | null>;
+  /**
+   * Save a recording as a new voice note in the Unfiled drawer: the audio in
+   * the note's companion folder, and a note that names it as its narration.
+   * All or nothing. Resolves the note's path, or null when nothing was saved.
+   */
+  saveVoiceNote(audio: VoiceNoteAudio): Promise<string | null>;
   /**
    * Change an existing document, keeping a version of it first where the host
    * keeps versions. `doing` completes "Couldn't …" when it fails. Null when
@@ -703,6 +732,32 @@ export function createPageActions(host: PageActionHost): PageActions {
       } catch (error: unknown) {
         if (stored) await discard(stored.written);
         failed('save that note', error);
+        return null;
+      }
+    },
+
+    async saveVoiceNote(audio) {
+      if (audio.data.byteLength === 0) return null;
+      let written: WorkspacePath | null = null;
+      try {
+        const root = await setUpFolder('unfiled', true);
+        const path = await freeFilePath(root, `${voiceNoteFileStem(audio.recordedAt)}.md`);
+        const companion = parseWorkspacePath(documentCompanionPath(path));
+        const folder = workspacePathJoin(companion, 'audio');
+        const fileName = await writeFreeFile(
+          folder,
+          `voice-note-${recordingStamp(audio.recordedAt)}${audio.extension}`,
+          audio.data,
+        );
+        written = workspacePathJoin(folder, fileName);
+        const src = `${workspacePathBasename(companion)}/audio/${fileName}`;
+        await host.gateway.create(path, voiceNoteMarkdown(audio.heading, src));
+        host.changed(path);
+        host.report('success', `Saved to ${displayFolder(root)}.`);
+        return path;
+      } catch (error: unknown) {
+        if (written) await discard([written]);
+        failed('save that voice note', error);
         return null;
       }
     },

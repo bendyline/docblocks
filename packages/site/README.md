@@ -76,7 +76,7 @@ The site ships as an installable Progressive Web App (`vite-plugin-pwa`, configu
 
 ### Icons
 
-`public/favicon.png`, `public/icons/` (192/512/maskable-512/apple-touch), `public/og.png` and the wordmarks in `public/_res/siteimages/` are generated from the hull-lettering source in [`design/brand/`](design/brand/README.md). Change the letterforms or colors there and regenerate; don't edit the PNGs.
+`public/favicon.png`, `public/icons/` (192/512/maskable-512/apple-touch), `public/og.png` and the wordmarks and app-menu D marks in `public/_res/siteimages/` are generated from the hull-lettering source in [`design/brand/`](design/brand/README.md). Change the letterforms or colors there and regenerate; don't edit the PNGs.
 
 ### Theme fonts
 

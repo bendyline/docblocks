@@ -119,6 +119,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, '../../core/src/folders/index.ts'),
       },
       {
+        find: /^@bendyline\/docblocks\/voice-notes$/,
+        replacement: path.resolve(__dirname, '../../core/src/voice-notes/index.ts'),
+      },
+      {
         find: '@bendyline/docblocks/host',
         replacement: path.resolve(__dirname, '../../core/src/host/index.ts'),
       },

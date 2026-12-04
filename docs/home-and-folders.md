@@ -93,8 +93,9 @@ as one made here. A name may add words after the date (`2026-11-23 Lisbon.md`).
 
 ### The Unfiled drawer
 
-The folder that documents made in Quick Jot and notes typed on its own page
-land in, until they are filed. Each waiting note can be filed in a folder (with its companion
+The folder that documents made in Quick Jot, notes typed on its own page and
+voice notes (see [voice-notes.md](voice-notes.md); the Voice note button in
+the page's header records one) land in, until they are filed. Each waiting note can be filed in a folder (with its companion
 folder), made a task (moved into the default tasks folder's default bucket),
 or deleted after a confirmation. Where semantic search is on, a note gets a
 suggested folder: where the passages nearest to it already live.
@@ -205,10 +206,11 @@ service holds. `WorkspaceIndexStatus.upgrading` counts what is left.
   exactly while its host reports `opt-out`, and its card turns it on and
   opens Settings › AI; Dictation and Narration are off while their model is
   `download-required`, and their cards open their Settings section; Quick
-  Jot's card shows it again. The shell builds those four as
+  Jot's card shows it again. Voice notes is offered until this device has
+  saved one, and its card opens the recorder. The shell builds those five as
   `ShellPageContext.featureOffers`, each present only where its feature could
-  be turned on, so the browser build offers Quick Jot alone. A card leaves the
-  list once its module is added. The section opens and closes from its
+  be turned on, so the browser build offers Quick Jot and Voice notes. A card
+  leaves the list once its module is added. The section opens and closes from its
   heading, which keeps the count of cards; a closed section is remembered per
   browser profile (`preferences/home-modules.ts`) and it starts open.
 

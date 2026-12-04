@@ -8,6 +8,7 @@ import { CaptureBox } from './CaptureBox.js';
 import { PageFrame } from './PageFrame.js';
 import type { ShellPageContext } from './page-context.js';
 import { PhoneInboxOffer } from './PhoneInboxOffer.js';
+import { NewVoiceNoteButton } from '../VoiceNotes/NewVoiceNoteButton.js';
 
 function folderLabel(path: string): string {
   return path ? path.split('/').join(' › ') : 'Top of the workspace';
@@ -146,6 +147,7 @@ export function UnfiledPage({
       title={name}
       subtitle="Waiting to be filed"
       label={`${name}, waiting to be filed`}
+      actions={context.voiceNotes ? <NewVoiceNoteButton context={context} /> : undefined}
       singlePane={context.singlePane}
       onShowFiles={context.onShowFiles}
     >

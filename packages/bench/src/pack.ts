@@ -18,6 +18,7 @@ import { fixtureSet } from './fixtures.js';
 import { chartPlanTask, chartWordingTask } from './tasks/charts.js';
 import { illustrationTask } from './tasks/illustration.js';
 import { narrationTask } from './tasks/narration.js';
+import { notesCleanupTask } from './tasks/notes-cleanup.js';
 import { presentationTask } from './tasks/presentation.js';
 import { reviewGeneralTask, reviewResumeTask, styleReviewTask } from './tasks/review.js';
 import { studyFlashcardsTask, studyQuizTask, studySummaryTask } from './tasks/study.js';
@@ -37,8 +38,10 @@ export const DOCBENCH_ID = 'docbench';
  * infrastructure and retried. Scores move only where an engine crashed.
  * 0.4.0: AI charts join the visuals family (`chart-plan`, `chart-wording`),
  * with the fixtures/ai-charts corpus, so the public fixture set changed.
+ * 0.5.0: Clean up notes (`notes-cleanup`) joins the narration family, with
+ * the fixtures/notes-cleanup Markdown notes, so the public fixture set changed.
  */
-export const DOCBENCH_VERSION = '0.4.0';
+export const DOCBENCH_VERSION = '0.5.0';
 
 /**
  * What "good at DocBlocks work" weighs. Reviewing and writing are what people
@@ -77,6 +80,7 @@ export const DOCBENCH_TASKS: readonly BenchTask[] = [
   studyQuizTask,
   studyFlashcardsTask,
   narrationTask,
+  notesCleanupTask,
 ] as readonly BenchTask[];
 
 export function findTask(id: string): BenchTask | undefined {

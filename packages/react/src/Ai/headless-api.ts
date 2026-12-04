@@ -192,6 +192,16 @@ export {
 // Narration
 export { rewriteNarration } from '../Speech/narration-rewrite.js';
 
+// Clean up notes: the quick pass and the per-paragraph AI tidy
+export {
+  cleanSpokenText,
+  cleanUpNotes,
+  cleanUpNotesQuickly,
+  type CleanUpNotesProgress,
+  type CleanUpNotesResult,
+  type QuickCleanupResult,
+} from '../Speech/notes-cleanup.js';
+
 // Auto-create presentation video: the steps above, run one after another
 export {
   AUTO_VIDEO_DENSITY,

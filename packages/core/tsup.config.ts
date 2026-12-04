@@ -15,6 +15,7 @@ export default defineConfig({
     'workspace-index/index': 'src/workspace-index/index.ts',
     'properties/index': 'src/properties/index.ts',
     'folders/index': 'src/folders/index.ts',
+    'voice-notes/index': 'src/voice-notes/index.ts',
     'host/index': 'src/host/index.ts',
     'host/mobile': 'src/host/mobile-wire.ts',
     'share/index': 'src/share/index.ts',

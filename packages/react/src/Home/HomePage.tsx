@@ -17,6 +17,7 @@ import { madeAgo } from './time-words.js';
 import { TaskRow } from './TaskRow.js';
 import type { WorkspaceSummary } from './useHomeDigests.js';
 import { useWorkspaceTasks } from './useWorkspaceTasks.js';
+import { NewVoiceNoteButton } from '../VoiceNotes/NewVoiceNoteButton.js';
 
 /**
  * How current another workspace's lines are. One with no digest yet is
@@ -197,6 +198,7 @@ export function HomePage({ context }: { context: ShellPageContext }) {
     if (features?.dictation) offers.push({ id: 'dictation', onAdd: features.dictation });
     if (features?.narration) offers.push({ id: 'narration', onAdd: features.narration });
     if (features?.quickJot) offers.push({ id: 'quick-jot', onAdd: features.quickJot });
+    if (features?.voiceNotes) offers.push({ id: 'voice-notes', onAdd: features.voiceNotes });
     return offers;
   }, [actions, context.listing, kindFolders, context.otherWorkspaces, context.featureOffers]);
 
@@ -258,6 +260,7 @@ export function HomePage({ context }: { context: ShellPageContext }) {
       }
       eyebrow={longDate(today)}
       title="Home"
+      actions={context.voiceNotes ? <NewVoiceNoteButton context={context} /> : undefined}
       singlePane={context.singlePane}
       onShowFiles={context.onShowFiles}
     >

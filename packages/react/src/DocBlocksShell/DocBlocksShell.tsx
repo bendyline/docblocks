@@ -273,6 +273,11 @@ const DocumentPropertiesStrip = lazy(() =>
     default: module.DocumentPropertiesStrip,
   })),
 );
+const VoiceNoteStrip = lazy(() =>
+  import('../VoiceNotes/VoiceNoteStrip.js').then((module) => ({
+    default: module.VoiceNoteStrip,
+  })),
+);
 const TextFromNarration = lazy(() =>
   import('../Speech/TextFromNarration.js').then((module) => ({
     default: module.TextFromNarration,
@@ -436,7 +441,7 @@ import { DOCUMENT_PROPERTY_KEYS, localDateOf } from '@bendyline/docblocks/proper
 import { createPageActions, describeActionError } from '../Home/page-actions.js';
 import { amendDigestAfterToggle, toggleTaskElsewhere } from '../Home/elsewhere-tasks.js';
 import { keepDocumentVersion } from '../Home/keep-version.js';
-import type { FeatureOffers, ShellPageContext } from '../Home/page-context.js';
+import type { FeatureOffers, ShellPageContext, VoiceNotesContext } from '../Home/page-context.js';
 import {
   describeChoice,
   type FolderChoice,
@@ -444,6 +449,12 @@ import {
 } from '../FolderPicker/folder-tree.js';
 import { listProviderFolders } from '../FolderPicker/list-folders.js';
 import { ShellNav, type ShellNavItem } from '../Home/ShellNav.js';
+import { voiceNoteHeading } from '@bendyline/docblocks/voice-notes';
+import { RecordingChip } from '../VoiceNotes/RecordingChip.js';
+import type { VoiceNoteFiles } from '../VoiceNotes/VoiceNoteStrip.js';
+import type { FinishedVoiceNote } from '../VoiceNotes/voice-note-session.js';
+import { canRecordVoiceNotes } from '../VoiceNotes/web-voice-recorder.js';
+import { loadVoiceNotesUsed, saveVoiceNotesUsed } from '../preferences/voice-notes.js';
 import {
   buildShellPageHash,
   parseShellPageHash,
@@ -526,6 +537,7 @@ import {
 } from '../WorkspaceIndex/recent-documents.js';
 import { WorkspaceAuthorityBarrier } from './workspace-authority-barrier.js';
 import {
+  addLooseFileMediaToSession,
   copyTransientWorkspaceContents,
   copyWorkspaceContents,
   removeCopiedEntries,
@@ -3954,7 +3966,9 @@ export function DocBlocksShell({
     const readBeside = looseFileMediaReader(provider.id);
     const container = createMediaContainer(provider, parentDir, readBeside);
     const vPrefix = parentDir ? `${parentDir}/${baseNoExt}_files` : `${baseNoExt}_files`;
-    const vContainer = new FileSystemContentContainer(provider, vPrefix, {
+    // Narration timings and audio mapping are read through this container, so
+    // a loose file reads them from beside it too (writes stay in the session).
+    const vContainer = createMediaContainer(provider, vPrefix, readBeside, {
       documentMediaPrefix: `${baseNoExt}_files`,
     });
     const mp = createFileMediaProvider(container, base, {
@@ -4514,7 +4528,7 @@ export function DocBlocksShell({
   const handleMoveTransientWorkspace = useCallback(
     async (destinationWorkspaceId: string) => {
       if (!activeWorkspaceId || !provider || !selectedFile) {
-        throw new Error('Select the temporary document before moving it.');
+        throw new Error('Select the temporary document before copying it.');
       }
       const transient = getTransientWorkspace(activeWorkspaceId);
       if (!transient || transient.provider !== provider) {
@@ -4558,6 +4572,12 @@ export function DocBlocksShell({
           if (content === null) {
             throw new Error('The temporary document is no longer available.');
           }
+          // A loose OS-opened file's session reads its pictures and clips from
+          // beside the original on disk; bring them in so the copy carries them.
+          const readBeside = looseFileMediaReader(activeWorkspaceId);
+          if (readBeside) {
+            await addLooseFileMediaToSession(provider, selectedFile, content, readBeside);
+          }
           await copyTransientWorkspaceContents(provider, openedDestination);
           return {
             target: createDocumentTarget(openedDestination, destination.id, selectedFile),
@@ -4565,7 +4585,7 @@ export function DocBlocksShell({
           };
         });
         if (!moved) {
-          throw new Error('The move was interrupted by another navigation request.');
+          throw new Error('The copy was interrupted by another navigation request.');
         }
 
         adoptedDestination = true;
@@ -6335,12 +6355,64 @@ export function DocBlocksShell({
     speech?.synthesize !== undefined && speechStatus?.tts.state === 'download-required';
   const offersQuickJot = !quickJotVisible && quickJotActions !== null;
   const showQuickJot = quickJotSetting.onChange;
+
+  // Voice notes: wherever the pages work and this device can record. Saving
+  // goes through the pages' actions, so a note lands exactly where a note
+  // typed on the Unfiled page would.
+  const [voiceNotesUsed, setVoiceNotesUsed] = useState(loadVoiceNotesUsed);
+  const voiceNotesContext = useMemo<VoiceNotesContext | undefined>(() => {
+    if (!pageActions || !allowRecording || !canRecordVoiceNotes()) return undefined;
+    const transcription: VoiceNotesContext['transcription'] =
+      speechInput && speech?.transcribe
+        ? speechStatus?.stt.state === 'download-required'
+          ? 'needs-setup'
+          : 'ready'
+        : 'elsewhere';
+    return {
+      transcription,
+      confirm: (message: string) =>
+        confirmAction({
+          title: 'Discard recording',
+          message,
+          confirmLabel: 'Discard',
+          destructive: true,
+        }),
+      save: async (note: FinishedVoiceNote) => {
+        const path = await pageActions.saveVoiceNote({
+          data: note.data,
+          extension: note.extension,
+          recordedAt: note.startedAt,
+          heading: voiceNoteHeading(note.startedAt),
+        });
+        if (path !== null) {
+          saveVoiceNotesUsed();
+          setVoiceNotesUsed(true);
+          void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file');
+        }
+        return path;
+      },
+    };
+  }, [
+    pageActions,
+    allowRecording,
+    speechInput,
+    speech,
+    speechStatus?.stt.state,
+    confirmAction,
+    handleSelect,
+  ]);
+  const openVoiceNotes = useCallback(
+    () => void showShellRouteRef.current({ kind: 'voice-note' }),
+    [],
+  );
+
   const featureOffers = useMemo<FeatureOffers>(
     () => ({
       ...(offersAi ? { ai: () => void acceptAiInvitation() } : {}),
       ...(offersDictation ? { dictation: openDictationSettings } : {}),
       ...(offersNarration ? { narration: openNarrationSettings } : {}),
       ...(offersQuickJot ? { quickJot: () => showQuickJot(true) } : {}),
+      ...(voiceNotesContext && !voiceNotesUsed ? { voiceNotes: openVoiceNotes } : {}),
     }),
     [
       offersAi,
@@ -6351,6 +6423,9 @@ export function DocBlocksShell({
       openDictationSettings,
       openNarrationSettings,
       showQuickJot,
+      voiceNotesContext,
+      voiceNotesUsed,
+      openVoiceNotes,
     ],
   );
 
@@ -6392,6 +6467,7 @@ export function DocBlocksShell({
         ? { preferences: reminderPreferences, change: changeReminderPreferences }
         : null,
       featureOffers,
+      ...(voiceNotesContext ? { voiceNotes: voiceNotesContext } : {}),
       ...(actions && provider
         ? {
             importToUnfiled: async (files: readonly File[]) => {
@@ -6421,6 +6497,7 @@ export function DocBlocksShell({
     reminderPreferences,
     changeReminderPreferences,
     featureOffers,
+    voiceNotesContext,
     provider,
     importFilesToUnfiled,
     workspaceIndex.index,
@@ -6495,6 +6572,54 @@ export function DocBlocksShell({
   const [writeViewRequested, setWriteViewRequested] = useState(false);
   const clearWriteViewRequest = useCallback(() => setWriteViewRequested(false), []);
   const openSourcePath = selectedSourceFile ?? selectedFile;
+
+  // A transcription can finish after its note was left. Its writes look up
+  // the gateway when they run, so the note is changed through the session
+  // only while it is the open document, and through storage otherwise.
+  const taskGatewayRef = useRef(taskGateway);
+  taskGatewayRef.current = taskGateway;
+  const voiceWorkspaceRef = useRef(activeWorkspaceId);
+  voiceWorkspaceRef.current = activeWorkspaceId;
+  const voiceNoteFiles = useMemo<VoiceNoteFiles | null>(() => {
+    if (!provider || !activeWorkspaceId) return null;
+    const storage = getFileSystemProviderV2(provider);
+    if (!storage) return null;
+    const workspaceId = activeWorkspaceId;
+    const storageGateway = createProviderTaskGateway(provider);
+    const gateway = () =>
+      voiceWorkspaceRef.current === workspaceId && taskGatewayRef.current
+        ? taskGatewayRef.current
+        : storageGateway;
+    return {
+      async read(path) {
+        const source = await gateway().read(path);
+        if (source === null) throw new Error('The note is no longer there.');
+        return source;
+      },
+      rewrite: (path, change) => gateway().rewrite(path, async (source) => change(source)),
+      async readFile(path) {
+        const read = await storage.readFile(parseWorkspacePath(path));
+        return read ? new Uint8Array(read.data) : null;
+      },
+      async writeFile(path, data) {
+        const target = parseWorkspacePath(path);
+        await storage.writeFile(target, data, { mode: 'upsert', createParents: true });
+        notifyWorkspaceChanged(workspaceId, target);
+      },
+    };
+  }, [provider, activeWorkspaceId, notifyWorkspaceChanged]);
+  const voiceNoteSpeech = useMemo(
+    () =>
+      speechInput
+        ? {
+            provider: speechInput,
+            readiness: speechStatus?.stt ?? null,
+            openSettings: openDictationSettings,
+          }
+        : undefined,
+    [speechInput, speechStatus?.stt, openDictationSettings],
+  );
+
   const documentHeader = useMemo(() => {
     if (!pageActions || !openSourcePath || !/\.(?:md|markdown|mdown)$/i.test(openSourcePath)) {
       return null;
@@ -6539,8 +6664,26 @@ export function DocBlocksShell({
         pending: false,
         lastModified: '',
       };
+    const voiceStrip =
+      voiceNoteFiles && activeWorkspaceId ? (
+        <Suspense fallback={null}>
+          <VoiceNoteStrip
+            key={`voice:${path}`}
+            workspaceId={activeWorkspaceId}
+            path={path}
+            files={voiceNoteFiles}
+            {...(voiceNoteSpeech ? { speech: voiceNoteSpeech } : {})}
+            {...(ai ? { ai } : {})}
+            readOnly={
+              selectedManagedOutput !== undefined ||
+              (selectedOutsideIn !== null && !selectedOutsideInEditingEnabled)
+            }
+          />
+        </Suspense>
+      ) : null;
     return (
       <Suspense fallback={null}>
+        {voiceStrip}
         <DocumentPropertiesStrip
           key={path}
           task={task}
@@ -6566,6 +6709,12 @@ export function DocBlocksShell({
     detailsRequestedFor,
     today,
     activeWorkspaceId,
+    voiceNoteFiles,
+    voiceNoteSpeech,
+    ai,
+    selectedManagedOutput,
+    selectedOutsideIn,
+    selectedOutsideInEditingEnabled,
   ]);
 
   // The pages read the workspace index; make sure it is running while one shows.
@@ -8497,7 +8646,18 @@ export function DocBlocksShell({
                   },
                 }
               : {})}
+            {...(voiceNotesContext
+              ? {
+                  onStartVoiceNote: () => {
+                    setNewDocumentGallery(null);
+                    openVoiceNotes();
+                  },
+                }
+              : {})}
           />
+        )}
+        {voiceNotesContext && (
+          <RecordingChip hidden={shellPage?.kind === 'voice-note'} onOpen={openVoiceNotes} />
         )}
         {pasteDialogOpen && (
           <PasteDocumentDialog
