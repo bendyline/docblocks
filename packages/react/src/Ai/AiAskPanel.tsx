@@ -24,7 +24,10 @@ import { ChatsIcon, CloseIcon } from '../icons.js';
 import { AiGenerationStatus } from './AiGenerationStatus.js';
 import { AskChatList, type AskChats } from './AskChatList.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
-import { AllowEditsToggle, TurnProposalsBlock } from './AskProposals.js';
+import { AskActivity } from './AskActivity.js';
+import { TurnChanges } from './AskChanges.js';
+import { TurnProposalsBlock } from './AskProposals.js';
+import type { ChangeTarget, StagedChange } from './ask-changes.js';
 import { resetAskProposals, type AskActions } from './ask-proposals.js';
 import { citationsToFootnotes, stripCitationMarkers } from './knowledge-citations.js';
 import {
@@ -34,13 +37,20 @@ import {
   noteTitleFor,
   type AnswerInline,
   type AskDependencies,
+  type AskTools,
   type AskTurn,
   type WorkspaceAskSession,
 } from './workspace-ask.js';
 
 /** Why answers do not draw on the workspace yet, and the one step that lets them. */
 export type AskNotice =
-  | { readonly kind: 'grounding-off'; readonly remote: boolean; readonly onAllow: () => void }
+  | {
+      readonly kind: 'grounding-off';
+      readonly remote: boolean;
+      /** The model could read whole notes here, not only be sent passages from them. */
+      readonly reads?: boolean;
+      readonly onAllow: () => void;
+    }
   | { readonly kind: 'semantic-off'; readonly onAllow: () => void }
   | { readonly kind: 'not-ready'; readonly message: string; readonly onOpenSettings?: () => void };
 
@@ -80,10 +90,23 @@ export interface AiAskPanelProps {
   /** Saves each settled turn to the conversation's chat file; absent: chats are not saved. */
   save?: AskDependencies['save'];
   /**
-   * Carries out the tasks, notes and edits Ask suggests after an answer, once
-   * the person confirms each. Absent: no suggestions are offered.
+   * Carries out the tasks and notes Ask suggests after a plain chat answer,
+   * once the person confirms each. Absent: no suggestions are offered. An
+   * answer that came from a turn with tools proposes its own changes instead.
    */
   actions?: AskActions;
+  /**
+   * Lets the model read the workspace and propose changes to it. Absent where
+   * the host or the chosen model cannot: Ask is then a chat grounded in the
+   * passages search finds.
+   */
+  tools?: AskTools;
+  /** The open workspace and what carries out a proposed change there once it is accepted. */
+  changeTarget?: ChangeTarget;
+  /** Opens a note a change created, edited or moved. */
+  onOpenPath?: (path: string) => void;
+  /** Told after an accepted change is written, to record it with the saved chat. */
+  onChangeAccepted?: (change: StagedChange) => void;
 }
 
 /** Inserting an answer into the open document; null where there is none. */
@@ -249,9 +272,13 @@ function NoticeBlock({ notice }: { notice: AskNotice }) {
     return (
       <div className="db-ai-ask-notice">
         <p>
-          Answers do not draw on this workspace yet.{' '}
+          {notice.reads
+            ? 'Your AI cannot read or change this workspace yet. '
+            : 'Answers do not draw on this workspace yet. '}
           {notice.remote
-            ? 'Your AI provider runs remotely, so passages from your notes would be sent to it.'
+            ? notice.reads
+              ? 'It runs remotely, so the notes it reads would be sent to it.'
+              : 'Your AI provider runs remotely, so passages from your notes would be sent to it.'
             : 'Your AI runs on this device, so your notes stay here.'}
         </p>
         <button type="button" onClick={notice.onAllow}>
@@ -306,13 +333,23 @@ export function AiAskPanel({
   facts,
   save,
   actions,
+  tools,
+  changeTarget,
+  onOpenPath,
+  onChangeAccepted,
 }: AiAskPanelProps) {
   const session = useMemo(
     () => (sessionHolder.current ??= createWorkspaceAskSession()),
     [sessionHolder],
   );
   // Before any question can be asked, and again whenever the shell's AI changes.
-  session.configure({ ai, findPassages, ...(facts ? { facts } : {}), ...(save ? { save } : {}) });
+  session.configure({
+    ai,
+    findPassages,
+    ...(facts ? { facts } : {}),
+    ...(save ? { save } : {}),
+    ...(tools ? { tools } : {}),
+  });
   const { turns, generation, chat } = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [showChats, setShowChats] = useState(false);
   const [draft, setDraftState] = useState(session.draft);
@@ -401,8 +438,9 @@ export function AiAskPanel({
         {turns.length === 0 && (
           <div className="db-ai-ask-empty">
             <p>
-              Chat with your AI. When your notes help, answers cite them; select a number to open
-              that note.
+              {tools && !notice
+                ? 'Chat with your AI. It can search and read the notes in this workspace, and propose changes for you to accept. Answers cite the notes they used; select a number to open that note.'
+                : 'Chat with your AI. When your notes help, answers cite them; select a number to open that note.'}
             </p>
             {coverage && !notice && <p>{coverage}</p>}
           </div>
@@ -416,10 +454,17 @@ export function AiAskPanel({
                 Searching your notes…
               </p>
             )}
+            {turn.steps && <AskActivity steps={turn.steps} running={turn.status === 'answering'} />}
             {turn.status === 'answering' && !turn.answer && generation && (
               <AiGenerationStatus state={generation} characters={0} />
             )}
             {turn.answer && <Answer turn={turn} onOpenNote={onOpenNote} />}
+            {turn.historyTrimmed ? (
+              <p className="db-ai-note">
+                This chat is longer than the model can read at once, so its earliest messages were
+                left out of this answer.
+              </p>
+            ) : null}
             {turn.status === 'stopped' && (
               <p className="db-ai-note" role="status">
                 Stopped.
@@ -433,6 +478,16 @@ export function AiAskPanel({
             {turn.truncated && (
               <p className="db-ai-note">The answer reached the model's length limit.</p>
             )}
+            {turn.stepLimit ? (
+              <p className="db-ai-note" role="status">
+                It stopped after as many steps as one answer may take. Ask it to carry on.
+              </p>
+            ) : turn.status === 'done' && turn.steps && !turn.answer ? (
+              // A small model sometimes ends a turn without a word after its last step.
+              <p className="db-ai-note" role="status">
+                It finished without an answer. What it did is listed above; ask again to hear more.
+              </p>
+            ) : null}
             {/* Only sources that were used: a chat turn with none needs no pill. */}
             {turn.knowledge?.outcome === 'used' && (
               <AiKnowledgeIndicator
@@ -453,7 +508,18 @@ export function AiAskPanel({
             {turn.status === 'done' && turn.answer && (
               <TurnActions turn={turn} onSaveNote={onSaveNote} />
             )}
-            {turn.status === 'done' && turn.answer && actions && (
+            {/* What the turn proposed stays reviewable however it ended. */}
+            {turn.steps && turn.status !== 'answering' && (
+              <TurnChanges
+                changes={session.changes}
+                turnId={turn.id}
+                target={changeTarget}
+                {...(onOpenPath ? { onOpen: onOpenPath } : {})}
+                {...(onChangeAccepted ? { onAccepted: onChangeAccepted } : {})}
+              />
+            )}
+            {/* A turn with tools proposes for itself; only a plain chat answer is asked afterwards. */}
+            {turn.status === 'done' && turn.answer && actions && !turn.steps && (
               <TurnProposalsBlock
                 turn={turn}
                 session={session}
@@ -467,7 +533,6 @@ export function AiAskPanel({
         <div ref={endRef} />
       </div>
 
-      {actions && !notice && <AllowEditsToggle session={session} />}
       <form className="db-ai-ask-form" onSubmit={submit}>
         <label htmlFor={inputId} className="db-visually-hidden">
           Message

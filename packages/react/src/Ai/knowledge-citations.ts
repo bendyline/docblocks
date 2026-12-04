@@ -33,16 +33,21 @@ function relativeTo(from: string, to: string): string {
   return [...source.slice(shared).map(() => '..'), ...target.slice(shared)].join('/');
 }
 
+/** A Markdown link from the document at `documentPath` to the note at `notePath`. */
+export function noteLink(title: string, notePath: string, documentPath: string): string {
+  const href = relativeTo(documentPath.normalize('NFC'), notePath)
+    .split('/')
+    .map((segment) => (segment === '..' ? segment : encodeURIComponent(segment)))
+    .join('/');
+  return `[${title.replace(/[[\]\\]/gu, '\\$&')}](${href})`;
+}
+
 /** A Markdown link to the cited note, or the plain title without one. */
 function noteReference(passage: AiChatEvidence, documentPath: string | null): string {
   const title = passage.title || 'Untitled note';
   const reference = passage.uri ? parseWorkspacePassageUri(passage.uri) : null;
   if (!reference || !documentPath) return title;
-  const href = relativeTo(documentPath.normalize('NFC'), reference.path)
-    .split('/')
-    .map((segment) => (segment === '..' ? segment : encodeURIComponent(segment)))
-    .join('/');
-  return `[${title.replace(/[[\]\\]/gu, '\\$&')}](${href})`;
+  return noteLink(title, reference.path, documentPath);
 }
 
 /**

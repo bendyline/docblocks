@@ -183,9 +183,19 @@ note in this workspace.`
   The conversation belongs to the shell, so it survives opening a cited note
   and switching workspaces. The panel says why answers do not draw on notes
   (search by meaning off, the model missing, or the workspace switched off
-  for AI answers) without stopping the chat.
+  for AI answers) without stopping the chat. Where the host and the chosen
+  model can run a turn with tools, the model searches and reads the notes
+  itself instead of being sent passages, by meaning when that search is ready
+  and by words either way, and proposes changes for the person to accept (see
+  `docs/home-and-folders.md`, Ask).
 - **Switch.** Settings → Search → "Use this workspace in AI answers", per
-  workspace: on by default for an on-device provider, off for a remote one.
+  workspace: on by default while what is sent stays on this device, off when
+  the provider is remote or the chosen model runs elsewhere
+  (`aiRunsRemotely`). It governs both paths: with it off, Ask sends no
+  passages and the model is given no workspace tools, so it cannot read a
+  note. With tool turns it covers whole notes, not passages, and no longer
+  waits on search by meaning; the setting's hint and the panel's notice say
+  so.
 
 ## Retrieval quality
 

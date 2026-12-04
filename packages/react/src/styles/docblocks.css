@@ -9201,19 +9201,123 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin: 0;
 }
 
-.db-ai-ask-allow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px 0;
-  border-top: 1px solid var(--db-border);
-  background: var(--db-bg-raised);
+/* What the model did to answer: folded to one line once the answer is in. */
+.db-ai-ask-steps {
+  margin: 4px 0 8px;
   color: var(--db-text-muted);
   font-size: 12px;
 }
 
-.db-ai-ask-allow + .db-ai-ask-form {
-  border-top: 0;
+.db-ai-ask-steps > summary {
+  cursor: pointer;
+}
+
+.db-ai-ask-steps > summary > [role='status'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-ai-ask-steps > ol {
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+
+.db-ai-ask-steps > ol > li {
+  overflow-wrap: anywhere;
+}
+
+.db-ai-ask-steps > ol > li[data-kind='failed'] {
+  color: var(--db-git-deleted);
+}
+
+/* A proposed edit: lines out, lines in, and a little of what surrounds them. */
+.db-ai-change-count {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-ai-change-count > [data-kind='added'] {
+  color: var(--db-git-added);
+}
+
+.db-ai-change-count > [data-kind='removed'] {
+  color: var(--db-git-deleted);
+}
+
+.db-ai-diff {
+  max-height: 320px;
+  margin-top: 6px;
+  overflow: auto;
+  border: 1px solid var(--db-border);
+  border-radius: 4px;
+  background: var(--db-bg);
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.db-ai-diff-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  border-left: 3px solid transparent;
+}
+
+.db-ai-diff-sign {
+  flex: none;
+  width: 1ch;
+  color: var(--db-text-muted);
+  user-select: none;
+}
+
+.db-ai-diff-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Colour is never the only sign: each changed row also carries − or +, and says so to a screen reader. */
+.db-ai-diff-row[data-kind='removed'] {
+  border-left-color: var(--db-git-deleted);
+  background: color-mix(in srgb, var(--db-git-deleted) 10%, transparent);
+}
+
+.db-ai-diff-row[data-kind='added'] {
+  border-left-color: var(--db-git-added);
+  background: color-mix(in srgb, var(--db-git-added) 10%, transparent);
+}
+
+.db-ai-diff-row[data-kind='removed'] .db-ai-diff-sign {
+  color: var(--db-git-deleted);
+}
+
+.db-ai-diff-row[data-kind='added'] .db-ai-diff-sign {
+  color: var(--db-git-added);
+}
+
+.db-ai-diff-row mark {
+  border-radius: 2px;
+  color: inherit;
+}
+
+.db-ai-diff-row[data-kind='removed'] mark {
+  background: color-mix(in srgb, var(--db-git-deleted) 28%, transparent);
+}
+
+.db-ai-diff-row[data-kind='added'] mark {
+  background: color-mix(in srgb, var(--db-git-added) 28%, transparent);
+}
+
+.db-ai-diff-gap {
+  padding: 2px 8px;
+  color: var(--db-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: center;
 }
 
 .db-ai-ask-form {

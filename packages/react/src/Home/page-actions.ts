@@ -226,14 +226,16 @@ export interface PageActions {
   /** Add a task given field by field, to the default tasks folder. Returns its path. */
   addDescribedTask(task: DescribedTask): Promise<string | null>;
   /**
-   * Save typed text as a note in the Unfiled drawer, named `title` when given.
-   * Attachments are kept beside the note and referenced after the text; with
-   * them, the text may be empty. If one cannot be stored, nothing is saved.
+   * Save typed text as a note, named `title` when given, in `folder` or else
+   * the Unfiled drawer. Attachments are kept beside the note and referenced
+   * after the text; with them, the text may be empty. If one cannot be stored,
+   * nothing is saved. A taken name gets a number: nothing is replaced.
    */
   saveNote(
     text: string,
     title?: string,
     attachments?: readonly AttachmentFile[],
+    folder?: string,
   ): Promise<string | null>;
   /**
    * Change an existing document, keeping a version of it first where the host
@@ -247,8 +249,11 @@ export interface PageActions {
   ): Promise<{ readonly versionKept: boolean } | null>;
   /** The Unfiled drawer's path, setting it up without a word if there is none. */
   ensureUnfiled(): Promise<string | null>;
-  /** Move a document (with what belongs to it) into `folder`. */
-  fileTo(path: string, folder: string): Promise<void>;
+  /**
+   * Move a document (with what belongs to it) into `folder`. Resolves with
+   * where it landed, or null when it did not move.
+   */
+  fileTo(path: string, folder: string): Promise<string | null>;
   /** Move a note into the default tasks folder, which makes it a task. */
   makeTask(path: string): Promise<void>;
   remove(path: string): Promise<void>;
@@ -678,12 +683,12 @@ export function createPageActions(host: PageActionHost): PageActions {
       }
     },
 
-    async saveNote(text, title, attachments = []) {
+    async saveNote(text, title, attachments = [], folder) {
       const body = text.trim();
       if (!body && attachments.length === 0) return null;
       let stored: Awaited<ReturnType<typeof storeAttachments>> | null = null;
       try {
-        const root = await setUpFolder('unfiled', true);
+        const root = folder ? parseWorkspacePath(folder) : await setUpFolder('unfiled', true);
         const name =
           title?.trim() ||
           noteTitleFor(body) ||
@@ -722,8 +727,10 @@ export function createPageActions(host: PageActionHost): PageActions {
           'success',
           `Moved ${quoted(titleOfFileName(from))} to ${displayFolder(folder)}.`,
         );
+        return to;
       } catch (error: unknown) {
         failed(`move ${quoted(titleOfFileName(from))}`, error);
+        return null;
       }
     },
 

@@ -27,7 +27,7 @@ function UnfiledItem({
 }) {
   const actions = context.actions;
   const [busy, setBusy] = useState(false);
-  const act = (work: Promise<void>) => {
+  const act = (work: Promise<unknown>) => {
     setBusy(true);
     void work.finally(() => setBusy(false));
   };

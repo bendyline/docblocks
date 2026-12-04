@@ -97,6 +97,12 @@ const PROVIDER_CODES: ReadonlyMap<string, AiErrorCode> = new Map([
   ['engine_crashed', 'unknown'],
   ['context_length_exceeded', 'budget-exceeded'],
   ['engine_not_ready', 'model-unavailable'],
+  // Tool turns. A reserved or oversized roster is this app's mistake, not the
+  // person's, so neither gets a sentence that asks them to do something.
+  ['tool_loop_not_supported', 'unsupported'],
+  ['tool_surface_too_large', 'budget-exceeded'],
+  ['turn_busy', 'rate-limited'],
+  ['stream_ended', 'provider-unavailable'],
 ]);
 
 /** Provider codes that say more than their category's sentence does. */
@@ -113,6 +119,16 @@ const PROVIDER_SENTENCES: ReadonlyMap<string, string> = new Map([
     'This is more text than the selected model can read at once. Select less text, or choose a model that can read more.',
   ],
   ['engine_not_ready', 'The on-device AI engine is still getting ready. Try again in a moment.'],
+  [
+    'tool_loop_not_supported',
+    'The selected model cannot read and work on your notes. Choose another model in Settings.',
+  ],
+  [
+    'tool_surface_too_large',
+    'The selected model has too little room to work on your notes. Choose a model that can read more.',
+  ],
+  ['turn_busy', 'This chat is still working on your last message.'],
+  ['stream_ended', 'The connection to the AI model was lost before it finished.'],
 ]);
 
 /** Module-resolution failures: the SDK is not present in this build. */

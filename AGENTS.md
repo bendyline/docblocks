@@ -404,6 +404,18 @@ are load-bearing and each has a test:
   one `error`), streams are scoped to the renderer that started them, and a
   renderer that reloads or closes has its streams cancelled.
 
+**Tool turns.** `host.ai.runTurn` (`packages/core/src/host/ai-turns.ts`) runs
+one chat turn in which the provider runs every round of the model and each
+tool call comes back to the renderer that asked, over the `ai:turn:*`
+channels. A call carries `onCancel(listener)`, because an `AbortSignal`
+cannot cross the context bridge. `main/ai/gezel-turns.ts` describes the SDK's
+`runTurn` structurally instead of importing it, so an SDK that predates turns
+leaves the connection without one, and `toAiModelList` then offers no model a
+tool turn, whatever the provider's listing says. A turn shares the chat
+budget and key space, ends exactly once, and its stall watchdog waits while a
+tool runs. `packages/desktop/test/gezel-ask-turn.test.ts` drives Ask's own
+tools through Gezel's route, and skips while the installed SDK has no turns.
+
 The SDK is ESM-only and the main bundle is CJS, so it stays external in tsup
 and is reached by dynamic `import()`; it must be a desktop **dependency** (not a
 devDependency) or electron-builder leaves it out of app.asar. The grant lives in
@@ -780,11 +792,19 @@ CLI (`docblocks workspace refresh`) supply only IO and a renderer.
 - Reminders cross the host seam as a whole set (`host.notifications.syncReminders`,
   `packages/core/src/host/notifications.ts`): the renderer decides what to
   remind about, the host keeps, re-arms and fires them.
-- What Ask suggests doing is structured output checked by
-  `parseProposedActions` (`packages/react/src/Ai/chat-actions.ts`), never
-  tool calls, and nothing is written until the person confirms each card.
-  Edits are offered only after "Allow edits to cited notes", only for cited
-  documents, and keep a version first (`Home/keep-version.ts`).
+- Ask's model never writes. With tool turns (`host.ai.runTurn`, tools in
+  `packages/react/src/Ai/ask-tools.ts`) its write tools only stage a change
+  (`ask-changes.ts`); nothing reaches a file until the person accepts that
+  change's card, an edit keeps a version first (`Home/keep-version.ts`) and is
+  merged with the note as it is now, and a change is written only to the
+  workspace it was proposed in. Do not add a tool that writes, deletes, or
+  acts without a card. Without tool turns, what Ask suggests is structured
+  output checked by `parseProposedActions` (`Ai/chat-actions.ts`): new tasks,
+  notes and journal lines only, each confirmed on its own card.
+- The model reads the workspace only where the person allows it ("Use this
+  workspace in AI answers"): no passages and no workspace tools otherwise.
+  Tool names must not collide with the provider's reserved ones; a test in
+  `packages/react/test/ask-tools.test.ts` holds the list.
 - Ask is a chat: every message reaches the model, and notes found by meaning
   are enrichment, never a gate. Each conversation is a Markdown file in a
   `chats` kind folder, appended per exchange (`core/src/folders/chats.ts`,

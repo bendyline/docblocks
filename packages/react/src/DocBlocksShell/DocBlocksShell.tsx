@@ -493,10 +493,13 @@ import {
   workspaceCatalogId,
 } from '../Ai/workspace-grounding.js';
 import type { AskNotice } from '../Ai/AiAskPanel.js';
+import type { ChangeTarget, StagedChange } from '../Ai/ask-changes.js';
 import type { AskActions } from '../Ai/ask-proposals.js';
+import type { AskTurnFacts } from '../Ai/ask-turn.js';
+import { createIndexAskWorkspace, type AskWorkspace } from '../Ai/ask-workspace.js';
 import { useAiInvitation } from '../Ai/ai-invitation.js';
 import { isAiOffered, isAiOptedOut, useOptionalAiStatus } from '../Ai/ai-status.js';
-import type { AskChat, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
+import type { AskChat, AskTools, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
 import type { ChatStore } from '../Ai/ask-chats.js';
 import type { AskChats } from '../Ai/AskChatList.js';
 import { chatDocumentPaths, listChats } from '../Ai/chat-folders.js';
@@ -1944,10 +1947,15 @@ export function DocBlocksShell({
   );
   const workspaceIndexRef = useRef(workspaceIndex.index);
   workspaceIndexRef.current = workspaceIndex.index;
-  const workspaceGrounding =
-    semanticSearchAvailable &&
-    semanticSearchEnabled &&
-    workspaceGroundingEnabled(groundingChoices, activeWorkspaceId, aiProviderRemote);
+  // The person's say over whether AI requests may carry this workspace's
+  // notes. Ask's tools need only this; passages found by meaning also need
+  // that search.
+  const workspaceAiAllowed = workspaceGroundingEnabled(
+    groundingChoices,
+    activeWorkspaceId,
+    aiProviderRemote,
+  );
+  const workspaceGrounding = semanticSearchAvailable && semanticSearchEnabled && workspaceAiAllowed;
   const handleWorkspaceGroundingChange = useCallback(
     (enabled: boolean) => {
       if (!activeWorkspaceId) return;
@@ -6212,17 +6220,29 @@ export function DocBlocksShell({
   const askFacts = useCallback(() => askFactsRef.current(), []);
   // What Ask suggests after an answer is carried out through the page actions,
   // so a suggested task lands where a typed one would.
+  const openAskPath = useCallback(
+    (path: string) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
+    [handleSelect],
+  );
   const askActions = useMemo<AskActions | undefined>(
     () =>
       pageActions
         ? {
-            ...(activeWorkspaceId ? { catalogId: workspaceCatalogId(activeWorkspaceId) } : {}),
             run: async (action) =>
               (await import('../Ai/chat-actions.js')).applyProposedAction(action, pageActions),
-            open: (path) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
+            open: openAskPath,
           }
         : undefined,
-    [pageActions, handleSelect, activeWorkspaceId],
+    [pageActions, openAskPath],
+  );
+  // A change the model proposed in Ask is written the same way once accepted,
+  // and only into the workspace it was proposed in.
+  const askChangeTarget = useMemo<ChangeTarget | undefined>(
+    () =>
+      pageActions && activeWorkspaceId
+        ? { workspace: workspaceCatalogId(activeWorkspaceId), runner: pageActions }
+        : undefined,
+    [pageActions, activeWorkspaceId],
   );
   useReminderSync({
     notifications: notificationsHost,
@@ -6818,14 +6838,56 @@ export function DocBlocksShell({
   }, [aiPanel, ensureWorkspaceIndex]);
   const askFindPassages = useCallback(
     (question: string) =>
-      activeWorkspaceId
+      // Only where the person lets AI answers use this workspace, as for every
+      // other AI action: the panel's notice says so and offers the switch.
+      activeWorkspaceId && workspaceGrounding
         ? findWorkspacePassages(workspaceIndexRef.current, activeWorkspaceId, question, {
             exclude: chatPathsRef.current(),
             // A person waiting on an answer can wait for a cold model too.
             deadlineMs: 4_000,
           })
         : Promise.resolve([]),
-    [activeWorkspaceId],
+    [activeWorkspaceId, workspaceGrounding],
+  );
+  // Where the host and the chosen model can run a turn with tools, the model
+  // reads the workspace for itself and proposes changes (`Ai/ask-turn.ts`).
+  const askRunTurn = hostAi?.runTurn;
+  const askToolTurns =
+    askRunTurn !== undefined &&
+    aiStatus?.kind === 'ready' &&
+    aiStatus.model?.toolTurns?.supported === true;
+  // Read when a message is sent, so a turn sees the workspace as it is then.
+  const askWorkspaceRef = useRef<() => AskWorkspace | null>(() => null);
+  askWorkspaceRef.current = () => {
+    const index = workspaceIndexRef.current;
+    if (!workspaceAiAllowed || !activeWorkspaceId || !taskGateway || !index) return null;
+    // Between workspaces the index can still be the last one's.
+    if (index.workspaceId !== activeWorkspaceId) return null;
+    return createIndexAskWorkspace({
+      index,
+      catalogId: workspaceCatalogId(activeWorkspaceId),
+      // Through the gateway, so the open note is read as typed, saved or not.
+      read: (path) => taskGateway.read(path).catch(() => null),
+      excluded: chatPathsRef.current,
+      tasks: askFacts,
+    });
+  };
+  const askContextRef = useRef<() => AskTurnFacts>(() => ({ today }));
+  askContextRef.current = () => {
+    const open = (selectedSourceFile ?? selectedFile)?.replace(/^\/+/u, '') ?? null;
+    // Only a note the model could read: an open image or data file is not one.
+    return { today, openNote: open && /\.(?:md|markdown|mdown)$/iu.test(open) ? open : null };
+  };
+  const askTools = useMemo<AskTools | undefined>(
+    () =>
+      askRunTurn && askToolTurns
+        ? {
+            ai: { runTurn: askRunTurn },
+            workspace: () => askWorkspaceRef.current(),
+            context: () => askContextRef.current(),
+          }
+        : undefined,
+    [askRunTurn, askToolTurns],
   );
   const handleOpenCitedNote = useCallback(
     (reference: WorkspacePassageReference, passage: string) => {
@@ -6941,6 +7003,26 @@ export function DocBlocksShell({
     },
     [notifyWorkspaceChanged, withWorkspaceStorage, showToast],
   );
+  // An accepted change is noted in the chat's file, so the saved conversation
+  // says what was done and not only what was proposed.
+  const recordAskChange = useCallback(
+    (change: StagedChange) => {
+      const open = askChatStoreRef.current;
+      const chat = askSessionRef.current?.getSnapshot().chat;
+      // The change was written to the open workspace; a chat kept elsewhere is left as it is.
+      if (!open || !chat || chat.workspaceId !== open.workspaceId) return;
+      void (async () => {
+        try {
+          const { recordAcceptedChange } = await import('../Ai/ask-chats.js');
+          await recordAcceptedChange(open.store, chat.path, change);
+          notifyWorkspaceChanged(open.workspaceId, chat.path);
+        } catch {
+          // The change itself is written; the chat only misses its note of it.
+        }
+      })();
+    },
+    [notifyWorkspaceChanged],
+  );
   const openAskChat = useCallback(
     async (path: string) => {
       const open = askChatStoreRef.current;
@@ -7025,31 +7107,43 @@ export function DocBlocksShell({
       : new Set();
 
   const askModel = hostSemanticSearch.status;
-  const askNotice: AskNotice | null = !semanticSearchAvailable
-    ? null
-    : !semanticSearchEnabled
-      ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
-      : askModel && askModel.state !== 'ready'
-        ? {
-            kind: 'not-ready',
-            message:
-              askModel.state === 'downloading'
-                ? 'The search model is downloading. Questions can be asked once it is ready.'
-                : askModel.state === 'download-required'
-                  ? 'Answers come from notes found by meaning, which needs the search model on this device.'
-                  : (askModel.reason ?? 'Search by meaning is not available on this device.'),
-            onOpenSettings: openSearchSettings,
-          }
-        : !workspaceGrounding
+  // With tools the model searches by words where meaning is not ready, so the
+  // only thing that can keep it out of the workspace is the person's switch.
+  const askNotice: AskNotice | null = askTools
+    ? activeWorkspaceId && !workspaceAiAllowed
+      ? {
+          kind: 'grounding-off',
+          remote: aiProviderRemote,
+          reads: true,
+          onAllow: () => handleWorkspaceGroundingChange(true),
+        }
+      : null
+    : !semanticSearchAvailable
+      ? null
+      : !semanticSearchEnabled
+        ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
+        : askModel && askModel.state !== 'ready'
           ? {
-              kind: 'grounding-off',
-              remote: aiProviderRemote,
-              onAllow: () => handleWorkspaceGroundingChange(true),
+              kind: 'not-ready',
+              message:
+                askModel.state === 'downloading'
+                  ? 'The search model is downloading. Questions can be asked once it is ready.'
+                  : askModel.state === 'download-required'
+                    ? 'Answers come from notes found by meaning, which needs the search model on this device.'
+                    : (askModel.reason ?? 'Search by meaning is not available on this device.'),
+              onOpenSettings: openSearchSettings,
             }
-          : null;
+          : !workspaceGrounding
+            ? {
+                kind: 'grounding-off',
+                remote: aiProviderRemote,
+                onAllow: () => handleWorkspaceGroundingChange(true),
+              }
+            : null;
   const askProgress = workspaceIndex.semantic;
+  // How far meaning search has got matters only where it is all Ask has.
   const askCoverage =
-    askProgress && askProgress.total > 0 && askProgress.embedded < askProgress.total
+    !askTools && askProgress && askProgress.total > 0 && askProgress.embedded < askProgress.total
       ? `Answers can draw on ${Math.floor((askProgress.embedded / askProgress.total) * 100)}% of this workspace so far; the rest is still being prepared.`
       : null;
 
@@ -8654,13 +8748,10 @@ export function DocBlocksShell({
                         ...(hostAi && activeWorkspaceId
                           ? {
                               aiGrounding: {
-                                enabled: workspaceGroundingEnabled(
-                                  groundingChoices,
-                                  activeWorkspaceId,
-                                  aiProviderRemote,
-                                ),
+                                enabled: workspaceAiAllowed,
                                 onChange: handleWorkspaceGroundingChange,
                                 remote: aiProviderRemote,
+                                reads: askTools !== undefined,
                               },
                             }
                           : {}),
@@ -9103,6 +9194,12 @@ export function DocBlocksShell({
                                         onClose={() => setAiPanel(null)}
                                         facts={askFacts}
                                         {...(askActions ? { actions: askActions } : {})}
+                                        {...(askTools ? { tools: askTools } : {})}
+                                        {...(askChangeTarget
+                                          ? { changeTarget: askChangeTarget }
+                                          : {})}
+                                        onOpenPath={openAskPath}
+                                        onChangeAccepted={recordAskChange}
                                       />
                                     ) : aiPanel === 'images' ? (
                                       <AiImagePanel ai={ai} onClose={() => setAiPanel(null)} />
@@ -9322,6 +9419,10 @@ export function DocBlocksShell({
                     onClose={() => void showShellRoute({ kind: 'home' })}
                     facts={askFacts}
                     {...(askActions ? { actions: askActions } : {})}
+                    {...(askTools ? { tools: askTools } : {})}
+                    {...(askChangeTarget ? { changeTarget: askChangeTarget } : {})}
+                    onOpenPath={openAskPath}
+                    onChangeAccepted={recordAskChange}
                     singlePane={singlePane}
                     onShowFiles={() => setMobileShowEditor(false)}
                   />

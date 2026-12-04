@@ -69,9 +69,9 @@ function readRanking(value: unknown): ProviderModelRanking | null {
 
 /**
  * Gezel's rating of a model for this device. The docbench ranking wins when
- * Gezel sent one (it does once anything in the catalog is measured): the
- * general ranking weighs the curated agent-work score, and DocBlocks never
- * runs an agent.
+ * Gezel sent one (it does once anything in the catalog is measured): it
+ * measures the document work DocBlocks asks of a model, while the general
+ * ranking weighs a curated score for Gezel's own project work.
  */
 export function providerModelRanking(entry: ProviderModelRatings): ProviderModelRanking {
   return (

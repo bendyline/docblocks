@@ -33,6 +33,7 @@ import {
   updateGezelKnowledge,
   withGezelKnowledge,
 } from './gezel-knowledge.js';
+import { gezelTurnRunner } from './gezel-turns.js';
 
 type GezelSdkModule = typeof import('@bendyline/gezel-app-sdk');
 type GezelHostSdkModule = typeof import('@bendyline/gezel-app-sdk/host');
@@ -228,6 +229,18 @@ function adaptConnection(
   connection: DesktopEmbeddingConnection,
   knowledgeUnavailable: string | null,
 ): AiProviderConnection {
+  const turns = gezelTurnRunner(connection.app);
+  // The hosted service loads whatever it is asked for; only a listed, ready
+  // model is one DocBlocks offered.
+  const assertHostedModelReady = async (id: string, signal: AbortSignal) => {
+    if (connection.mode !== 'hosted') return;
+    const model = await connection.models.inspect(id, { signal });
+    if (!model || model.availability !== 'available')
+      throw new AiHostError(
+        'model-unavailable',
+        model?.unavailable_reason ?? 'That model is not available in DocBlocks.',
+      );
+  };
   return {
     mode: connection.mode,
     ...(connection.images ? { images: adaptImages(connection.images) } : {}),
@@ -253,16 +266,17 @@ function adaptConnection(
       onProgress({ phase: 'ready', message: 'Model is ready.', percent: 100 });
     },
     async streamChat(request, signal) {
-      if (connection.mode === 'hosted') {
-        const model = await connection.models.inspect(request.model, { signal });
-        if (!model || model.availability !== 'available')
-          throw new AiHostError(
-            'model-unavailable',
-            model?.unavailable_reason ?? 'That model is not available in DocBlocks.',
-          );
-      }
+      await assertHostedModelReady(request.model, signal);
       return streamFrom(connection.app, request, signal, knowledgeUnavailable === null);
     },
+    ...(turns
+      ? {
+          runTurn: async (request, hooks, signal) => {
+            await assertHostedModelReady(request.model, signal);
+            return turns(request, hooks, signal);
+          },
+        }
+      : {}),
     revoke: () => connection.revoke(),
     close: () => connection.close(),
   };

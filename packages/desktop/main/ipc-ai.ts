@@ -22,12 +22,16 @@ import {
   parseAiImageRequest,
   parseAiKnowledgeAction,
   parseAiPreferencesPatch,
+  parseAiTurnRequest,
+  parseAiTurnToolResult,
 } from '@bendyline/docblocks/host';
 import type {
   AiChatEvent,
   AiImageEvent,
   AiImageInstallEvent,
   AiModelInstallEvent,
+  AiTurnEvent,
+  AiTurnToolResult,
 } from '@bendyline/docblocks/host';
 
 import { registerTrustedIpcHandler } from './ipc-authority.js';
@@ -109,6 +113,9 @@ function parseRequestId(value: unknown): string {
 export function registerAiIpc(service: AiService, images: AiImageService | null = null): void {
   /** Live request ids per renderer, so cleanup can find them. */
   const chatOwners = new Map<number, Set<string>>();
+  const turnOwners = new Map<number, Set<string>>();
+  /** Tool calls a turn is waiting on its renderer to run, by stream key then call id. */
+  const toolCalls = new Map<string, Map<string, (result: AiTurnToolResult) => void>>();
   const installOwners = new Map<number, Set<string>>();
   const renderOwners = new Map<number, Set<string>>();
   const imageInstallOwners = new Map<number, Set<string>>();
@@ -125,6 +132,9 @@ export function registerAiIpc(service: AiService, images: AiImageService | null 
     const chatIds = chatOwners.get(ownerId);
     chatOwners.delete(ownerId);
     for (const requestId of chatIds ?? []) service.cancelChat(streamKey(ownerId, requestId));
+    const turnIds = turnOwners.get(ownerId);
+    turnOwners.delete(ownerId);
+    for (const requestId of turnIds ?? []) endTurn(streamKey(ownerId, requestId), true);
     const installIds = installOwners.get(ownerId);
     installOwners.delete(ownerId);
     for (const requestId of installIds ?? []) {
@@ -149,6 +159,16 @@ export function registerAiIpc(service: AiService, images: AiImageService | null 
     }
     if (ids.has(requestId)) throw new Error('Duplicate AI request id');
     ids.add(requestId);
+  };
+
+  /** Answers every call a turn still waits on, and stops the turn when asked. */
+  const endTurn = (key: string, cancel: boolean) => {
+    if (cancel) service.cancelTurn(key);
+    const waiting = toolCalls.get(key);
+    toolCalls.delete(key);
+    for (const settle of waiting?.values() ?? []) {
+      settle({ text: 'The tool did not finish: its window was closed.', isError: true });
+    }
   };
 
   const watch = (sender: WebContents) => {
@@ -227,6 +247,93 @@ export function registerAiIpc(service: AiService, images: AiImageService | null 
     const ownerId = event.sender.id;
     if (chatOwners.get(ownerId)?.has(requestId)) {
       service.cancelChat(streamKey(ownerId, requestId));
+    }
+  });
+
+  registerTrustedIpcHandler(
+    'ai:turn:start',
+    2,
+    (event, requestIdValue: unknown, requestValue: unknown): void => {
+      const requestId = parseRequestId(requestIdValue);
+      const request = parseAiTurnRequest(requestValue);
+      if (!request) throw new Error('Invalid AI turn request');
+
+      const sender = event.sender;
+      const ownerId = sender.id;
+      const key = streamKey(ownerId, requestId);
+      watch(sender);
+      claim(turnOwners, ownerId, requestId);
+      const waiting = new Map<string, (result: AiTurnToolResult) => void>();
+      toolCalls.set(key, waiting);
+
+      service.startTurn(
+        key,
+        request,
+        (turnEvent: AiTurnEvent) => {
+          if (turnEvent.kind === 'done' || turnEvent.kind === 'error') {
+            turnOwners.get(ownerId)?.delete(requestId);
+            endTurn(key, false);
+          }
+          if (!sender.isDestroyed()) sender.send('ai:turn:event', { requestId, event: turnEvent });
+        },
+        // The tools live in the renderer: it holds the open document's unsaved
+        // text, the workspace index and the storage provider.
+        (call, signal) =>
+          new Promise<AiTurnToolResult>((resolve) => {
+            if (sender.isDestroyed() || !toolCalls.has(key)) {
+              resolve({ text: 'The tool could not run: its window was closed.', isError: true });
+              return;
+            }
+            const settle = (result: AiTurnToolResult) => {
+              if (waiting.delete(call.callId)) resolve(result);
+            };
+            waiting.set(call.callId, settle);
+            // The provider stopped waiting (its deadline, or the turn was
+            // stopped): tell the renderer so the tool can stop too.
+            signal.addEventListener(
+              'abort',
+              () => {
+                if (!waiting.delete(call.callId)) return;
+                if (!sender.isDestroyed()) {
+                  sender.send('ai:turn:tool-cancel', { requestId, callId: call.callId });
+                }
+                resolve({ text: 'The tool was stopped before it finished.', isError: true });
+              },
+              { once: true },
+            );
+            sender.send('ai:turn:tool-call', { requestId, call });
+          }),
+      );
+    },
+  );
+
+  registerTrustedIpcHandler(
+    'ai:turn:tool-result',
+    3,
+    (event, requestIdValue: unknown, callIdValue: unknown, resultValue: unknown): void => {
+      const requestId = parseRequestId(requestIdValue);
+      const key = streamKey(event.sender.id, requestId);
+      const settle =
+        typeof callIdValue === 'string' ? toolCalls.get(key)?.get(callIdValue) : undefined;
+      // Answered, timed out, or never asked: nobody is waiting, which is not an error.
+      if (!settle) return;
+      const result = parseAiTurnToolResult(resultValue);
+      // A result that cannot cross is reported to the model as the failure it
+      // is, instead of leaving the turn waiting for the call's deadline.
+      settle(
+        result ?? {
+          text: 'The tool returned a result that was too large or malformed to deliver.',
+          isError: true,
+        },
+      );
+    },
+  );
+
+  registerTrustedIpcHandler('ai:turn:cancel', 1, (event, requestIdValue: unknown): void => {
+    const requestId = parseRequestId(requestIdValue);
+    const ownerId = event.sender.id;
+    if (turnOwners.get(ownerId)?.has(requestId)) {
+      service.cancelTurn(streamKey(ownerId, requestId));
     }
   });
 

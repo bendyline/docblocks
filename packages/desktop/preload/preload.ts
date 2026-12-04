@@ -15,6 +15,8 @@ import {
   parseAiModelDownloadInfoList,
   parseAiModelInstallEvent,
   parseAiStatus,
+  parseAiTurnEvent,
+  parseAiTurnToolCall,
   parseOpenRequest,
 } from '@bendyline/docblocks/host';
 import type {
@@ -23,6 +25,9 @@ import type {
   AiModelDownloadInfo,
   AiModelInfo,
   AiResult,
+  AiTurnCompletion,
+  AiTurnEvent,
+  AiTurnToolResult,
   DocBlocksHostAiAPI,
   DocBlocksHostAPI,
   DocBlocksHostFsAPI,
@@ -528,6 +533,118 @@ const aiApi: DocBlocksHostAiAPI = {
       done,
       cancel: () => {
         if (!finished) void ipcRenderer.invoke('ai:chat:cancel', requestId).catch(() => undefined);
+      },
+    };
+  },
+  runTurn(request, handlers) {
+    // Minted here and scoped to this renderer by main, as for `chat`.
+    const requestId = mintId('ai');
+    let finished = false;
+    let settle: (result: AiResult<AiTurnCompletion>) => void = () => undefined;
+    const done = new Promise<AiResult<AiTurnCompletion>>((resolve) => {
+      settle = resolve;
+    });
+    /** Cancel listeners of the tool calls still running, by call id. */
+    const running = new Map<string, Array<() => void>>();
+    const stopCall = (callId: string) => {
+      const listeners = running.get(callId);
+      running.delete(callId);
+      for (const listener of listeners ?? []) {
+        try {
+          listener();
+        } catch {
+          // A tool's own cleanup must not strand the others.
+        }
+      }
+    };
+
+    const deliver = (event: AiTurnEvent) => {
+      try {
+        handlers.onEvent(event);
+      } catch {
+        // A throwing consumer must not strand the turn's bookkeeping.
+      }
+    };
+    const finish = (result: AiResult<AiTurnCompletion>) => {
+      if (finished) return;
+      finished = true;
+      ipcRenderer.removeListener('ai:turn:event', onEvent);
+      ipcRenderer.removeListener('ai:turn:tool-call', onToolCall);
+      ipcRenderer.removeListener('ai:turn:tool-cancel', onToolCancel);
+      for (const callId of [...running.keys()]) stopCall(callId);
+      settle(result);
+    };
+    const mine = (payload: unknown): Record<string, unknown> | null => {
+      if (finished || typeof payload !== 'object' || payload === null) return null;
+      const record = payload as Record<string, unknown>;
+      return record.requestId === requestId ? record : null;
+    };
+    const onEvent = (_event: Electron.IpcRendererEvent, payload: unknown) => {
+      const record = mine(payload);
+      if (!record) return;
+      const event = parseAiTurnEvent(record.event);
+      if (!event) {
+        const error = aiFailure('DocBlocks received a response it could not read.');
+        void ipcRenderer.invoke('ai:turn:cancel', requestId).catch(() => undefined);
+        deliver({ kind: 'error', error });
+        finish({ ok: false, error });
+        return;
+      }
+      deliver(event);
+      if (event.kind === 'done') finish({ ok: true, value: event.completion });
+      else if (event.kind === 'error') finish({ ok: false, error: event.error });
+    };
+    const onToolCall = (_event: Electron.IpcRendererEvent, payload: unknown) => {
+      const record = mine(payload);
+      if (!record) return;
+      const call = parseAiTurnToolCall(record.call);
+      if (!call) return;
+      const answer = (result: AiTurnToolResult) => {
+        if (!running.delete(call.callId)) return;
+        void ipcRenderer
+          .invoke('ai:turn:tool-result', requestId, call.callId, result)
+          .catch(() => undefined);
+      };
+      running.set(call.callId, []);
+      Promise.resolve()
+        .then(() =>
+          handlers.onToolCall({
+            ...call,
+            onCancel: (listener) => {
+              const listeners = running.get(call.callId);
+              // Registered after the call was stopped: it is already cancelled.
+              if (listeners) listeners.push(listener);
+              else listener();
+            },
+          }),
+        )
+        .then(answer, (cause: unknown) =>
+          answer({
+            text: cause instanceof Error && cause.message ? cause.message : 'The tool failed.',
+            isError: true,
+          }),
+        );
+    };
+    const onToolCancel = (_event: Electron.IpcRendererEvent, payload: unknown) => {
+      const record = mine(payload);
+      if (record && typeof record.callId === 'string') stopCall(record.callId);
+    };
+
+    // Listen before starting: main may answer synchronously.
+    ipcRenderer.on('ai:turn:event', onEvent);
+    ipcRenderer.on('ai:turn:tool-call', onToolCall);
+    ipcRenderer.on('ai:turn:tool-cancel', onToolCancel);
+    ipcRenderer.invoke('ai:turn:start', requestId, request).catch((cause: unknown) => {
+      if (finished) return;
+      const error = aiFailure('DocBlocks could not start the AI request.', cause);
+      deliver({ kind: 'error', error });
+      finish({ ok: false, error });
+    });
+
+    return {
+      done,
+      cancel: () => {
+        if (!finished) void ipcRenderer.invoke('ai:turn:cancel', requestId).catch(() => undefined);
       },
     };
   },

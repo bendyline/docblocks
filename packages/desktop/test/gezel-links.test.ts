@@ -88,6 +88,23 @@ describe('local Gezel links', () => {
     expect(fs.readFileSync(rootSdk, 'utf8')).to.equal('other workspace SDK');
   });
 
+  it('does not bring back a copy saved before npm hoisted the package out of the folder', () => {
+    // An earlier link saved these, then an install moved the packages to the
+    // root: nothing is installed here any more, and the saved copies are old.
+    for (const [, name] of GEZEL_PACKAGES) {
+      fs.mkdirSync(path.dirname(saved(name)), { recursive: true });
+      fs.renameSync(installed(name), saved(name));
+    }
+    linkGezel(root);
+    expect(linkedGezelRoot(root)).to.equal(source);
+    unlinkGezel(root);
+    for (const [, name] of GEZEL_PACKAGES) {
+      // Left empty, so the root's copy resolves, as it did before linking.
+      expect(fs.existsSync(installed(name))).to.equal(false);
+      expect(fs.existsSync(saved(name))).to.equal(false);
+    }
+  });
+
   it('validates every source before replacing any installed package', () => {
     fs.rmSync(path.join(source, 'packages/inference'), { recursive: true });
     expect(() => linkGezel(root)).to.throw();
