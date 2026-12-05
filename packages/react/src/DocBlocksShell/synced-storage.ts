@@ -29,6 +29,34 @@ export function isLikelySyncedLocation(location: string | null | undefined): boo
 }
 
 /**
+ * Folder names that say which service syncs a location, and that service's
+ * name. The clients spell these exactly (OneDrive-Personal, "OneDrive -
+ * Contoso", "Dropbox (Personal)", GoogleDrive-<account>), so a project
+ * folder such as dropbox-clone does not match.
+ */
+const SYNC_SERVICE_FOLDERS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^(?:iCloud ?Drive|Mobile Documents|com~apple~CloudDocs)$/u, 'iCloud Drive'],
+  [/^OneDrive(?:-.+| - .+)?$/u, 'OneDrive'],
+  [/^Dropbox(?:-.+| \(.+\))?$/u, 'Dropbox'],
+  [/^(?:GoogleDrive-.+|Google Drive|My Drive)$/u, 'Google Drive'],
+];
+
+/**
+ * The name of the service that syncs a workspace's location, such as
+ * "OneDrive" for ~/Library/CloudStorage/OneDrive-Personal/notes, or null
+ * when the location doesn't say.
+ */
+export function syncServiceName(location: string | null | undefined): string | null {
+  if (typeof location !== 'string') return null;
+  for (const folder of location.split(/[\\/]/u)) {
+    for (const [pattern, name] of SYNC_SERVICE_FOLDERS) {
+      if (pattern.test(folder)) return name;
+    }
+  }
+  return null;
+}
+
+/**
  * How eagerly to save in a workspace. Phones and tablets always take the
  * calmer pacing: their folders are iCloud Drive or another app's file
  * provider, and every save there is a coordinated write.

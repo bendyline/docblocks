@@ -328,7 +328,7 @@ import { loadQuickJotVisible, saveQuickJotVisible } from '../preferences/quick-j
 import { QuickJot } from '../QuickJot/QuickJot.js';
 import { createQuickJotActions } from '../QuickJot/quick-jot-actions.js';
 import { retainFileSystemProvider } from '../provider-lease.js';
-import { useDocumentTitle } from './document-title.js';
+import { titleForSelectedFile, useDocumentTitle } from './document-title.js';
 import { decodeDbkWorkspace } from './dbk-import.js';
 import { resolveShellEditorLinkTarget } from './editor-link-navigation.js';
 import { ensureShellWikiArticle, wikiArticleExtension, wikiFileSetKey } from './wiki-articles.js';
@@ -551,6 +551,7 @@ import {
 import { createNativeFileActions } from './native-file-actions.js';
 import { OpeningNotice } from './OpeningNotice.js';
 import { useOpeningNotice } from './useOpeningNotice.js';
+import { openFailureText } from './open-failure-text.js';
 import {
   isAppDefaultWorkspace,
   isWelcomeDocumentPath,
@@ -1530,7 +1531,9 @@ export function DocBlocksShell({
   const showToast = useCallback((kind: 'success' | 'error', message: string) => {
     setSaveToast({ kind, message });
     if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
-    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), 3000);
+    // Long enough to read: about 60 ms a character, from 3 to 10 seconds.
+    const shownMs = Math.min(10_000, Math.max(3_000, message.length * 60));
+    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), shownMs);
   }, []);
   const declineAiInvitation = useCallback(() => {
     dismissAiInvitation();
@@ -5421,6 +5424,9 @@ export function DocBlocksShell({
         const stopOpeningNotice = trackOpening(path);
         try {
           let openedDocument: EditableShellDocument | null = null;
+          // Whether the failure was reading the new document, rather than
+          // saving the one being left.
+          let loadFailed = false;
           try {
             const transitioned = await documentSession.transitionWithLoad(async () => {
               if (requestId !== navigationRequestRef.current) return null;
@@ -5437,11 +5443,16 @@ export function DocBlocksShell({
                 }
                 if (requestId !== navigationRequestRef.current) return null;
               }
-              openedDocument = await loadEditableShellDocument(
-                provider,
-                path,
-                outsideInRenderRef.current,
-              );
+              try {
+                openedDocument = await loadEditableShellDocument(
+                  provider,
+                  path,
+                  outsideInRenderRef.current,
+                );
+              } catch (error: unknown) {
+                loadFailed = true;
+                throw error;
+              }
               if (requestId !== navigationRequestRef.current || openedDocument === null)
                 return null;
               return {
@@ -5456,6 +5467,13 @@ export function DocBlocksShell({
             });
             if (!transitioned) return;
           } catch (error: unknown) {
+            if (loadFailed) {
+              // A superseded open has nothing to report.
+              if (requestId !== navigationRequestRef.current) return;
+              const name = titleForSelectedFile(path, undefined, undefined, false) || path;
+              showToast('error', openFailureText(error, name, workspaceLocation));
+              return;
+            }
             showToast(
               'error',
               error instanceof Error ? error.message : 'Could not switch documents.',
@@ -5498,6 +5516,7 @@ export function DocBlocksShell({
       showToast,
       trackOpening,
       defaultNewFileFormat,
+      workspaceLocation,
     ],
   );
 

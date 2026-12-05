@@ -167,6 +167,8 @@ export function describeActionError(error: unknown): string {
         return "DocBlocks isn't allowed to change it.";
       case 'quota-exceeded':
         return 'There is no room left to save it.';
+      case 'unavailable':
+        return "It's stored online and couldn't be downloaded. Check that you're online, then try again.";
       default:
         return 'Something went wrong. Try again.';
     }
