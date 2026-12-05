@@ -1,7 +1,7 @@
 {
   "name": "docblocks-vscode",
   "displayName": "DocBlocks: Visual Markdown Editor",
-  "description": "Edit Markdown visually: rich writing, tables, charts, and diagrams, slideshow previews, and export to Word, PDF, and PowerPoint. Your files stay plain Markdown.",
+  "description": "Edit Markdown visually: rich writing, tables, charts, and diagrams, slideshow previews, and export to .docx, PDF, and .pptx. Your files stay plain Markdown.",
   "icon": "resources/extension-icon.png",
   "galleryBanner": {
     "color": "#231F18",
@@ -27,8 +27,7 @@
   },
   "categories": [
     "Visualization",
-    "Other",
-    "AI"
+    "Other"
   ],
   "keywords": [
     "markdown",
@@ -52,7 +51,6 @@
     "notes",
     "writing",
     "documentation",
-    "mcp",
     "cli"
   ],
   "main": "./dist/extension.js",
@@ -247,6 +245,7 @@
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
+    "@bendyline/squisq-video-react": "2.5.45",
     "@types/vscode": "1.85.0",
     "@vitejs/plugin-react": "4.7.0",
     "@vscode/test-electron": "3.0.0",

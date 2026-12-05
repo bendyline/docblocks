@@ -1,5 +1,5 @@
 import { defineConfig } from 'tsup';
-import { WEB_EXTENSION_CONDITIONS } from './web-extension-build';
+import { WEB_EXTENSION_CONDITIONS, webExtensionSiblings } from './web-extension-build';
 
 export default defineConfig([
   // Desktop (Node.js) extension host — CJS
@@ -31,6 +31,8 @@ export default defineConfig([
     esbuildOptions(options) {
       options.conditions = [...WEB_EXTENSION_CONDITIONS];
     },
+    // Desktop-only modules give way to their `.web.ts` siblings.
+    esbuildPlugins: [webExtensionSiblings],
     external: ['vscode'],
     // Workspace catalogs render in the extension host, so the Squisq Markdown
     // and plain-HTML modules ship inside the bundle (the VSIX carries no

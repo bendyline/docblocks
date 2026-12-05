@@ -6,7 +6,7 @@ import { thirdPartyComponentManifestPlugin } from '../../../scripts/vite-third-p
 import { harperWasmPlugin } from '../../../scripts/vite-harper-wasm.js';
 import { ironCalcWasmPlugin } from '../../../scripts/vite-ironcalc-wasm.js';
 
-export default defineConfig({
+const baseConfig = defineConfig({
   base: './',
   plugins: [
     harperWasmPlugin(),
@@ -28,6 +28,13 @@ export default defineConfig({
     },
   ],
   root: path.resolve(__dirname),
+  // Write every non-ASCII character in the bundle as a backslash-u escape
+  // rather than the character itself. Libraries keep text-direction controls and
+  // zero-width characters as literals in lookup tables and regexes (the HTML
+  // entity decoder, KaTeX); invisible in a file, those read as hidden-code
+  // tricks to scanners such as the VS Code Marketplace's. Vite applies this to
+  // the final minify of every chunk and worker, dependencies included.
+  esbuild: { charset: 'ascii' },
   build: {
     outDir: path.resolve(__dirname, '../dist/webview'),
     emptyOutDir: true,
@@ -198,4 +205,32 @@ export default defineConfig({
       '@bendyline/squisq-video-react',
     ],
   },
+});
+
+// Squisq's `/vite` entry is ESM only and this package is not `"type":
+// "module"`, so Vite loads this file as CommonJS, where only a dynamic import
+// reaches that entry.
+export default defineConfig(async () => {
+  const { rnnoiseWasmPlugin } = await import('@bendyline/squisq-video-react/vite');
+  return {
+    ...baseConfig,
+    plugins: [
+      // RNNoise (audio cleanup) as one emitted rnnoise.wasm, fetched only when
+      // a clip is denoised. Without it the 3.6 MB WASM ships twice as 4.8 MB
+      // of base64 in JavaScript (the media-edit worker and the main-thread
+      // fallback): an opaque blob decoded and run at load, which code scanners
+      // such as the Marketplace's distrust.
+      rnnoiseWasmPlugin(),
+      ...(baseConfig.plugins ?? []),
+    ],
+    worker: {
+      // The media-edit worker imports RNNoise statically. Workers stay IIFE
+      // here (Vite's default), which the plugin supports.
+      plugins: () => [rnnoiseWasmPlugin()],
+      // Name worker assets like the page's (build.rollupOptions above), so
+      // the worker and the main-thread fallback share one rnnoise.wasm rather
+      // than shipping a hashed second copy under assets/.
+      rollupOptions: { output: { assetFileNames: '[name][extname]' } },
+    },
+  };
 });
