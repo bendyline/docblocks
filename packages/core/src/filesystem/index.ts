@@ -134,7 +134,10 @@ export { IndexedDBContentContainer } from './indexeddb-content-container.js';
 export { FileSystemContentContainer } from './filesystem-content-container.js';
 export { createFileMediaProvider, type FileMediaProviderOptions } from './file-media-provider.js';
 export {
+  isDocumentMediaOrTimingPath,
   isDocumentMediaPath,
+  isMediaTimingPath,
+  MEDIA_TIMING_SUFFIX,
   resolveDocumentRelativeMediaPath,
 } from './document-relative-media.js';
 export {

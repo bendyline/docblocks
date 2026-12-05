@@ -1067,12 +1067,19 @@
   opacity: 0.65;
 }
 
-/* What a non-Markdown type means: written in Markdown, saved as that format. */
-.db-new-item-hint {
+/* What a non-Markdown type means: written in Markdown, saved as that format.
+   And which folder the new item goes in, when it is not the top. */
+.db-new-item-hint,
+.db-new-item-place {
   margin: 4px 8px 0;
   color: var(--db-text-muted);
   font-size: 12px;
   line-height: 1.35;
+}
+
+.db-new-item-place-name {
+  color: var(--db-text);
+  overflow-wrap: anywhere;
 }
 
 /* ── Tree ────────────────────────────────────────────────────── */
@@ -1723,21 +1730,20 @@
   background: var(--db-bg-hover);
 }
 
-/* The wordmark is one line (DOCBLOCKS, never a stacked DOC / BLOCKS: that is
-   the trademark). At 11px its letters match the old two-line mark's at 20px;
-   behind the macOS window buttons in a 320px sidebar, five places beside it
-   narrow to about 21px rather than overflow. The margin keeps the menu button
-   the height the 20px mark gave it. */
+/* The mark is the app icon's hull D alone, on a transparent ground: a quarter
+   of the width the one-line DOCBLOCKS wordmark took, which stays the
+   trademark on the product pages. The margin keeps the menu button the height
+   a 20px mark gives it. */
 .db-app-menu-logo {
-  height: 11px;
-  width: auto;
-  margin-block: 4.5px;
+  width: 18px;
+  height: 18px;
+  margin-block: 1px;
   display: block;
 }
 
-/* Hosts pass a light and a dark wordmark; the shell shows the one drawn for
-   its resolved appearance. The dark one has its own hull paint (white faces,
-   tan shade), which an inverted light logo can't reproduce. */
+/* Hosts pass a light and a dark mark; the shell shows the one drawn for its
+   resolved appearance. The dark one has its own hull paint (white face, tan
+   shade), which an inverted light mark can't reproduce. */
 .db-app-menu-logo--dark,
 .db-shell[data-theme='dark'] .db-app-menu-logo--light {
   display: none;
@@ -1745,12 +1751,6 @@
 
 .db-shell[data-theme='dark'] .db-app-menu-logo--dark {
   display: block;
-}
-
-/* A host with only one logo gets it inverted in dark mode — fine for a flat
-   black-on-transparent mark, the case this fallback exists for. */
-.db-shell[data-theme='dark'] .db-app-menu-logo--invert {
-  filter: invert(1) brightness(0.88) sepia(0.15);
 }
 
 .db-app-menu-caret {
@@ -2430,8 +2430,15 @@ body.db-resizing-sidebar * {
    view options, Find) and the document actions (settings through Export) at
    its right; Squisq's formatting actions fill whatever width is left over and
    spill the remainder into its measured More menu, and on a phone the
-   document actions fold into their own Document actions menu. */
+   document actions fold into their own Document actions menu.
+
+   The toolbar is the containing block the menu buttons below hang their
+   dropdowns from. Squisq leaves it unpositioned, and without this the AI,
+   read-aloud and Export menus hung from the editor area instead and opened
+   below the bottom of the screen: on every tablet, and on a phone whenever
+   the document actions sat unfolded on the row. */
 .db-shell--mobile .squisq-toolbar {
+  position: relative;
   min-height: 88px;
   flex-wrap: wrap;
   align-content: stretch;
@@ -8279,12 +8286,61 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 .db-speech-transport-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 3.5em;
   padding: 0 6px;
   color: var(--db-text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* While the engine works (Preparing voice…, Generating…) an hourglass leads
+   the words and turns over now and then. */
+.db-speech-transport-label > svg {
+  flex: 0 0 auto;
+  animation: db-speech-hourglass 2.4s ease-in-out infinite;
+}
+
+@keyframes db-speech-hourglass {
+  0%,
+  75% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-speech-transport-label > svg {
+    animation: none;
+  }
+}
+
+/* On a phone or in a narrow window the transport shares its row with the
+   document actions, and "Preparing voice…" ran off the screen's edge. There
+   the hourglass stands in for the words, which stay in the live region for
+   screen readers. The segment count is short and keeps its text. */
+:root:is([data-db-width='compact'], [data-db-form-factor='phone'])
+  .db-speech-transport-label[data-busy] {
+  min-width: 0;
+}
+
+:root:is([data-db-width='compact'], [data-db-form-factor='phone'])
+  .db-speech-transport-label[data-busy]
+  > .db-speech-transport-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .db-ai-toolbar-status {
@@ -9145,19 +9201,123 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin: 0;
 }
 
-.db-ai-ask-allow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px 0;
-  border-top: 1px solid var(--db-border);
-  background: var(--db-bg-raised);
+/* What the model did to answer: folded to one line once the answer is in. */
+.db-ai-ask-steps {
+  margin: 4px 0 8px;
   color: var(--db-text-muted);
   font-size: 12px;
 }
 
-.db-ai-ask-allow + .db-ai-ask-form {
-  border-top: 0;
+.db-ai-ask-steps > summary {
+  cursor: pointer;
+}
+
+.db-ai-ask-steps > summary > [role='status'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-ai-ask-steps > ol {
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+
+.db-ai-ask-steps > ol > li {
+  overflow-wrap: anywhere;
+}
+
+.db-ai-ask-steps > ol > li[data-kind='failed'] {
+  color: var(--db-git-deleted);
+}
+
+/* A proposed edit: lines out, lines in, and a little of what surrounds them. */
+.db-ai-change-count {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-ai-change-count > [data-kind='added'] {
+  color: var(--db-git-added);
+}
+
+.db-ai-change-count > [data-kind='removed'] {
+  color: var(--db-git-deleted);
+}
+
+.db-ai-diff {
+  max-height: 320px;
+  margin-top: 6px;
+  overflow: auto;
+  border: 1px solid var(--db-border);
+  border-radius: 4px;
+  background: var(--db-bg);
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.db-ai-diff-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  border-left: 3px solid transparent;
+}
+
+.db-ai-diff-sign {
+  flex: none;
+  width: 1ch;
+  color: var(--db-text-muted);
+  user-select: none;
+}
+
+.db-ai-diff-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Colour is never the only sign: each changed row also carries − or +, and says so to a screen reader. */
+.db-ai-diff-row[data-kind='removed'] {
+  border-left-color: var(--db-git-deleted);
+  background: color-mix(in srgb, var(--db-git-deleted) 10%, transparent);
+}
+
+.db-ai-diff-row[data-kind='added'] {
+  border-left-color: var(--db-git-added);
+  background: color-mix(in srgb, var(--db-git-added) 10%, transparent);
+}
+
+.db-ai-diff-row[data-kind='removed'] .db-ai-diff-sign {
+  color: var(--db-git-deleted);
+}
+
+.db-ai-diff-row[data-kind='added'] .db-ai-diff-sign {
+  color: var(--db-git-added);
+}
+
+.db-ai-diff-row mark {
+  border-radius: 2px;
+  color: inherit;
+}
+
+.db-ai-diff-row[data-kind='removed'] mark {
+  background: color-mix(in srgb, var(--db-git-deleted) 28%, transparent);
+}
+
+.db-ai-diff-row[data-kind='added'] mark {
+  background: color-mix(in srgb, var(--db-git-added) 28%, transparent);
+}
+
+.db-ai-diff-gap {
+  padding: 2px 8px;
+  color: var(--db-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: center;
 }
 
 .db-ai-ask-form {
@@ -13632,4 +13792,329 @@ canvas.db-auto-video-player {
   color: var(--db-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* ── Voice notes ────────────────────────────────────────────────────────
+   The recorder page (one big button, the clock and a level meter), the row
+   above a voice note, the floating chip while a recording runs off its page,
+   and the word being spoken while a narration plays. */
+
+.db-voice-recorder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 0 8px;
+  text-align: center;
+}
+
+.db-voice-record-button {
+  --db-voice-ring: var(--db-accent-soft-25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  inline-size: 132px;
+  block-size: 132px;
+  border: 2px solid var(--db-accent);
+  border-radius: 50%;
+  background: var(--db-accent);
+  color: var(--db-text-on-accent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 0 0 0 var(--db-voice-ring);
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 120ms ease;
+}
+
+.db-voice-record-button:hover:not(:disabled) {
+  background: var(--db-accent-hover);
+  border-color: var(--db-accent-hover);
+}
+
+.db-voice-record-button:focus-visible {
+  outline: 3px solid var(--db-focus);
+  outline-offset: 4px;
+}
+
+.db-voice-record-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Paused reads as "press to go on": the accent outline, not the fill. */
+.db-voice-recorder[data-phase='paused'] .db-voice-record-button {
+  background: var(--db-bg);
+  color: var(--db-accent-deep);
+}
+
+.db-voice-recorder[data-phase='recording'] .db-voice-record-button {
+  background: var(--db-danger);
+  border-color: var(--db-danger);
+  color: var(--db-text-on-danger);
+  animation: db-voice-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes db-voice-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--db-voice-ring);
+  }
+  50% {
+    box-shadow: 0 0 0 12px var(--db-voice-ring);
+  }
+}
+
+.db-voice-record-glyph {
+  display: inline-flex;
+  inline-size: 34px;
+  block-size: 34px;
+  align-items: center;
+  justify-content: center;
+}
+
+.db-voice-record-glyph svg {
+  inline-size: 34px;
+  block-size: 34px;
+}
+
+/* Two bars: drawn, not an icon, so it stays crisp at this size. */
+.db-voice-pause-glyph {
+  inline-size: 24px;
+  block-size: 28px;
+  border-inline: 8px solid currentColor;
+  box-sizing: border-box;
+}
+
+.db-voice-time {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.db-voice-clock {
+  min-inline-size: 4.5ch;
+  color: var(--db-text);
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.db-voice-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  block-size: 28px;
+}
+
+.db-voice-meter-bar {
+  inline-size: 4px;
+  block-size: 100%;
+  border-radius: 2px;
+  background: var(--db-accent);
+  transform-origin: center;
+  transition: transform 120ms linear;
+}
+
+.db-voice-status {
+  min-block-size: 1.4em;
+  margin: 0;
+  color: var(--db-text-secondary);
+}
+
+.db-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.db-voice-settings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  color: var(--db-text-secondary);
+  font-size: 13px;
+}
+
+.db-voice-setting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--db-target-min);
+}
+
+.db-voice-setting select {
+  max-inline-size: 260px;
+  font: inherit;
+  font-size: var(--db-input-font-size, 13px);
+}
+
+.db-voice-unsaved {
+  inline-size: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--db-border-strong);
+  border-radius: 6px;
+  background: var(--db-bg-subtle);
+  text-align: start;
+}
+
+.db-voice-unsaved p {
+  margin: 0 0 8px;
+}
+
+.db-voice-unsaved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.db-voice-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-voice-new-icon {
+  display: inline-flex;
+}
+
+/* The row above a voice note, styled as the properties row below it. */
+.db-voice-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--db-border-strong);
+  background: var(--db-bg-subtle);
+  color: var(--db-text-secondary);
+  font-size: 13px;
+}
+
+.db-voice-strip-icon {
+  display: inline-flex;
+  color: var(--db-accent-deep);
+}
+
+.db-voice-strip-status {
+  flex: 1 1 16em;
+  margin: 0;
+}
+
+.db-voice-strip-progress {
+  inline-size: 120px;
+}
+
+.db-voice-strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A recording running while its page is not showing. */
+.db-recording-chip {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: calc(16px + var(--db-safe-right));
+  inset-block-end: calc(44px + var(--db-safe-bottom) + var(--db-keyboard-inset, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--db-target-min);
+  padding: 4px 14px;
+  border: 1px solid var(--db-border-strong);
+  border-radius: 999px;
+  background: var(--db-bg-raised);
+  color: var(--db-text);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: 0 4px 14px var(--db-shadow);
+  cursor: pointer;
+}
+
+.db-recording-chip:focus-visible {
+  outline: 3px solid var(--db-focus);
+  outline-offset: 2px;
+}
+
+.db-recording-chip-dot {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  background: var(--db-text-muted);
+}
+
+.db-recording-chip[data-phase='recording'] .db-recording-chip-dot {
+  background: var(--db-danger);
+  animation: db-voice-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes db-voice-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.db-recording-chip-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--db-text-secondary);
+}
+
+/* Clean up notes. */
+.db-cleanup-ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.db-cleanup-changes {
+  max-block-size: 320px;
+  margin: 8px 0;
+  padding: 0 0 0 20px;
+  overflow: auto;
+}
+
+.db-cleanup-change {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--db-border);
+}
+
+.db-cleanup-change del {
+  color: var(--db-text-muted);
+}
+
+.db-cleanup-change ins {
+  text-decoration: none;
+  color: var(--db-text);
+}
+
+/* The word being spoken while a narration plays from "Play from here". */
+::highlight(db-narration-word) {
+  background-color: var(--db-accent-soft-25);
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-voice-recorder[data-phase='recording'] .db-voice-record-button,
+  .db-recording-chip[data-phase='recording'] .db-recording-chip-dot {
+    animation: none;
+  }
+
+  .db-voice-record-button,
+  .db-voice-meter-bar {
+    transition: none;
+  }
 }

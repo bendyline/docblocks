@@ -183,7 +183,16 @@ export function withWorkspaceGrounding<A extends ChatApi>(
   return { ...ai, chat };
 }
 
-/** True while the AI provider runs remotely (its requests leave this device). */
+/**
+ * Whether what is sent to the AI leaves this device: the provider runs
+ * elsewhere, or it runs here and passes the chosen model's work on.
+ */
+export function aiRunsRemotely(status: AiStatus): boolean {
+  if (status.kind !== 'ready') return false;
+  return status.provider.mode === 'remote' || status.model?.local === false;
+}
+
+/** True while AI requests leave this device; see {@link aiRunsRemotely}. */
 export function useAiProviderRemote(
   ai: Pick<DocBlocksHostAiAPI, 'status' | 'onStatus'> | undefined,
 ): boolean {
@@ -195,7 +204,7 @@ export function useAiProviderRemote(
     }
     let live = true;
     const apply = (status: AiStatus) => {
-      if (live) setRemote(status.kind === 'ready' && status.provider.mode === 'remote');
+      if (live) setRemote(aiRunsRemotely(status));
     };
     void ai.status().then(apply, () => undefined);
     const stop = ai.onStatus(apply);

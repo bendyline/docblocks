@@ -219,7 +219,9 @@ function requireBundledGezelEngines(): void {
     !isRecord(config.mas) ||
     !Array.isArray(config.mas.signIgnore) ||
     !config.mas.signIgnore.includes('/Contents/Resources/gezel-native/') ||
-    !config.mas.signIgnore.includes('/Contents/Helpers/(gezel-apple-fm|gezel-llama-server)$') ||
+    !config.mas.signIgnore.includes(
+      '/Contents/Helpers/(gezel-apple-fm|gezel-llama-server|gezel-sd-server)$',
+    ) ||
     !config.mas.signIgnore.includes('/Contents/(Frameworks|Helpers)/[^/]+\\.(dylib|so)$')
   ) {
     failConfigPolicy(

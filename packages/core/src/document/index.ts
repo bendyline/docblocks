@@ -19,7 +19,12 @@ export {
   type DocumentLineageStoreOptions,
 } from './lineage-store.js';
 export type { DocumentLineageRecord } from './lineage.js';
-export { mergeText, type ThreeWayMergeResult } from './three-way-merge.js';
+export {
+  lineHunks,
+  mergeText,
+  type LineHunk,
+  type ThreeWayMergeResult,
+} from './three-way-merge.js';
 export type {
   DocumentAbsorbResult,
   DocumentAutoSavePacing,

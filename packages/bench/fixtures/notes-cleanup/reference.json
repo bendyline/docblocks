@@ -1,0 +1,35 @@
+{
+  "site-visit.md": {
+    "reference": "# Voice note, 2 Dec 2026, 09:40\n\n{[audio src=\"Voice note 2026-12-02 09.40_files/audio/voice-note-20261202-094012.m4a\" anchor=document]}\n\nThis is the walk-through at the Halvorsen Street property. The roof on the north side is shot. Ines thinks we need to replace about 40 square metres of it, not the whole thing.\n\nThe quote from Brightline Roofing came in at 18,400 dollars, which includes the gutters. I want a second quote before we sign anything, so let's ask Tamsin at Ridgeback.\n\n- call Brightline back by Friday\n- book the scaffolding for the week of January 12\n\nAlso, the boiler needs a service; it was last done in March 2023.\n",
+    "mustKeep": [
+      "Halvorsen Street",
+      "40 square metres",
+      "Brightline Roofing",
+      "18,400",
+      "Tamsin",
+      "Ridgeback",
+      "Friday",
+      "January 12",
+      "March 2023"
+    ],
+    "mustDrop": ["um", "uh", "the the", "so so", "I- I", "is um is"],
+    "preserved": [
+      "# Voice note, 2 Dec 2026, 09:40",
+      "{[audio src=\"Voice note 2026-12-02 09.40_files/audio/voice-note-20261202-094012.m4a\" anchor=document]}"
+    ],
+    "listItems": 2
+  },
+  "deploy-notes.md": {
+    "reference": "# Deploy notes\n\nThe deploy failed again because the cache key was wrong. I think it's the hash of the lockfile, not the package file.\n\nSee [the runbook](https://example.com/runbook) for the rollback steps.\n\n```sh\nnpm run deploy -- --force\n```\n\nNext time we should check the cache before merging, and Priya said she'd add a CI step for it by Thursday.\n",
+    "mustKeep": [
+      "cache key",
+      "lockfile",
+      "[the runbook](https://example.com/runbook)",
+      "Priya",
+      "Thursday"
+    ],
+    "mustDrop": ["Um", "uh", "the the", "I think I think", "before before"],
+    "preserved": ["# Deploy notes", "```sh", "npm run deploy -- --force", "```"],
+    "listItems": 0
+  }
+}

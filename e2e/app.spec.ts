@@ -375,18 +375,18 @@ test.describe('DocBlocks App', () => {
     }, sharedUrl);
 
     await expect(page.locator('.db-workspace-picker-label')).toHaveText('Shared document');
-    await expect(page.getByRole('button', { name: 'Move this into a workspace' })).toBeVisible();
-    await page.getByRole('button', { name: 'Move this into a workspace' }).click();
+    await expect(page.getByRole('button', { name: 'Copy this into a workspace' })).toBeVisible();
+    await page.getByRole('button', { name: 'Copy this into a workspace' }).click();
 
-    const moveForm = page.getByRole('form', { name: 'Move this into a workspace' });
+    const moveForm = page.getByRole('form', { name: 'Copy this into a workspace' });
     await expect(moveForm).toBeVisible();
-    await moveForm.getByLabel('Move this document into').selectOption({ label: 'My Documents' });
-    await moveForm.getByRole('button', { name: 'Move', exact: true }).click();
+    await moveForm.getByLabel('Copy this document into').selectOption({ label: 'My Documents' });
+    await moveForm.getByRole('button', { name: 'Copy', exact: true }).click();
 
     await expect(page.locator('.db-workspace-picker-label')).toHaveText('My Documents');
     await expect(page).toHaveURL(/#default\/shared\.md$/);
     await expect(page.getByRole('heading', { name: 'Moved shared document' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Move this into a workspace' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Copy this into a workspace' })).toHaveCount(0);
 
     await page.locator('.db-workspace-picker-btn').click();
     await expect(page.locator('.db-workspace-heading', { hasText: 'Shared document' })).toHaveCount(

@@ -13,8 +13,8 @@ export function App() {
     <>
       <DocBlocksShell
         theme="auto"
-        logoUrl="/_res/siteimages/docblocks.svg"
-        logoDarkUrl="/_res/siteimages/docblocks-dark.svg"
+        logoUrl="/_res/siteimages/docblocks-mark.svg"
+        logoDarkUrl="/_res/siteimages/docblocks-mark-dark.svg"
         issueReportVersion={`${__DOCBLOCKS_VERSION__} web`}
         appBuildDate={__DOCBLOCKS_BUILD_DATE__}
         calcEngineFactory={SITE_CALC_ENGINE_FACTORY}

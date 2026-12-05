@@ -52,6 +52,97 @@ const FORBIDDEN_RULES: readonly ForbiddenRule[] = [
   },
 ];
 
+/**
+ * Content an upload scanner can read as hidden or hostile, even in code that
+ * is neither. The Marketplace refuses an upload with only "Your extension has
+ * suspicious content" and names no file, so every shipped text file stays
+ * clear of the patterns that plausibly trip it:
+ * - invisible and text-direction control characters ("Trojan Source"
+ *   hiding). Libraries keep them as literals in lookup tables and regexes;
+ *   the webview build writes non-ASCII as escapes (esbuild `charset`).
+ * - executables embedded as base64, decoded and run at load. Engines ship as
+ *   their own .wasm files instead (Squisq's `rnnoiseWasmPlugin`).
+ * - credential shapes. Base64 font data in 2.9.0 happened to contain an AWS
+ *   access key ID and a Google API key.
+ */
+const HIDDEN_CHARACTERS =
+  /[\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{FEFF}]/u;
+const CREDENTIAL_SHAPES: readonly { readonly name: string; readonly pattern: RegExp }[] = [
+  { name: 'an AWS access key ID', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/u },
+  { name: 'a Google API key', pattern: /AIza[0-9A-Za-z_-]{35}/u },
+  {
+    name: 'a GitHub token',
+    pattern: /\bgh[opsu]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{60,}/u,
+  },
+  { name: 'a Slack token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/u },
+  {
+    name: 'a private key',
+    pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/u,
+  },
+];
+const EXECUTABLE_SIGNATURES: readonly {
+  readonly name: string;
+  readonly bytes: readonly number[];
+}[] = [
+  { name: 'WebAssembly module', bytes: [0x00, 0x61, 0x73, 0x6d] },
+  { name: 'Windows executable', bytes: [0x4d, 0x5a] },
+  { name: 'ELF executable', bytes: [0x7f, 0x45, 0x4c, 0x46] },
+  { name: 'Mach-O executable', bytes: [0xcf, 0xfa, 0xed, 0xfe] },
+  { name: 'Mach-O executable', bytes: [0xce, 0xfa, 0xed, 0xfe] },
+  { name: 'Mach-O executable', bytes: [0xca, 0xfe, 0xba, 0xbe] },
+];
+/** Shorter base64 runs are too small to hold an executable worth flagging. */
+const MIN_EMBEDDED_EXECUTABLE_CHARS = 1_000;
+
+function isBase64Code(code: number): boolean {
+  return (
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x2b ||
+    code === 0x2f
+  );
+}
+
+/** Start offsets of base64 runs at least `minLength` long (a loop: runs reach megabytes). */
+function base64RunStarts(source: string, minLength: number): number[] {
+  const starts: number[] = [];
+  let start = -1;
+  for (let index = 0; index <= source.length; index++) {
+    if (index < source.length && isBase64Code(source.charCodeAt(index))) {
+      if (start < 0) start = index;
+    } else if (start >= 0) {
+      if (index - start >= minLength) starts.push(start);
+      start = -1;
+    }
+  }
+  return starts;
+}
+
+/** What a shipped text file contains that upload scanners distrust; empty when clean. */
+export function findScannerTriggers(source: string): readonly string[] {
+  const problems: string[] = [];
+  const hidden = HIDDEN_CHARACTERS.exec(source);
+  if (hidden) {
+    const codePoint = hidden[0].codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0');
+    problems.push(
+      `an invisible or text-direction control character (U+${codePoint}) at offset ${hidden.index}`,
+    );
+  }
+  for (const { name, pattern } of CREDENTIAL_SHAPES) {
+    const match = pattern.exec(source);
+    if (match) problems.push(`text shaped like ${name} at offset ${match.index}`);
+  }
+  for (const start of base64RunStarts(source, MIN_EMBEDDED_EXECUTABLE_CHARS)) {
+    const head = Buffer.from(source.slice(start, start + 12), 'base64');
+    const signature = EXECUTABLE_SIGNATURES.find(({ bytes }) =>
+      bytes.every((byte, index) => head[index] === byte),
+    );
+    if (signature) problems.push(`a ${signature.name} embedded as base64 at offset ${start}`);
+  }
+  return problems;
+}
+
 function normalizeListedPath(filePath: string): string {
   return filePath
     .trim()
@@ -361,6 +452,35 @@ async function findDanglingSourceMaps(filePaths: readonly string[]): Promise<rea
   return violations;
 }
 
+/** Runs findScannerTriggers over every shipped text file. */
+async function findShippedScannerTriggers(
+  filePaths: readonly string[],
+): Promise<readonly string[]> {
+  const violations: string[] = [];
+  for (const filePath of new Set(filePaths.map(normalizeListedPath))) {
+    if (!/\.(?:css|html|js|json|md|svg|txt)$/u.test(filePath)) continue;
+    const absolutePath = path.resolve(vscodePackageRoot, ...filePath.split('/'));
+    const relativePath = path.relative(vscodePackageRoot, absolutePath);
+    if (
+      relativePath === '..' ||
+      relativePath.startsWith('..' + path.sep) ||
+      path.isAbsolute(relativePath)
+    ) {
+      violations.push(filePath + ' escapes the extension package root');
+      continue;
+    }
+    const fileStat = await stat(absolutePath);
+    if (!fileStat.isFile() || fileStat.size > MAX_SCANNED_FILE_BYTES) {
+      violations.push(filePath + ' cannot be safely scanned for scanner triggers');
+      continue;
+    }
+    for (const problem of findScannerTriggers(await readFile(absolutePath, 'utf8'))) {
+      violations.push(filePath + ': ' + problem);
+    }
+  }
+  return violations;
+}
+
 export async function checkVsixPackageContents(): Promise<void> {
   const files = listVsixFiles();
   for (const requiredNotice of [
@@ -394,6 +514,12 @@ export async function checkVsixPackageContents(): Promise<void> {
       throw new Error(`VSIX is missing the packaged calculation engine: ${requiredEngineFile}`);
     }
   }
+  // Audio cleanup's RNNoise engine ships as its own file, emitted by Squisq's
+  // rnnoiseWasmPlugin. Without the plugin the engine rides in two scripts as
+  // base64, which the scanner-trigger check below also refuses.
+  if (!files.includes('dist/webview/rnnoise.wasm')) {
+    throw new Error('VSIX is missing the packaged noise-removal engine: dist/webview/rnnoise.wasm');
+  }
   const forbidden = findForbiddenVsixPaths(files);
   if (forbidden.length > 0) {
     throw new Error(
@@ -409,12 +535,21 @@ export async function checkVsixPackageContents(): Promise<void> {
     );
   }
 
+  const scannerTriggers = await findShippedScannerTriggers(files);
+  if (scannerTriggers.length > 0) {
+    throw new Error(
+      'VSIX contains content that Marketplace upload scanners distrust:\n  ' +
+        scannerTriggers.join('\n  '),
+    );
+  }
+
   const readmeLinks = await checkVsixReadmeLinks();
 
   process.stdout.write(
     'VSIX package contents: ' +
       files.length +
-      ' files; no internal/test paths or dangling source maps; ' +
+      ' files; no internal/test paths, dangling source maps, hidden characters, embedded ' +
+      'executables or credential shapes; ' +
       readmeLinks +
       ' relative readme links resolve under packages/vscode.\n',
   );

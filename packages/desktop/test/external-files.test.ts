@@ -73,6 +73,31 @@ describe('external file grants', () => {
       revokeExternalOwner(4);
     });
 
+    it("reads a clip's timing sidecar, which narration is timed by, and no other JSON", async () => {
+      const grant = grantExternalPath(7, file, { relativeMedia: true });
+      const parent = await fs.realpath(directory);
+
+      expect(
+        await resolveExternalRelativeMedia(
+          7,
+          grant,
+          'notes_files/audio/narration.webm.timing.json',
+        ),
+      ).to.equal(path.join(parent, 'notes_files', 'audio', 'narration.webm.timing.json'));
+      for (const relativePath of [
+        'settings.json',
+        'notes_files/photo.png.timing.json',
+        'notes.md.timing.json',
+        '../outside.webm.timing.json',
+      ]) {
+        await expectRejected(
+          resolveExternalRelativeMedia(7, grant, relativePath),
+          'Invalid relative media path',
+        );
+      }
+      revokeExternalOwner(7);
+    });
+
     it('refuses a grant minted without relative media, such as a bundle', async () => {
       const grant = grantExternalPath(6, file);
       await expectRejected(

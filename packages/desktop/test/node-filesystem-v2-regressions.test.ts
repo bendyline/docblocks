@@ -312,6 +312,32 @@ describe('native filesystem publication and browsing regressions', () => {
       expect(text(await video)).to.equal('camera.webm bytes');
     });
 
+    it('reports a placeholder its sync client cannot download as unavailable, asking only once', async () => {
+      await fs.writeFile(path.join(rootPath, 'notes.md'), '# notes');
+      const { ino } = await fs.stat(path.join(rootPath, 'notes.md'), { bigint: true });
+      let downloads = 0;
+      provider = new NodeWorkspaceFileSystemV2(id, 'Cloud', rootPath, roots, {
+        isOnlineOnly: (stat: BigIntStats) => stat.ino === ino,
+        openReadableFile: async (absolute: string): Promise<NodeWorkspaceReadableFile> => ({
+          ...(await nodeHandle(absolute)),
+          // What macOS does when OneDrive is not running.
+          readFile: async () => {
+            downloads += 1;
+            throw Object.assign(new Error('ETIMEDOUT: connection timed out, read'), {
+              code: 'ETIMEDOUT',
+            });
+          },
+        }),
+      });
+
+      const failure = await provider.readFile(p('notes.md')).catch((error: unknown) => error);
+      expect(failure).to.be.instanceOf(FsError);
+      expect((failure as FsError).code).to.equal('unavailable');
+      expect((failure as FsError).retryable).to.equal(true);
+      expect((failure as FsError).path).to.equal('notes.md');
+      expect(downloads).to.equal(1);
+    });
+
     it('removes and moves a placeholder at the version a stat or listing gave, without downloading it', async () => {
       const cloud = await cloudWorkspace(['old.webm', 'gone.webm']);
       provider = new NodeWorkspaceFileSystemV2(id, 'Cloud', rootPath, roots, cloud.options);

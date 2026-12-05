@@ -243,6 +243,7 @@ export {
 } from './wire-policy.js';
 
 export * from './ai-knowledge.js';
+export * from './ai-turns.js';
 export * from './ai-images.js';
 export {
   AI_SUGGESTION_MIN_BYTES,

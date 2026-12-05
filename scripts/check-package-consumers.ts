@@ -77,6 +77,7 @@ const packages: readonly PackageUnderTest[] = [
       '@bendyline/docblocks/workspace-index',
       '@bendyline/docblocks/properties',
       '@bendyline/docblocks/folders',
+      '@bendyline/docblocks/voice-notes',
       '@bendyline/docblocks/host',
       '@bendyline/docblocks/share',
       '@bendyline/docblocks/vscode',

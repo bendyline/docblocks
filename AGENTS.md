@@ -404,6 +404,18 @@ are load-bearing and each has a test:
   one `error`), streams are scoped to the renderer that started them, and a
   renderer that reloads or closes has its streams cancelled.
 
+**Tool turns.** `host.ai.runTurn` (`packages/core/src/host/ai-turns.ts`) runs
+one chat turn in which the provider runs every round of the model and each
+tool call comes back to the renderer that asked, over the `ai:turn:*`
+channels. A call carries `onCancel(listener)`, because an `AbortSignal`
+cannot cross the context bridge. `main/ai/gezel-turns.ts` describes the SDK's
+`runTurn` structurally instead of importing it, so an SDK that predates turns
+leaves the connection without one, and `toAiModelList` then offers no model a
+tool turn, whatever the provider's listing says. A turn shares the chat
+budget and key space, ends exactly once, and its stall watchdog waits while a
+tool runs. `packages/desktop/test/gezel-ask-turn.test.ts` drives Ask's own
+tools through Gezel's route, and skips while the installed SDK has no turns.
+
 The SDK is ESM-only and the main bundle is CJS, so it stays external in tsup
 and is reached by dynamic `import()`; it must be a desktop **dependency** (not a
 devDependency) or electron-builder leaves it out of app.asar. The grant lives in
@@ -610,6 +622,15 @@ Dictation's UI is Squisq's `speechInput` capability; read aloud lives in
 `packages/react/src/Speech/`. See [`docs/speech.md`](docs/speech.md) for
 packaging, store builds, and the e2e harness.
 
+Voice notes (`packages/react/src/VoiceNotes/`, `@bendyline/docblocks/voice-notes`)
+record a note into the Unfiled drawer with its audio as the document narration,
+transcribe it with that recognizer (`timestamps: true`, matched to the text by
+Squisq's `alignTranscript`), and play it back from any word. The recording is
+kept on the device as IndexedDB drafts until Done; the transcript is kept beside
+the audio so timings can be rebuilt after edits. Play-from-word reads Squisq's
+public `tiptapEditor` and highlights with the CSS Custom Highlight API: never
+mutate the editor from DocBlocks. See [`docs/voice-notes.md`](docs/voice-notes.md).
+
 ### The CLI has one current command contract
 
 [`docs/cli.md`](docs/cli.md) is the authoritative behavioral guide for all
@@ -775,16 +796,24 @@ CLI (`docblocks workspace refresh`) supply only IO and a renderer.
   `IndexedDocument` means bumping `DOCUMENT_ANALYZER_REVISION`, not
   `LIVE_ENGINE_PAYLOAD_FORMAT`: older stored records are rebuilt from the
   engine's own text instead of wiping every stored index.
-- Page routes are `#<workspace>/:home`, `:tasks`, `:ask` and `:folder/<path>`.
+- Page routes are `#<workspace>/:home`, `:tasks`, `:ask`, `:voice-note` and `:folder/<path>`.
   The pages are one lazy chunk under `packages/react/src/Home/`.
 - Reminders cross the host seam as a whole set (`host.notifications.syncReminders`,
   `packages/core/src/host/notifications.ts`): the renderer decides what to
   remind about, the host keeps, re-arms and fires them.
-- What Ask suggests doing is structured output checked by
-  `parseProposedActions` (`packages/react/src/Ai/chat-actions.ts`), never
-  tool calls, and nothing is written until the person confirms each card.
-  Edits are offered only after "Allow edits to cited notes", only for cited
-  documents, and keep a version first (`Home/keep-version.ts`).
+- Ask's model never writes. With tool turns (`host.ai.runTurn`, tools in
+  `packages/react/src/Ai/ask-tools.ts`) its write tools only stage a change
+  (`ask-changes.ts`); nothing reaches a file until the person accepts that
+  change's card, an edit keeps a version first (`Home/keep-version.ts`) and is
+  merged with the note as it is now, and a change is written only to the
+  workspace it was proposed in. Do not add a tool that writes, deletes, or
+  acts without a card. Without tool turns, what Ask suggests is structured
+  output checked by `parseProposedActions` (`Ai/chat-actions.ts`): new tasks,
+  notes and journal lines only, each confirmed on its own card.
+- The model reads the workspace only where the person allows it ("Use this
+  workspace in AI answers"): no passages and no workspace tools otherwise.
+  Tool names must not collide with the provider's reserved ones; a test in
+  `packages/react/test/ask-tools.test.ts` holds the list.
 - Ask is a chat: every message reaches the model, and notes found by meaning
   are enrichment, never a gate. Each conversation is a Markdown file in a
   `chats` kind folder, appended per exchange (`core/src/folders/chats.ts`,

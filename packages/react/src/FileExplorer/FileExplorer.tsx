@@ -17,6 +17,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  fsErrorFromUnknown,
   isFileSystemMoveStateError,
   parseWorkspacePath,
   type FileSystemProvider,
@@ -81,6 +82,7 @@ const INTERNAL_DRAG_TYPE = 'application/x-docblocks-entry';
 /** Ties the new-item input to its error message for assistive tech. */
 const NEW_ITEM_ERROR_ID = 'db-new-item-error';
 const NEW_ITEM_HINT_ID = 'db-new-item-hint';
+const NEW_ITEM_PLACE_ID = 'db-new-item-place';
 
 export type FileTreeChange =
   | { type: 'create'; path: string; kind?: 'file' | 'directory' }
@@ -159,6 +161,21 @@ function canMoveTo(entry: FileSystemEntry, directoryPath: string): boolean {
 
 function isInternalDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes(INTERNAL_DRAG_TYPE);
+}
+
+/**
+ * Why a new item could not take its name, saying where the clash is. The
+ * provider's own "Directory already exists." left people looking for it at
+ * the top of the tree when the form had put it in a collapsed folder.
+ */
+function alreadyExistsMessage(path: string, kind: 'file' | 'directory'): string {
+  const canonical = normalisePath(path);
+  const name = canonical.slice(canonical.lastIndexOf('/') + 1);
+  const shown = kind === 'file' ? displayFileName(name) : name;
+  const folder = parentPath(canonical);
+  return folder
+    ? `“${shown}” already exists in ${folder}.`
+    : `“${shown}” already exists at the top of this workspace.`;
 }
 
 /**
@@ -495,6 +512,14 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [tree, onSelect, childEntries],
   );
 
+  /**
+   * Where the new-item form puts what it creates: the selected folder, or the
+   * top of the workspace. A folder stays selected after it is collapsed, so
+   * the form says which (`NEW_ITEM_PLACE_ID`) rather than leave it implied.
+   */
+  const newItemFolder =
+    tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '';
+
   const handleNewItemSubmit = useCallback(async () => {
     if (newItemCreationPendingRef.current) return;
     if (!newItemName.trim()) {
@@ -504,9 +529,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     }
     const name = newItemName.trim();
     const itemType = newItemType;
-    // Scope to currently selected folder (or root)
-    const prefix =
-      tree.selectedKind === 'directory' && tree.selectedPath ? `${tree.selectedPath}/` : '';
+    const prefix = newItemFolder ? `${newItemFolder}/` : '';
     let createdPath = `${prefix}${name}`;
     setNewItemError(null);
     newItemCreationPendingRef.current = true;
@@ -545,12 +568,22 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         handleSelect(createdPath);
       } else if (itemType === 'directory') {
         await tree.createDirectory(createdPath);
+        // Show it where it landed: inside a collapsed folder it was out of
+        // sight, and New Folder looked as if it had done nothing.
+        reveal(createdPath, 'directory');
       }
     } catch (error: unknown) {
       // `createFile`/`createDirectory` use mode:'create', which rejects
       // with already-exists on a duplicate name. The form used to swallow
       // this and sit there looking idle. Keep the typed name so the user
       // can correct it rather than retype from scratch.
+      if (itemType && fsErrorFromUnknown(error).code === 'already-exists') {
+        setNewItemError(alreadyExistsMessage(createdPath, itemType));
+        // Open the folders down to the one already there. The selection
+        // stays, so a corrected name is still created in the same folder.
+        reveal(createdPath, itemType, { select: false });
+        return;
+      }
       setNewItemError(error instanceof Error ? error.message : 'Unable to create this item.');
       return;
     } finally {
@@ -562,8 +595,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     onTreeChange?.({ type: 'create', path: createdPath });
   }, [
     newFileFormat,
+    newItemFolder,
     newItemName,
     newItemType,
+    reveal,
     onCreateDocument,
     onNewFileFormatUsed,
     onTreeChange,
@@ -581,7 +616,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await onMoveToWorkspace(moveDestinationId);
     } catch (error: unknown) {
       setMoveWorkspaceError(
-        error instanceof Error ? error.message : 'The temporary document could not be moved.',
+        error instanceof Error ? error.message : 'The temporary document could not be copied.',
       );
     } finally {
       setMovingToWorkspace(false);
@@ -1160,19 +1195,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
                 setMovePanelOpen(true);
               }}
             >
-              Move this into a workspace
+              Copy this into a workspace
             </button>
           ) : (
             <form
               className="db-transient-move-form"
-              aria-label="Move this into a workspace"
+              aria-label="Copy this into a workspace"
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleMoveToWorkspace();
               }}
             >
               <label className="db-transient-move-label" htmlFor="db-transient-move-destination">
-                Move this document into
+                Copy this document into
               </label>
               <select
                 id="db-transient-move-destination"
@@ -1215,7 +1250,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
                   className="db-transient-move-submit"
                   disabled={movingToWorkspace || !moveDestinationId}
                 >
-                  {movingToWorkspace ? 'Moving…' : 'Move'}
+                  {movingToWorkspace ? 'Copying…' : 'Copy'}
                 </button>
               </div>
             </form>
@@ -1240,7 +1275,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               value={newItemName}
               aria-label={newItemType === 'file' ? 'New file name' : 'New folder name'}
               aria-invalid={newItemError !== null}
-              aria-describedby={newItemError ? NEW_ITEM_ERROR_ID : undefined}
+              aria-describedby={
+                [newItemFolder ? NEW_ITEM_PLACE_ID : null, newItemError ? NEW_ITEM_ERROR_ID : null]
+                  .filter((id) => id !== null)
+                  .join(' ') || undefined
+              }
               disabled={newItemCreationPending}
               onChange={(e) => {
                 setNewItemName(e.target.value);
@@ -1283,6 +1322,12 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               </button>
             )}
           </form>
+          {newItemFolder && (
+            <p id={NEW_ITEM_PLACE_ID} className="db-new-item-place">
+              {newItemType === 'file' ? 'New file goes in ' : 'New folder goes in '}
+              <span className="db-new-item-place-name">{normalisePath(newItemFolder)}</span>
+            </p>
+          )}
           {newItemType === 'file' && newFileFormatHint(newFileFormat) && (
             <p id={NEW_ITEM_HINT_ID} className="db-new-item-hint">
               {newFileFormatHint(newFileFormat)}

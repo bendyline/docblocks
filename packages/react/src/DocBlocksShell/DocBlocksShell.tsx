@@ -273,6 +273,11 @@ const DocumentPropertiesStrip = lazy(() =>
     default: module.DocumentPropertiesStrip,
   })),
 );
+const VoiceNoteStrip = lazy(() =>
+  import('../VoiceNotes/VoiceNoteStrip.js').then((module) => ({
+    default: module.VoiceNoteStrip,
+  })),
+);
 const TextFromNarration = lazy(() =>
   import('../Speech/TextFromNarration.js').then((module) => ({
     default: module.TextFromNarration,
@@ -323,7 +328,7 @@ import { loadQuickJotVisible, saveQuickJotVisible } from '../preferences/quick-j
 import { QuickJot } from '../QuickJot/QuickJot.js';
 import { createQuickJotActions } from '../QuickJot/quick-jot-actions.js';
 import { retainFileSystemProvider } from '../provider-lease.js';
-import { useDocumentTitle } from './document-title.js';
+import { titleForSelectedFile, useDocumentTitle } from './document-title.js';
 import { decodeDbkWorkspace } from './dbk-import.js';
 import { resolveShellEditorLinkTarget } from './editor-link-navigation.js';
 import { ensureShellWikiArticle, wikiArticleExtension, wikiFileSetKey } from './wiki-articles.js';
@@ -436,7 +441,7 @@ import { DOCUMENT_PROPERTY_KEYS, localDateOf } from '@bendyline/docblocks/proper
 import { createPageActions, describeActionError } from '../Home/page-actions.js';
 import { amendDigestAfterToggle, toggleTaskElsewhere } from '../Home/elsewhere-tasks.js';
 import { keepDocumentVersion } from '../Home/keep-version.js';
-import type { FeatureOffers, ShellPageContext } from '../Home/page-context.js';
+import type { FeatureOffers, ShellPageContext, VoiceNotesContext } from '../Home/page-context.js';
 import {
   describeChoice,
   type FolderChoice,
@@ -444,6 +449,12 @@ import {
 } from '../FolderPicker/folder-tree.js';
 import { listProviderFolders } from '../FolderPicker/list-folders.js';
 import { ShellNav, type ShellNavItem } from '../Home/ShellNav.js';
+import { voiceNoteHeading } from '@bendyline/docblocks/voice-notes';
+import { RecordingChip } from '../VoiceNotes/RecordingChip.js';
+import type { VoiceNoteFiles } from '../VoiceNotes/VoiceNoteStrip.js';
+import type { FinishedVoiceNote } from '../VoiceNotes/voice-note-session.js';
+import { canRecordVoiceNotes } from '../VoiceNotes/web-voice-recorder.js';
+import { loadVoiceNotesUsed, saveVoiceNotesUsed } from '../preferences/voice-notes.js';
 import {
   buildShellPageHash,
   parseShellPageHash,
@@ -493,10 +504,13 @@ import {
   workspaceCatalogId,
 } from '../Ai/workspace-grounding.js';
 import type { AskNotice } from '../Ai/AiAskPanel.js';
+import type { ChangeTarget, StagedChange } from '../Ai/ask-changes.js';
 import type { AskActions } from '../Ai/ask-proposals.js';
+import type { AskTurnFacts } from '../Ai/ask-turn.js';
+import { createIndexAskWorkspace, type AskWorkspace } from '../Ai/ask-workspace.js';
 import { useAiInvitation } from '../Ai/ai-invitation.js';
 import { isAiOffered, isAiOptedOut, useOptionalAiStatus } from '../Ai/ai-status.js';
-import type { AskChat, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
+import type { AskChat, AskTools, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
 import type { ChatStore } from '../Ai/ask-chats.js';
 import type { AskChats } from '../Ai/AskChatList.js';
 import { chatDocumentPaths, listChats } from '../Ai/chat-folders.js';
@@ -523,6 +537,7 @@ import {
 } from '../WorkspaceIndex/recent-documents.js';
 import { WorkspaceAuthorityBarrier } from './workspace-authority-barrier.js';
 import {
+  addLooseFileMediaToSession,
   copyTransientWorkspaceContents,
   copyWorkspaceContents,
   removeCopiedEntries,
@@ -536,6 +551,7 @@ import {
 import { createNativeFileActions } from './native-file-actions.js';
 import { OpeningNotice } from './OpeningNotice.js';
 import { useOpeningNotice } from './useOpeningNotice.js';
+import { openFailureText } from './open-failure-text.js';
 import {
   isAppDefaultWorkspace,
   isWelcomeDocumentPath,
@@ -1515,7 +1531,9 @@ export function DocBlocksShell({
   const showToast = useCallback((kind: 'success' | 'error', message: string) => {
     setSaveToast({ kind, message });
     if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
-    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), 3000);
+    // Long enough to read: about 60 ms a character, from 3 to 10 seconds.
+    const shownMs = Math.min(10_000, Math.max(3_000, message.length * 60));
+    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), shownMs);
   }, []);
   const declineAiInvitation = useCallback(() => {
     dismissAiInvitation();
@@ -1944,10 +1962,15 @@ export function DocBlocksShell({
   );
   const workspaceIndexRef = useRef(workspaceIndex.index);
   workspaceIndexRef.current = workspaceIndex.index;
-  const workspaceGrounding =
-    semanticSearchAvailable &&
-    semanticSearchEnabled &&
-    workspaceGroundingEnabled(groundingChoices, activeWorkspaceId, aiProviderRemote);
+  // The person's say over whether AI requests may carry this workspace's
+  // notes. Ask's tools need only this; passages found by meaning also need
+  // that search.
+  const workspaceAiAllowed = workspaceGroundingEnabled(
+    groundingChoices,
+    activeWorkspaceId,
+    aiProviderRemote,
+  );
+  const workspaceGrounding = semanticSearchAvailable && semanticSearchEnabled && workspaceAiAllowed;
   const handleWorkspaceGroundingChange = useCallback(
     (enabled: boolean) => {
       if (!activeWorkspaceId) return;
@@ -3946,7 +3969,9 @@ export function DocBlocksShell({
     const readBeside = looseFileMediaReader(provider.id);
     const container = createMediaContainer(provider, parentDir, readBeside);
     const vPrefix = parentDir ? `${parentDir}/${baseNoExt}_files` : `${baseNoExt}_files`;
-    const vContainer = new FileSystemContentContainer(provider, vPrefix, {
+    // Narration timings and audio mapping are read through this container, so
+    // a loose file reads them from beside it too (writes stay in the session).
+    const vContainer = createMediaContainer(provider, vPrefix, readBeside, {
       documentMediaPrefix: `${baseNoExt}_files`,
     });
     const mp = createFileMediaProvider(container, base, {
@@ -4506,7 +4531,7 @@ export function DocBlocksShell({
   const handleMoveTransientWorkspace = useCallback(
     async (destinationWorkspaceId: string) => {
       if (!activeWorkspaceId || !provider || !selectedFile) {
-        throw new Error('Select the temporary document before moving it.');
+        throw new Error('Select the temporary document before copying it.');
       }
       const transient = getTransientWorkspace(activeWorkspaceId);
       if (!transient || transient.provider !== provider) {
@@ -4550,6 +4575,12 @@ export function DocBlocksShell({
           if (content === null) {
             throw new Error('The temporary document is no longer available.');
           }
+          // A loose OS-opened file's session reads its pictures and clips from
+          // beside the original on disk; bring them in so the copy carries them.
+          const readBeside = looseFileMediaReader(activeWorkspaceId);
+          if (readBeside) {
+            await addLooseFileMediaToSession(provider, selectedFile, content, readBeside);
+          }
           await copyTransientWorkspaceContents(provider, openedDestination);
           return {
             target: createDocumentTarget(openedDestination, destination.id, selectedFile),
@@ -4557,7 +4588,7 @@ export function DocBlocksShell({
           };
         });
         if (!moved) {
-          throw new Error('The move was interrupted by another navigation request.');
+          throw new Error('The copy was interrupted by another navigation request.');
         }
 
         adoptedDestination = true;
@@ -5393,6 +5424,9 @@ export function DocBlocksShell({
         const stopOpeningNotice = trackOpening(path);
         try {
           let openedDocument: EditableShellDocument | null = null;
+          // Whether the failure was reading the new document, rather than
+          // saving the one being left.
+          let loadFailed = false;
           try {
             const transitioned = await documentSession.transitionWithLoad(async () => {
               if (requestId !== navigationRequestRef.current) return null;
@@ -5409,11 +5443,16 @@ export function DocBlocksShell({
                 }
                 if (requestId !== navigationRequestRef.current) return null;
               }
-              openedDocument = await loadEditableShellDocument(
-                provider,
-                path,
-                outsideInRenderRef.current,
-              );
+              try {
+                openedDocument = await loadEditableShellDocument(
+                  provider,
+                  path,
+                  outsideInRenderRef.current,
+                );
+              } catch (error: unknown) {
+                loadFailed = true;
+                throw error;
+              }
               if (requestId !== navigationRequestRef.current || openedDocument === null)
                 return null;
               return {
@@ -5428,6 +5467,13 @@ export function DocBlocksShell({
             });
             if (!transitioned) return;
           } catch (error: unknown) {
+            if (loadFailed) {
+              // A superseded open has nothing to report.
+              if (requestId !== navigationRequestRef.current) return;
+              const name = titleForSelectedFile(path, undefined, undefined, false) || path;
+              showToast('error', openFailureText(error, name, workspaceLocation));
+              return;
+            }
             showToast(
               'error',
               error instanceof Error ? error.message : 'Could not switch documents.',
@@ -5470,6 +5516,7 @@ export function DocBlocksShell({
       showToast,
       trackOpening,
       defaultNewFileFormat,
+      workspaceLocation,
     ],
   );
 
@@ -6212,17 +6259,29 @@ export function DocBlocksShell({
   const askFacts = useCallback(() => askFactsRef.current(), []);
   // What Ask suggests after an answer is carried out through the page actions,
   // so a suggested task lands where a typed one would.
+  const openAskPath = useCallback(
+    (path: string) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
+    [handleSelect],
+  );
   const askActions = useMemo<AskActions | undefined>(
     () =>
       pageActions
         ? {
-            ...(activeWorkspaceId ? { catalogId: workspaceCatalogId(activeWorkspaceId) } : {}),
             run: async (action) =>
               (await import('../Ai/chat-actions.js')).applyProposedAction(action, pageActions),
-            open: (path) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
+            open: openAskPath,
           }
         : undefined,
-    [pageActions, handleSelect, activeWorkspaceId],
+    [pageActions, openAskPath],
+  );
+  // A change the model proposed in Ask is written the same way once accepted,
+  // and only into the workspace it was proposed in.
+  const askChangeTarget = useMemo<ChangeTarget | undefined>(
+    () =>
+      pageActions && activeWorkspaceId
+        ? { workspace: workspaceCatalogId(activeWorkspaceId), runner: pageActions }
+        : undefined,
+    [pageActions, activeWorkspaceId],
   );
   useReminderSync({
     notifications: notificationsHost,
@@ -6315,12 +6374,64 @@ export function DocBlocksShell({
     speech?.synthesize !== undefined && speechStatus?.tts.state === 'download-required';
   const offersQuickJot = !quickJotVisible && quickJotActions !== null;
   const showQuickJot = quickJotSetting.onChange;
+
+  // Voice notes: wherever the pages work and this device can record. Saving
+  // goes through the pages' actions, so a note lands exactly where a note
+  // typed on the Unfiled page would.
+  const [voiceNotesUsed, setVoiceNotesUsed] = useState(loadVoiceNotesUsed);
+  const voiceNotesContext = useMemo<VoiceNotesContext | undefined>(() => {
+    if (!pageActions || !allowRecording || !canRecordVoiceNotes()) return undefined;
+    const transcription: VoiceNotesContext['transcription'] =
+      speechInput && speech?.transcribe
+        ? speechStatus?.stt.state === 'download-required'
+          ? 'needs-setup'
+          : 'ready'
+        : 'elsewhere';
+    return {
+      transcription,
+      confirm: (message: string) =>
+        confirmAction({
+          title: 'Discard recording',
+          message,
+          confirmLabel: 'Discard',
+          destructive: true,
+        }),
+      save: async (note: FinishedVoiceNote) => {
+        const path = await pageActions.saveVoiceNote({
+          data: note.data,
+          extension: note.extension,
+          recordedAt: note.startedAt,
+          heading: voiceNoteHeading(note.startedAt),
+        });
+        if (path !== null) {
+          saveVoiceNotesUsed();
+          setVoiceNotesUsed(true);
+          void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file');
+        }
+        return path;
+      },
+    };
+  }, [
+    pageActions,
+    allowRecording,
+    speechInput,
+    speech,
+    speechStatus?.stt.state,
+    confirmAction,
+    handleSelect,
+  ]);
+  const openVoiceNotes = useCallback(
+    () => void showShellRouteRef.current({ kind: 'voice-note' }),
+    [],
+  );
+
   const featureOffers = useMemo<FeatureOffers>(
     () => ({
       ...(offersAi ? { ai: () => void acceptAiInvitation() } : {}),
       ...(offersDictation ? { dictation: openDictationSettings } : {}),
       ...(offersNarration ? { narration: openNarrationSettings } : {}),
       ...(offersQuickJot ? { quickJot: () => showQuickJot(true) } : {}),
+      ...(voiceNotesContext && !voiceNotesUsed ? { voiceNotes: openVoiceNotes } : {}),
     }),
     [
       offersAi,
@@ -6331,6 +6442,9 @@ export function DocBlocksShell({
       openDictationSettings,
       openNarrationSettings,
       showQuickJot,
+      voiceNotesContext,
+      voiceNotesUsed,
+      openVoiceNotes,
     ],
   );
 
@@ -6372,6 +6486,7 @@ export function DocBlocksShell({
         ? { preferences: reminderPreferences, change: changeReminderPreferences }
         : null,
       featureOffers,
+      ...(voiceNotesContext ? { voiceNotes: voiceNotesContext } : {}),
       ...(actions && provider
         ? {
             importToUnfiled: async (files: readonly File[]) => {
@@ -6401,6 +6516,7 @@ export function DocBlocksShell({
     reminderPreferences,
     changeReminderPreferences,
     featureOffers,
+    voiceNotesContext,
     provider,
     importFilesToUnfiled,
     workspaceIndex.index,
@@ -6475,6 +6591,54 @@ export function DocBlocksShell({
   const [writeViewRequested, setWriteViewRequested] = useState(false);
   const clearWriteViewRequest = useCallback(() => setWriteViewRequested(false), []);
   const openSourcePath = selectedSourceFile ?? selectedFile;
+
+  // A transcription can finish after its note was left. Its writes look up
+  // the gateway when they run, so the note is changed through the session
+  // only while it is the open document, and through storage otherwise.
+  const taskGatewayRef = useRef(taskGateway);
+  taskGatewayRef.current = taskGateway;
+  const voiceWorkspaceRef = useRef(activeWorkspaceId);
+  voiceWorkspaceRef.current = activeWorkspaceId;
+  const voiceNoteFiles = useMemo<VoiceNoteFiles | null>(() => {
+    if (!provider || !activeWorkspaceId) return null;
+    const storage = getFileSystemProviderV2(provider);
+    if (!storage) return null;
+    const workspaceId = activeWorkspaceId;
+    const storageGateway = createProviderTaskGateway(provider);
+    const gateway = () =>
+      voiceWorkspaceRef.current === workspaceId && taskGatewayRef.current
+        ? taskGatewayRef.current
+        : storageGateway;
+    return {
+      async read(path) {
+        const source = await gateway().read(path);
+        if (source === null) throw new Error('The note is no longer there.');
+        return source;
+      },
+      rewrite: (path, change) => gateway().rewrite(path, async (source) => change(source)),
+      async readFile(path) {
+        const read = await storage.readFile(parseWorkspacePath(path));
+        return read ? new Uint8Array(read.data) : null;
+      },
+      async writeFile(path, data) {
+        const target = parseWorkspacePath(path);
+        await storage.writeFile(target, data, { mode: 'upsert', createParents: true });
+        notifyWorkspaceChanged(workspaceId, target);
+      },
+    };
+  }, [provider, activeWorkspaceId, notifyWorkspaceChanged]);
+  const voiceNoteSpeech = useMemo(
+    () =>
+      speechInput
+        ? {
+            provider: speechInput,
+            readiness: speechStatus?.stt ?? null,
+            openSettings: openDictationSettings,
+          }
+        : undefined,
+    [speechInput, speechStatus?.stt, openDictationSettings],
+  );
+
   const documentHeader = useMemo(() => {
     if (!pageActions || !openSourcePath || !/\.(?:md|markdown|mdown)$/i.test(openSourcePath)) {
       return null;
@@ -6519,8 +6683,26 @@ export function DocBlocksShell({
         pending: false,
         lastModified: '',
       };
+    const voiceStrip =
+      voiceNoteFiles && activeWorkspaceId ? (
+        <Suspense fallback={null}>
+          <VoiceNoteStrip
+            key={`voice:${path}`}
+            workspaceId={activeWorkspaceId}
+            path={path}
+            files={voiceNoteFiles}
+            {...(voiceNoteSpeech ? { speech: voiceNoteSpeech } : {})}
+            {...(ai ? { ai } : {})}
+            readOnly={
+              selectedManagedOutput !== undefined ||
+              (selectedOutsideIn !== null && !selectedOutsideInEditingEnabled)
+            }
+          />
+        </Suspense>
+      ) : null;
     return (
       <Suspense fallback={null}>
+        {voiceStrip}
         <DocumentPropertiesStrip
           key={path}
           task={task}
@@ -6546,6 +6728,12 @@ export function DocBlocksShell({
     detailsRequestedFor,
     today,
     activeWorkspaceId,
+    voiceNoteFiles,
+    voiceNoteSpeech,
+    ai,
+    selectedManagedOutput,
+    selectedOutsideIn,
+    selectedOutsideInEditingEnabled,
   ]);
 
   // The pages read the workspace index; make sure it is running while one shows.
@@ -6818,14 +7006,56 @@ export function DocBlocksShell({
   }, [aiPanel, ensureWorkspaceIndex]);
   const askFindPassages = useCallback(
     (question: string) =>
-      activeWorkspaceId
+      // Only where the person lets AI answers use this workspace, as for every
+      // other AI action: the panel's notice says so and offers the switch.
+      activeWorkspaceId && workspaceGrounding
         ? findWorkspacePassages(workspaceIndexRef.current, activeWorkspaceId, question, {
             exclude: chatPathsRef.current(),
             // A person waiting on an answer can wait for a cold model too.
             deadlineMs: 4_000,
           })
         : Promise.resolve([]),
-    [activeWorkspaceId],
+    [activeWorkspaceId, workspaceGrounding],
+  );
+  // Where the host and the chosen model can run a turn with tools, the model
+  // reads the workspace for itself and proposes changes (`Ai/ask-turn.ts`).
+  const askRunTurn = hostAi?.runTurn;
+  const askToolTurns =
+    askRunTurn !== undefined &&
+    aiStatus?.kind === 'ready' &&
+    aiStatus.model?.toolTurns?.supported === true;
+  // Read when a message is sent, so a turn sees the workspace as it is then.
+  const askWorkspaceRef = useRef<() => AskWorkspace | null>(() => null);
+  askWorkspaceRef.current = () => {
+    const index = workspaceIndexRef.current;
+    if (!workspaceAiAllowed || !activeWorkspaceId || !taskGateway || !index) return null;
+    // Between workspaces the index can still be the last one's.
+    if (index.workspaceId !== activeWorkspaceId) return null;
+    return createIndexAskWorkspace({
+      index,
+      catalogId: workspaceCatalogId(activeWorkspaceId),
+      // Through the gateway, so the open note is read as typed, saved or not.
+      read: (path) => taskGateway.read(path).catch(() => null),
+      excluded: chatPathsRef.current,
+      tasks: askFacts,
+    });
+  };
+  const askContextRef = useRef<() => AskTurnFacts>(() => ({ today }));
+  askContextRef.current = () => {
+    const open = (selectedSourceFile ?? selectedFile)?.replace(/^\/+/u, '') ?? null;
+    // Only a note the model could read: an open image or data file is not one.
+    return { today, openNote: open && /\.(?:md|markdown|mdown)$/iu.test(open) ? open : null };
+  };
+  const askTools = useMemo<AskTools | undefined>(
+    () =>
+      askRunTurn && askToolTurns
+        ? {
+            ai: { runTurn: askRunTurn },
+            workspace: () => askWorkspaceRef.current(),
+            context: () => askContextRef.current(),
+          }
+        : undefined,
+    [askRunTurn, askToolTurns],
   );
   const handleOpenCitedNote = useCallback(
     (reference: WorkspacePassageReference, passage: string) => {
@@ -6941,6 +7171,26 @@ export function DocBlocksShell({
     },
     [notifyWorkspaceChanged, withWorkspaceStorage, showToast],
   );
+  // An accepted change is noted in the chat's file, so the saved conversation
+  // says what was done and not only what was proposed.
+  const recordAskChange = useCallback(
+    (change: StagedChange) => {
+      const open = askChatStoreRef.current;
+      const chat = askSessionRef.current?.getSnapshot().chat;
+      // The change was written to the open workspace; a chat kept elsewhere is left as it is.
+      if (!open || !chat || chat.workspaceId !== open.workspaceId) return;
+      void (async () => {
+        try {
+          const { recordAcceptedChange } = await import('../Ai/ask-chats.js');
+          await recordAcceptedChange(open.store, chat.path, change);
+          notifyWorkspaceChanged(open.workspaceId, chat.path);
+        } catch {
+          // The change itself is written; the chat only misses its note of it.
+        }
+      })();
+    },
+    [notifyWorkspaceChanged],
+  );
   const openAskChat = useCallback(
     async (path: string) => {
       const open = askChatStoreRef.current;
@@ -7025,31 +7275,43 @@ export function DocBlocksShell({
       : new Set();
 
   const askModel = hostSemanticSearch.status;
-  const askNotice: AskNotice | null = !semanticSearchAvailable
-    ? null
-    : !semanticSearchEnabled
-      ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
-      : askModel && askModel.state !== 'ready'
-        ? {
-            kind: 'not-ready',
-            message:
-              askModel.state === 'downloading'
-                ? 'The search model is downloading. Questions can be asked once it is ready.'
-                : askModel.state === 'download-required'
-                  ? 'Answers come from notes found by meaning, which needs the search model on this device.'
-                  : (askModel.reason ?? 'Search by meaning is not available on this device.'),
-            onOpenSettings: openSearchSettings,
-          }
-        : !workspaceGrounding
+  // With tools the model searches by words where meaning is not ready, so the
+  // only thing that can keep it out of the workspace is the person's switch.
+  const askNotice: AskNotice | null = askTools
+    ? activeWorkspaceId && !workspaceAiAllowed
+      ? {
+          kind: 'grounding-off',
+          remote: aiProviderRemote,
+          reads: true,
+          onAllow: () => handleWorkspaceGroundingChange(true),
+        }
+      : null
+    : !semanticSearchAvailable
+      ? null
+      : !semanticSearchEnabled
+        ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
+        : askModel && askModel.state !== 'ready'
           ? {
-              kind: 'grounding-off',
-              remote: aiProviderRemote,
-              onAllow: () => handleWorkspaceGroundingChange(true),
+              kind: 'not-ready',
+              message:
+                askModel.state === 'downloading'
+                  ? 'The search model is downloading. Questions can be asked once it is ready.'
+                  : askModel.state === 'download-required'
+                    ? 'Answers come from notes found by meaning, which needs the search model on this device.'
+                    : (askModel.reason ?? 'Search by meaning is not available on this device.'),
+              onOpenSettings: openSearchSettings,
             }
-          : null;
+          : !workspaceGrounding
+            ? {
+                kind: 'grounding-off',
+                remote: aiProviderRemote,
+                onAllow: () => handleWorkspaceGroundingChange(true),
+              }
+            : null;
   const askProgress = workspaceIndex.semantic;
+  // How far meaning search has got matters only where it is all Ask has.
   const askCoverage =
-    askProgress && askProgress.total > 0 && askProgress.embedded < askProgress.total
+    !askTools && askProgress && askProgress.total > 0 && askProgress.embedded < askProgress.total
       ? `Answers can draw on ${Math.floor((askProgress.embedded / askProgress.total) * 100)}% of this workspace so far; the rest is still being prepared.`
       : null;
 
@@ -8403,7 +8665,18 @@ export function DocBlocksShell({
                   },
                 }
               : {})}
+            {...(voiceNotesContext
+              ? {
+                  onStartVoiceNote: () => {
+                    setNewDocumentGallery(null);
+                    openVoiceNotes();
+                  },
+                }
+              : {})}
           />
+        )}
+        {voiceNotesContext && (
+          <RecordingChip hidden={shellPage?.kind === 'voice-note'} onOpen={openVoiceNotes} />
         )}
         {pasteDialogOpen && (
           <PasteDocumentDialog
@@ -8654,13 +8927,10 @@ export function DocBlocksShell({
                         ...(hostAi && activeWorkspaceId
                           ? {
                               aiGrounding: {
-                                enabled: workspaceGroundingEnabled(
-                                  groundingChoices,
-                                  activeWorkspaceId,
-                                  aiProviderRemote,
-                                ),
+                                enabled: workspaceAiAllowed,
                                 onChange: handleWorkspaceGroundingChange,
                                 remote: aiProviderRemote,
+                                reads: askTools !== undefined,
                               },
                             }
                           : {}),
@@ -9103,6 +9373,12 @@ export function DocBlocksShell({
                                         onClose={() => setAiPanel(null)}
                                         facts={askFacts}
                                         {...(askActions ? { actions: askActions } : {})}
+                                        {...(askTools ? { tools: askTools } : {})}
+                                        {...(askChangeTarget
+                                          ? { changeTarget: askChangeTarget }
+                                          : {})}
+                                        onOpenPath={openAskPath}
+                                        onChangeAccepted={recordAskChange}
                                       />
                                     ) : aiPanel === 'images' ? (
                                       <AiImagePanel ai={ai} onClose={() => setAiPanel(null)} />
@@ -9322,6 +9598,10 @@ export function DocBlocksShell({
                     onClose={() => void showShellRoute({ kind: 'home' })}
                     facts={askFacts}
                     {...(askActions ? { actions: askActions } : {})}
+                    {...(askTools ? { tools: askTools } : {})}
+                    {...(askChangeTarget ? { changeTarget: askChangeTarget } : {})}
+                    onOpenPath={openAskPath}
+                    onChangeAccepted={recordAskChange}
                     singlePane={singlePane}
                     onShowFiles={() => setMobileShowEditor(false)}
                   />

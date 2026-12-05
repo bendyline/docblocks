@@ -75,6 +75,12 @@ import { STUDY_AID_KINDS, STUDY_AID_LABELS, type StudyAidKind } from './study-ai
 const AiStudyDialog = lazy(() =>
   import('./AiStudyDialog.js').then((module) => ({ default: module.AiStudyDialog })),
 );
+// And Clean up notes, with the Markdown parser its passes check against.
+const CleanUpNotesDialog = lazy(() =>
+  import('../Speech/CleanUpNotesDialog.js').then((module) => ({
+    default: module.CleanUpNotesDialog,
+  })),
+);
 // So does Auto-create presentation video, with the video encoder it renders with.
 const AutoVideoDialog = lazy(() =>
   import('../AutoVideo/AutoVideoDialog.js').then((module) => ({
@@ -165,6 +171,7 @@ export function AiToolbarControl({
   const [diagramSelection, setDiagramSelection] = useState<EditorSelectionInfo | null>(null);
   const [studyKind, setStudyKind] = useState<StudyAidKind | null>(null);
   const [autoVideoOpen, setAutoVideoOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const speechStatus = useSpeechStatus(autoVideo?.speech);
   const rootRef = useRef<HTMLDivElement>(null);
   const {
@@ -389,6 +396,19 @@ export function AiToolbarControl({
       >
         Rewrite selection…
       </button>
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="db-toolbar-menu-item"
+        disabled={readOnly || markdownSource.trim().length === 0}
+        onClick={() => {
+          closeMenu(false);
+          setCleanupOpen(true);
+        }}
+      >
+        Clean up notes…
+      </button>
       {canAskWorkspace && (
         <button
           type="button"
@@ -604,6 +624,11 @@ export function AiToolbarControl({
             {...(autoVideo.ffmpegWasm ? { ffmpegWasm: autoVideo.ffmpegWasm } : {})}
             onClose={() => setAutoVideoOpen(false)}
           />
+        </Suspense>
+      )}
+      {cleanupOpen && (
+        <Suspense fallback={null}>
+          <CleanUpNotesDialog ai={ai} onClose={() => setCleanupOpen(false)} />
         </Suspense>
       )}
     </>

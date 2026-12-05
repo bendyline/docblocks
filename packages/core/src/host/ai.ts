@@ -111,6 +111,31 @@ export interface AiModelInfo {
    * download, which does document work better. Omitted by older hosts.
    */
   readonly system?: boolean;
+  /**
+   * Whether this model can run tool turns ({@link DocBlocksHostAiAPI.runTurn}).
+   * Omitted by hosts that have no tool turns, and for models that cannot.
+   */
+  readonly toolTurns?: AiModelToolTurns;
+  /**
+   * The window the model runs with on this device, in tokens, which can be
+   * far below {@link contextWindow} (what the model was trained with). Size a
+   * tool turn's instructions and tools to this. Omitted when the host cannot
+   * say before the model is loaded.
+   */
+  readonly launchContextWindow?: number;
+}
+
+/** Whether, and how, a model can run tool turns. */
+export interface AiModelToolTurns {
+  readonly supported: boolean;
+  readonly maxTools: number;
+  /**
+   * `wire`: a returned transcript replays tool calls and results exactly.
+   * `text`: the model keeps only what was said between turns.
+   */
+  readonly transcript: 'wire' | 'text';
+  /** Whether a tool round trip was measured for this model on this device. */
+  readonly reliability: 'verified' | 'failed' | 'unverified';
 }
 
 /**
@@ -489,6 +514,19 @@ export interface DocBlocksHostAiAPI {
    * renderer cannot address another renderer's stream.
    */
   chat(request: AiChatRequest, onEvent: (event: AiChatEvent) => void): AiChatHandle;
+
+  /**
+   * Run one chat turn to its end, with tools the renderer runs.
+   *
+   * The host runs every round of the model and calls `handlers.onToolCall`
+   * each time the model asks for a tool. Absent on hosts without tool turns;
+   * a model says whether it can through {@link AiModelInfo.toolTurns}. Like
+   * {@link chat}, the correlation id is minted by the bridge.
+   */
+  runTurn?(
+    request: import('./ai-turns.js').AiTurnRequest,
+    handlers: import('./ai-turns.js').AiTurnHandlers,
+  ): import('./ai-turns.js').AiTurnHandle;
 
   /**
    * @deprecated The renderer's workspace index finds passages itself and sends

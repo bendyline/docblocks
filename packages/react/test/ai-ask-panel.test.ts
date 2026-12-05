@@ -6,13 +6,18 @@ import { EditorProvider } from '@bendyline/squisq-editor-react';
 import type {
   AiChatEvent,
   AiChatRequest,
+  AiTurnHandlers,
+  AiTurnRequest,
+  AiTurnToolCall,
   DocBlocksHostAiAPI,
   WorkspacePassageReference,
 } from '@bendyline/docblocks/host';
 
-import { AiAskPanel, type AskNotice } from '../src/Ai/AiAskPanel.js';
+import { AiAskPanel, type AiAskPanelProps, type AskNotice } from '../src/Ai/AiAskPanel.js';
 import type { AskChats } from '../src/Ai/AskChatList.js';
+import type { ChangeRunner, StagedChange } from '../src/Ai/ask-changes.js';
 import type { AskActions } from '../src/Ai/ask-proposals.js';
+import type { AskWorkspace } from '../src/Ai/ask-workspace.js';
 import type { ProposedAction } from '../src/Ai/chat-actions.js';
 import { noteTitleFor, type WorkspaceAskSession } from '../src/Ai/workspace-ask.js';
 
@@ -91,6 +96,7 @@ describe('AiAskPanel', () => {
     notice: AskNotice | null = null,
     actions?: AskActions,
     chats?: AskChats,
+    more: Partial<AiAskPanelProps> = {},
   ) {
     await act(async () => {
       root.render(
@@ -109,6 +115,7 @@ describe('AiAskPanel', () => {
             onClose: () => undefined,
             ...(actions ? { actions } : {}),
             ...(chats ? { chats } : {}),
+            ...more,
           }),
         }),
       );
@@ -257,7 +264,7 @@ describe('AiAskPanel', () => {
     await ask('When do aphids come?');
     await act(async () => button('Suggest tasks and notes')?.click());
     await settle();
-    // Edits were not allowed, so only the task is offered, and nothing has run yet.
+    // A suggestion never changes an existing note, so only the task is offered; nothing has run yet.
     expect(requests[1]?.responseFormat?.name).to.equal('docblocks_actions');
     const cards = host.querySelectorAll('.db-ai-proposal');
     expect(
@@ -274,35 +281,200 @@ describe('AiAskPanel', () => {
     expect(openedPaths).to.deep.equal(['Tasks/Active/Spray the roses.md']);
   });
 
-  it('offers edits to cited notes only after they are allowed', async () => {
-    const { ai, requests } = fakeAi(
-      JSON.stringify({
-        actions: [{ type: 'append_to_document', path: 'garden/rose bed.md', markdown: 'Sprayed.' }],
-      }),
-    );
-    await mount(ai, null, {
-      run: async () => ({ path: 'garden/rose bed.md' }),
-      open: () => undefined,
-    });
-    await ask('When do aphids come?');
-    const allow = host.querySelector<HTMLInputElement>('.db-ai-ask-allow input')!;
-    await act(async () => allow.click());
-    await act(async () => button('Suggest tasks, notes and edits')?.click());
-    await settle();
-    expect(requests[1]?.messages[1]?.content).to.contain('- garden/rose bed.md (Rose bed › Pests)');
-    const card = host.querySelector('.db-ai-proposal');
-    expect(card?.classList.contains('db-ai-proposal--edit')).to.equal(true);
-    expect(button('Make this change')).not.to.equal(undefined);
-    // A new conversation starts with edits not allowed.
-    await act(async () => button('New chat')?.click());
-    expect(host.querySelector<HTMLInputElement>('.db-ai-ask-allow input')?.checked).to.equal(false);
-  });
-
   it('offers no suggestions where the shell cannot carry them out', async () => {
     await mount();
     await ask('When do aphids come?');
     expect(button('Suggest tasks and notes')).to.equal(undefined);
-    expect(host.querySelector('.db-ai-ask-allow')).to.equal(null);
+  });
+
+  describe('where the model can work in the workspace', () => {
+    const TODO = '# Gezel Todo\n\n- [ ] Format search results\n- [ ] Rename files\n';
+    const workspace: AskWorkspace = {
+      catalogId: 'ws-open',
+      notes: () => [
+        { path: 'Gezel Todo.md', title: 'Gezel Todo', modified: '2026-12-01T10:00:00Z', words: 9 },
+      ],
+      folders: () => [],
+      read: async () => TODO,
+      findByWords: async () => [],
+      tasks: () => null,
+      mentions: async () => 0,
+    };
+    const call = (
+      ordinal: number,
+      name: string,
+      args: Record<string, unknown>,
+    ): AiTurnToolCall => ({
+      callId: `t-${ordinal}`,
+      name,
+      arguments: args,
+      ordinal,
+      budgetCharacters: 8_000,
+      contextWindow: 16_384,
+      onCancel: () => undefined,
+    });
+
+    /** A host whose model reads the todo list, proposes ticking one item, and says so. */
+    function toolAi() {
+      const { ai, requests } = fakeAi();
+      const turns: AiTurnRequest[] = [];
+      const runTurn = (request: AiTurnRequest, handlers: AiTurnHandlers) => {
+        turns.push(request);
+        const done = (async () => {
+          await handlers.onToolCall(call(1, 'read_note', { path: 'Gezel Todo' }));
+          await handlers.onToolCall(
+            call(2, 'edit_note', {
+              path: 'Gezel Todo',
+              edits: [
+                { find: '- [ ] Format search results', replace: '- [x] Format search results' },
+              ],
+            }),
+          );
+          const text = 'I proposed ticking the first item [1].';
+          handlers.onEvent({ kind: 'delta', text });
+          const completion = {
+            text,
+            model: 'm',
+            finishReason: 'stop' as const,
+            usage: null,
+            append: [
+              { role: 'user' as const, content: request.input },
+              { role: 'assistant' as const, content: text },
+            ],
+            complete: true,
+          };
+          handlers.onEvent({ kind: 'done', completion });
+          return { ok: true as const, value: completion };
+        })();
+        return { done, cancel: () => undefined };
+      };
+      return {
+        ai,
+        requests,
+        turns,
+        runTurn: runTurn as NonNullable<DocBlocksHostAiAPI['runTurn']>,
+      };
+    }
+
+    function runner() {
+      const edits: Array<{ path: string; written: string }> = [];
+      const changeRunner = {
+        editDocument: async (
+          path: string,
+          change: (source: string) => string | Promise<string>,
+        ) => {
+          edits.push({ path, written: await change(TODO) });
+          return { versionKept: true };
+        },
+      } as unknown as ChangeRunner;
+      return { edits, changeRunner };
+    }
+
+    it('shows what it read, and a proposed edit as one diff that Accept writes', async () => {
+      const { ai, requests, turns, runTurn } = toolAi();
+      const { edits, changeRunner } = runner();
+      const accepted: StagedChange[] = [];
+      const openedPaths: string[] = [];
+      await mount(ai, null, { run: async () => null, open: () => undefined }, undefined, {
+        tools: {
+          ai: { runTurn },
+          workspace: () => workspace,
+          context: () => ({ today: '2026-12-03', openNote: 'Gezel Todo.md' }),
+        },
+        changeTarget: { workspace: 'ws-open', runner: changeRunner },
+        onOpenPath: (path) => openedPaths.push(path),
+        onChangeAccepted: (change) => accepted.push(change),
+      });
+      await ask('Tick off formatting on my Gezel todo list');
+      await settle();
+
+      // The model looked for itself: no passages were searched for and no plain chat was sent.
+      expect(requests).to.have.length(0);
+      expect(turns[0]?.context).to.contain('Gezel Todo.md');
+      expect(host.querySelector('.db-ai-ask-steps summary')?.textContent).to.equal('Read 1 note');
+      expect(
+        [...host.querySelectorAll('.db-ai-ask-steps li')].map((step) => step.textContent),
+      ).to.deep.equal(['Read Gezel Todo', 'Proposed a change']);
+      expect(host.querySelector('.db-ai-ask-answer')?.textContent).to.contain('I proposed ticking');
+
+      // One card for the note, with what goes out and what comes in. Nothing is written yet.
+      const cards = host.querySelectorAll('.db-ai-proposal');
+      expect(cards).to.have.length(1);
+      expect(cards[0]?.querySelector('.db-ai-proposal-what')?.textContent).to.equal(
+        'Change “Gezel Todo”',
+      );
+      const rows = [...host.querySelectorAll('.db-ai-diff-row')].map(
+        (row) => `${row.getAttribute('data-kind')}:${row.querySelector('mark')?.textContent ?? ''}`,
+      );
+      expect(rows).to.include('removed: ');
+      expect(rows).to.include('added:x');
+      expect(edits).to.deep.equal([]);
+      // A turn with tools proposes for itself; the after-the-fact suggestions are not offered.
+      expect(button('Suggest tasks and notes')).to.equal(undefined);
+
+      await act(async () => button('Accept')?.click());
+      await settle();
+      expect(edits).to.deep.equal([
+        { path: 'Gezel Todo.md', written: TODO.replace('[ ] Format', '[x] Format') },
+      ]);
+      expect(cards[0]?.getAttribute('data-state')).to.equal('accepted');
+      expect(host.querySelector('.db-ai-proposal')?.textContent).to.contain(
+        'The earlier text is kept in Versions.',
+      );
+      expect(accepted.map((change) => change.kind)).to.deep.equal(['edit']);
+      await act(async () => button('Open')?.click());
+      expect(openedPaths).to.deep.equal(['Gezel Todo.md']);
+    });
+
+    it('lets a proposal be discarded, and writes nothing', async () => {
+      const { ai, runTurn } = toolAi();
+      const { edits, changeRunner } = runner();
+      await mount(ai, null, undefined, undefined, {
+        tools: { ai: { runTurn }, workspace: () => workspace, context: () => ({ today: 'd' }) },
+        changeTarget: { workspace: 'ws-open', runner: changeRunner },
+      });
+      await ask('Tick off formatting');
+      await settle();
+      await act(async () => button('Discard')?.click());
+      expect(host.querySelector('.db-ai-proposal')?.getAttribute('data-state')).to.equal('skipped');
+      expect(button('Accept')).to.equal(undefined);
+      expect(edits).to.deep.equal([]);
+    });
+
+    it('will not accept a proposal into another workspace', async () => {
+      const { ai, runTurn } = toolAi();
+      const { edits, changeRunner } = runner();
+      await mount(ai, null, undefined, undefined, {
+        tools: { ai: { runTurn }, workspace: () => workspace, context: () => ({ today: 'd' }) },
+        // The person opened another workspace after the answer.
+        changeTarget: { workspace: 'ws-other', runner: changeRunner },
+      });
+      await ask('Tick off formatting');
+      await settle();
+      expect(button('Accept')).to.equal(undefined);
+      expect(host.querySelector('.db-ai-proposal')?.textContent).to.contain(
+        'Proposed in another workspace',
+      );
+      expect(edits).to.deep.equal([]);
+    });
+
+    it('is a plain chat, and says why, while the workspace is not allowed', async () => {
+      const { ai, requests, turns, runTurn } = toolAi();
+      await mount(
+        ai,
+        { kind: 'grounding-off', remote: true, reads: true, onAllow: () => undefined },
+        undefined,
+        undefined,
+        { tools: { ai: { runTurn }, workspace: () => null, context: () => ({ today: 'd' }) } },
+      );
+      expect(host.querySelector('.db-ai-ask-notice')?.textContent).to.contain(
+        'the notes it reads would be sent to it',
+      );
+      await ask('hi');
+      expect(turns).to.have.length(0);
+      expect(requests).to.have.length(1);
+      expect(host.querySelector('.db-ai-ask-steps')).to.equal(null);
+    });
   });
 
   it('names a note for its question', () => {

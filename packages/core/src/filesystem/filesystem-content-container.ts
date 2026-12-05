@@ -45,7 +45,7 @@ export class FileSystemContentContainer implements ContentContainer {
   /** A document-scoped container also accepts the media references written
    * into its Markdown, e.g. notes_files/audio/take.webm. Version paths and
    * container-relative discovery still live directly under the scoped root. */
-  private resolve(path: string): string {
+  protected resolve(path: string): string {
     const canonical = parseWorkspacePath(path);
     const alias = this.documentMediaPrefix;
     return joinPrefix(

@@ -165,6 +165,7 @@ const TRANSIENT_READ_RETRY_BUDGET_MS = 1_000;
 /** Failures for which a listing or watch scan keeps the file, flagged with a readIssue. */
 const LISTABLE_READ_ISSUE_CODES: ReadonlySet<FsErrorCode> = new Set([
   'io',
+  'unavailable',
   'busy',
   'permission-denied',
 ]);
@@ -1047,18 +1048,30 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
    * download lasts as long as the network does, and every other read,
    * listing and save in the workspace waits on that lock. Reading never
    * changes the file, so warming it unlocked is safe; the locked read that
-   * follows then reads local bytes. Failures are left for that read to report.
+   * follows then reads local bytes.
+   *
+   * A download that fails on I/O is reported here as `unavailable`: the file
+   * is there but its sync client could not supply the bytes (on macOS the
+   * read fails with ETIMEDOUT at once when OneDrive is not running). Reading
+   * it again under the lock would only ask the client a second time. A file
+   * that is missing or refused is left for the locked read to report.
    */
   private async downloadIfOnlineOnly(itemPath: WorkspacePath): Promise<void> {
     if (this.disposed) return;
+    let abs: string;
+    let stat: BigIntStats;
     try {
-      const abs = await this.resolveRead(itemPath, 'read');
-      const stat = await fs.stat(abs, { bigint: true });
-      if (!this.isOnlineOnly(stat)) return;
-      const limit =
-        stat.size > LARGE_ONLINE_ONLY_DOWNLOAD_BYTES
-          ? limitLargeOnlineOnlyDownload
-          : limitSmallOnlineOnlyDownload;
+      abs = await this.resolveRead(itemPath, 'read');
+      stat = await fs.stat(abs, { bigint: true });
+    } catch {
+      return;
+    }
+    if (!this.isOnlineOnly(stat)) return;
+    const limit =
+      stat.size > LARGE_ONLINE_ONLY_DOWNLOAD_BYTES
+        ? limitLargeOnlineOnlyDownload
+        : limitSmallOnlineOnlyDownload;
+    try {
       await limit(
         async () => {
           const handle = await this.openReadableFile(abs);
@@ -1072,8 +1085,15 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
         // A document someone is opening goes ahead of media still waiting.
         isMarkdownFileName(workspacePathBasename(itemPath)),
       );
-    } catch {
-      // Missing files, permissions and I/O errors surface from the locked read.
+    } catch (error: unknown) {
+      const translated = this.translateError(error, 'read', itemPath, null);
+      if (translated.code !== 'io' && translated.code !== 'unavailable') return;
+      throw this.error(
+        'unavailable',
+        'read',
+        itemPath,
+        `The sync client could not download this online-only file: ${translated.message}`,
+      );
     }
   }
 

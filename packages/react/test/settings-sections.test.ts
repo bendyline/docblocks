@@ -507,6 +507,26 @@ describe('App Settings sections', () => {
     expect(disabled?.disabled).to.equal(true);
   });
 
+  it('keeps the AI switch live without search by meaning when the model reads notes itself', async () => {
+    await renderDialog({
+      section: 'search',
+      semanticSearch: {
+        enabled: false,
+        onChange: () => undefined,
+        progress: null,
+        aiGrounding: { enabled: true, onChange: () => undefined, remote: true, reads: true },
+      },
+    });
+    const panel = visiblePanels()[0] as HTMLElement;
+    const toggle = [...panel.querySelectorAll('label')]
+      .find((label) => label.textContent?.includes('Use this workspace in AI answers'))
+      ?.querySelector('input');
+    expect(toggle?.disabled).to.equal(false);
+    // Whole notes, not passages: the hint says what leaves the device.
+    expect(panel.textContent).to.contain('so the notes it reads are sent to it');
+    expect(panel.textContent).to.contain('propose changes for you to accept');
+  });
+
   it('offers the model download where the host does not bundle it', async () => {
     let downloads = 0;
     const model = {

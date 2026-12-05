@@ -467,11 +467,11 @@ async function crawlAppDesktopDark(browser: Browser): Promise<void> {
       'shared-doc-received-dark',
       'Opening a shared-document link (temp workspace)',
     );
-    await page.getByRole('button', { name: 'Move this into a workspace' }).click();
+    await page.getByRole('button', { name: 'Copy this into a workspace' }).click();
     await page
-      .getByRole('form', { name: 'Move this into a workspace' })
+      .getByRole('form', { name: 'Copy this into a workspace' })
       .waitFor({ state: 'visible', timeout: 5_000 });
-    await shoot(page, 'shared-doc-move-form-dark', 'Move shared document into a workspace form');
+    await shoot(page, 'shared-doc-move-form-dark', 'Copy shared document into a workspace form');
     await dismissOpenLayer(page);
   });
 

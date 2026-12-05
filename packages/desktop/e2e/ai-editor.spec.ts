@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
+import { GezelApp } from '@bendyline/gezel-app-sdk';
 
 import { test, expect, expectSavedBeforeReload } from './fixtures.js';
 import {
@@ -751,6 +752,128 @@ test('Ask answers from notes, opens the note an answer cites, and saves the chat
         'aria-current',
         'page',
       );
+    },
+  );
+});
+
+test('Ask reads a note for itself and proposes an edit that Accept writes', async ({
+  launchApp,
+  workspaceDir,
+  gezelHome,
+}) => {
+  test.skip(Boolean(upstream), 'The turn is scripted.');
+  // The loop is Gezel's. An SDK that predates tool turns offers none, and Ask
+  // stays the plain chat the test above covers.
+  test.skip(
+    typeof (GezelApp.prototype as unknown as { runTurn?: unknown }).runTurn !== 'function',
+    'The installed Gezel SDK has no tool turns yet.',
+  );
+  test.setTimeout(180_000);
+  const todo = path.join(workspaceDir, 'Gezel Todo.md');
+  const before = '# Gezel Todo\n\n- [ ] Format search results\n- [ ] Rename files\n';
+  fs.writeFileSync(todo, before, 'utf8');
+  await withConnectedEditor(
+    launchApp,
+    workspaceDir,
+    gezelHome,
+    {
+      turns: {
+        steps: [
+          { name: 'read_note', arguments: { path: 'Gezel Todo' } },
+          {
+            name: 'edit_note',
+            arguments: {
+              path: 'Gezel Todo',
+              edits: [
+                {
+                  find: '- [ ] Format search results',
+                  replace: '- [x] Format search results',
+                },
+              ],
+            },
+          },
+        ],
+        reply: 'I proposed ticking off the formatting item [1].',
+      },
+    },
+    async ({ window, fake }) => {
+      // The model finds notes through the workspace index, so wait for it to have read them.
+      await window.locator('.db-app-menu-btn').click();
+      await window.getByRole('menuitem', { name: 'Settings' }).click();
+      const settings = window.getByRole('dialog', { name: 'Settings' });
+      await settings.getByRole('tab', { name: 'Search', exact: true }).click();
+      await expect(settings.getByTestId('semantic-search-coverage')).toContainText('ready:', {
+        timeout: 60_000,
+      });
+      // With tool turns the switch covers whole notes, and says so.
+      await expect(
+        settings.getByRole('checkbox', { name: 'Use this workspace in AI answers' }),
+      ).toBeChecked();
+      await expect(settings).toContainText('propose changes for you to accept');
+      await window.keyboard.press('Escape');
+      await expect(settings).toBeHidden();
+
+      await openAiMenuItem(window, 'Ask AI…');
+      const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
+      await panel
+        .getByRole('textbox', { name: 'Message' })
+        .fill('Tick off formatting on my Gezel todo list');
+      await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(panel.locator('.db-ai-ask-answer')).toContainText('I proposed ticking off', {
+        timeout: ANSWER_TIMEOUT_MS,
+      });
+
+      // The model looked for itself: a turn with DocBlocks' tools, no plain chat.
+      expect(fake.chats).toHaveLength(0);
+      expect(fake.turns).toHaveLength(1);
+      const sent = fake.turns[0]!;
+      expect(sent.authorization).toBe(`Bearer ${FAKE_GEZEL_TOKEN}`);
+      expect(sent.request.input).toBe('Tick off formatting on my Gezel todo list');
+      expect((sent.request.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(['read_note', 'search_notes', 'edit_note', 'create_note']),
+      );
+      // It was shown the note's own Markdown, checkboxes and all, with line numbers.
+      expect(sent.results[0]).toMatchObject({ name: 'read_note', isError: false });
+      expect(sent.results[0]!.content).toContain('3: - [ ] Format search results');
+      expect(sent.results[1]).toMatchObject({ name: 'edit_note', isError: false });
+      expect(sent.results[1]!.content).toContain('Nothing is changed until the person accepts');
+
+      // What it did is listed, and the edit is one card with a diff. Nothing is written yet.
+      await expect(panel.locator('.db-ai-ask-steps summary')).toHaveText('Read 1 note');
+      const card = panel.locator('.db-ai-proposal');
+      await expect(card).toHaveCount(1);
+      await expect(card.locator('.db-ai-proposal-what')).toHaveText('Change “Gezel Todo”');
+      await expect(card.locator('.db-ai-diff-row[data-kind="removed"]')).toContainText(
+        '- [ ] Format search results',
+      );
+      await expect(card.locator('.db-ai-diff-row[data-kind="added"]')).toContainText(
+        '- [x] Format search results',
+      );
+      expect(readDocument(todo)).toBe(before);
+      await test.info().attach('Ask proposes a change', {
+        body: await window.screenshot({ path: test.info().outputPath('ask-change.png') }),
+        contentType: 'image/png',
+      });
+
+      await card.getByRole('button', { name: 'Accept', exact: true }).click();
+      await expect(card).toHaveAttribute('data-state', 'accepted', { timeout: 30_000 });
+      await expect
+        .poll(() => readDocument(todo), { timeout: 30_000 })
+        .toBe(before.replace('[ ] Format', '[x] Format'));
+      // The earlier text is kept as a version beside the note.
+      await expect(card).toContainText('The earlier text is kept in Versions.');
+
+      // The saved chat records the answer and what was accepted.
+      const saved = path.join(
+        workspaceDir,
+        'Chats',
+        'Tick off formatting on my Gezel todo list.md',
+      );
+      await expect
+        .poll(() => (fs.existsSync(saved) ? fs.readFileSync(saved, 'utf8') : ''), {
+          timeout: 30_000,
+        })
+        .toContain('Accepted: changed [Gezel Todo](../Gezel%20Todo.md).');
     },
   );
 });
