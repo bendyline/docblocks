@@ -81,7 +81,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsx ../../scripts/tsup-build.ts",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {

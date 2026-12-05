@@ -10,7 +10,6 @@ import {
   type FileSystemSnapshotFile,
   type WorkspacePath,
 } from '@bendyline/docblocks/filesystem';
-import { parseMarkdown } from '@bendyline/squisq/markdown';
 import type { LooseFileMediaReader } from './document-relative-media.js';
 
 function pathDepth(path: WorkspacePath): number {
@@ -28,12 +27,19 @@ const MAX_LOOSE_FILE_MEDIA_REFERENCES = 512;
  * relative paths with a media type survive. Block tags stay raw text in the
  * Markdown tree, so the Squisq document (where a clip has its `src`) is
  * walked as well.
+ *
+ * DocBlocksShell imports this module eagerly, so Squisq's parser (micromark,
+ * parse5, the icon catalog) loads here on first use and stays out of the
+ * shell entry chunk; `npm run bundle:size` fails if it slips back in.
  */
 export async function documentMediaPaths(
   markdown: string,
   documentDirectory = '',
 ): Promise<WorkspacePath[]> {
-  const { markdownToDoc } = await import('@bendyline/squisq/doc');
+  const [{ parseMarkdown }, { markdownToDoc }] = await Promise.all([
+    import('@bendyline/squisq/markdown'),
+    import('@bendyline/squisq/doc'),
+  ]);
   const found = new Set<WorkspacePath>();
   const seen = new WeakSet<object>();
   const visit = (value: unknown): void => {
