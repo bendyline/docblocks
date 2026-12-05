@@ -2,10 +2,10 @@
  * Tool turns through Gezel: its engine runs every round of the model, and each
  * tool call comes back here to be run by the renderer that asked for the turn.
  *
- * The SDK call is described structurally below, not imported, so DocBlocks
- * still builds and runs against a Gezel SDK that predates it. Such an SDK
- * has no `runTurn`, the connection then offers none, and its models report no
- * tool turns: Ask keeps answering the way it did before.
+ * Typed against the pinned SDK, so a change to Gezel's turn contract fails
+ * the typecheck here rather than a turn at run time. Whether a model can run
+ * one is still the provider's to say (`tool_loop` in its model list): an
+ * installed Gezel older than this SDK lists none, and Ask stays a plain chat.
  */
 import { AI_TURN_LIMITS, parseAiChatProgress } from '@bendyline/docblocks/host';
 import type {
@@ -17,6 +17,12 @@ import type {
   AiTurnToolCallPayload,
   AiTurnToolResult,
 } from '@bendyline/docblocks/host';
+import type {
+  AppTurnFinishReason,
+  AppTurnMessage,
+  AppTurnTool,
+  GezelApp,
+} from '@bendyline/gezel-app-sdk';
 
 export interface ProviderTurnRequest extends Omit<AiTurnRequest, 'model'> {
   readonly model: string;
@@ -36,62 +42,33 @@ export type ProviderTurnRunner = (
   signal: AbortSignal,
 ) => Promise<AiTurnCompletion>;
 
-interface GezelToolContext {
-  readonly callId: string;
-  readonly signal: AbortSignal;
-  readonly ordinal: number;
-  readonly budgetChars: number;
-  readonly contextWindow: number;
-}
+/** The one SDK call a turn needs. */
+export type GezelTurnClient = Pick<GezelApp, 'runTurn'>;
 
-interface GezelTurnTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  timeoutMs?: number;
-  core?: boolean;
-  handler(
-    args: Record<string, unknown>,
-    context: GezelToolContext,
-  ): Promise<{ content: string; isError?: boolean; endTurn?: boolean | { text: string } }>;
-}
-
+/**
+ * An event as the SDK hands it over. Its type is Gezel's union, but the
+ * contract lets any release add event types and fields, so it is read here
+ * as data and anything unrecognized is dropped.
+ */
 interface GezelTurnEvent {
   readonly type: string;
   readonly [key: string]: unknown;
 }
 
-interface GezelTurnResult {
-  readonly text: string;
-  readonly finishReason: string;
-  readonly usage: { readonly inputTokens: number; readonly outputTokens: number } | null;
-  readonly transcript: readonly AiTurnMessage[];
-  readonly complete: boolean;
-}
+const FINISH_REASONS: Readonly<Record<AppTurnFinishReason, AiTurnFinishReason>> = {
+  stop: 'stop',
+  length: 'length',
+  cancelled: 'cancelled',
+  tool_limit: 'tool-limit',
+  end_turn: 'end-turn',
+};
 
-interface TurnCapableApp {
-  runTurn(
-    input: {
-      model: string;
-      instructions: string;
-      messages: readonly AiTurnMessage[];
-      input: string;
-      context?: string;
-      tools: GezelTurnTool[];
-      limits?: { maxToolCalls?: number; maxOutputTokens?: number };
-      conversationId?: string;
-    },
-    options: { signal?: AbortSignal; onEvent?(event: GezelTurnEvent): void },
-  ): Promise<GezelTurnResult>;
+/** A kept transcript entry, sent back to Gezel unchanged. */
+function toGezelMessage(message: AiTurnMessage): AppTurnMessage {
+  if (message.role !== 'assistant') return { ...message };
+  const { toolCalls, ...rest } = message;
+  return toolCalls ? { ...rest, toolCalls: toolCalls.map((call) => ({ ...call })) } : rest;
 }
-
-const FINISH_REASONS: ReadonlyMap<string, AiTurnFinishReason> = new Map([
-  ['stop', 'stop'],
-  ['length', 'length'],
-  ['cancelled', 'cancelled'],
-  ['tool_limit', 'tool-limit'],
-  ['end_turn', 'end-turn'],
-]);
 
 function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -158,49 +135,49 @@ export function partialTranscript(error: unknown): readonly AiTurnMessage[] | un
   return Array.isArray(transcript) ? (transcript as readonly AiTurnMessage[]) : undefined;
 }
 
-/** A turn runner over Gezel's app client, or undefined when its SDK has no tool turns. */
-export function gezelTurnRunner(app: unknown): ProviderTurnRunner | undefined {
-  const client = app as Partial<TurnCapableApp> | null;
-  if (typeof client?.runTurn !== 'function') return undefined;
+/** A turn runner over Gezel's app client. */
+export function gezelTurnRunner(client: GezelTurnClient): ProviderTurnRunner {
   return async (request, hooks, signal) => {
     let model = request.model;
-    const result = await client.runTurn!(
+    const result = await client.runTurn(
       {
         model: request.model,
         instructions: request.instructions,
-        messages: request.history,
+        messages: request.history.map(toGezelMessage),
         input: request.input,
         ...(request.context ? { context: request.context } : {}),
         ...(request.limits ? { limits: { ...request.limits } } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
-        tools: request.tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          inputSchema: { ...tool.parameters },
-          ...(tool.timeoutMs === undefined ? {} : { timeoutMs: tool.timeoutMs }),
-          ...(tool.core ? { core: true } : {}),
-          handler: async (args, context) => {
-            const outcome = await hooks.onToolCall(
-              {
-                callId: context.callId,
-                name: tool.name,
-                arguments: args,
-                ordinal: context.ordinal,
-                budgetCharacters: Math.max(
-                  1,
-                  Math.min(Math.floor(context.budgetChars), AI_TURN_LIMITS.toolResultCharacters),
-                ),
-                contextWindow: context.contextWindow,
-              },
-              context.signal,
-            );
-            return {
-              content: outcome.text,
-              ...(outcome.isError ? { isError: true } : {}),
-              ...(outcome.endTurn ? { endTurn: outcome.endTurn } : {}),
-            };
-          },
-        })),
+        tools: request.tools.map(
+          (tool): AppTurnTool => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: { ...tool.parameters },
+            ...(tool.timeoutMs === undefined ? {} : { timeoutMs: tool.timeoutMs }),
+            ...(tool.core ? { core: true } : {}),
+            handler: async (args, context) => {
+              const outcome = await hooks.onToolCall(
+                {
+                  callId: context.callId,
+                  name: tool.name,
+                  arguments: args,
+                  ordinal: context.ordinal,
+                  budgetCharacters: Math.max(
+                    1,
+                    Math.min(Math.floor(context.budgetChars), AI_TURN_LIMITS.toolResultCharacters),
+                  ),
+                  contextWindow: context.contextWindow,
+                },
+                context.signal,
+              );
+              return {
+                content: outcome.text,
+                ...(outcome.isError ? { isError: true } : {}),
+                ...(outcome.endTurn ? { endTurn: outcome.endTurn } : {}),
+              };
+            },
+          }),
+        ),
       },
       {
         signal,
@@ -216,7 +193,7 @@ export function gezelTurnRunner(app: unknown): ProviderTurnRunner | undefined {
     return {
       text: result.text,
       model,
-      finishReason: FINISH_REASONS.get(result.finishReason) ?? 'stop',
+      finishReason: FINISH_REASONS[result.finishReason] ?? 'stop',
       usage: result.usage
         ? {
             promptTokens: count(result.usage.inputTokens) ?? 0,

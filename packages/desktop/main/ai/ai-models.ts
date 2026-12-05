@@ -170,8 +170,7 @@ export function toAiModelList(
   options: {
     /**
      * False when this connection cannot run a tool turn, whatever the provider
-     * says its models can do (an SDK that predates turns, talking to a
-     * provider that has them). No model then offers one.
+     * says its models can do. No model then offers one.
      */
     readonly toolTurns?: boolean;
   } = {},

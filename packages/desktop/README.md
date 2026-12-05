@@ -60,11 +60,13 @@ agent orchestration, MCP server or complete community catalog. `afterPack`
 checks that the full service did not return and that runtime assets remain.
 
 The desktop pins published releases exactly: `@bendyline/gezel-inference`
-`1.1.7` and `@bendyline/gezel-app-sdk` `1.2.7` at runtime, plus Gezel core
-`1.3.7` as a dev dependency that tsup bundles into main. The inference package
-brings its matching client, catalog and knowledge packages. Inference `1.1.7`
-selects native release `0.1.65`. Mobile runs the same core and App SDK, which
-its published Capacitor plugin pins exactly.
+`1.1.9` and `@bendyline/gezel-app-sdk` `1.2.9` at runtime, plus Gezel core
+`1.3.9` as a dev dependency that tsup bundles into main. The inference package
+brings its matching client, catalog and knowledge packages. Inference `1.1.9`
+selects native release `0.1.66`. Mobile runs the same core and App SDK, which
+its published Capacitor plugin pins exactly. These are the first releases with
+tool turns (`runTurn`, `POST /v1/turns`), which Ask uses to read notes and
+propose changes.
 
 Kokoro narration uses Gezel core's `planKokoroSpeech` export
 from `@bendyline/gezel/kokoro`, which preserves word/source ranges for the
@@ -220,7 +222,7 @@ installed app, and a check that lives inside that same app could not add to
 it. Packaging is where hashes and signatures are verified. A failed check tells
 the person to reinstall DocBlocks; a source build says to restage instead.
 
-The inference pin `1.1.7` selects notarized native release `0.1.65`.
+The inference pin `1.1.9` selects native release `0.1.66`.
 Signed MAS build and runtime qualification remain separate release gates.
 See [the native release handoff](../../docs/desktop-ai-native-release.md).
 

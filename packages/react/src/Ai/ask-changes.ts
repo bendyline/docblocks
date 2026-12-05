@@ -140,6 +140,12 @@ const quoted = (text: string) => {
  */
 export function applyNoteEdits(text: string, edits: readonly NoteEdit[]): EditOutcome {
   if (edits.length === 0) return { ok: false, problem: 'No edits were given.' };
+  // A refused call changes nothing. A small model otherwise reports the other
+  // edits in it as made, so say they were not.
+  const rest =
+    edits.length > 1
+      ? ` None of the ${edits.length} edits was made: send them all again with this one fixed.`
+      : '';
   let current = text.replace(/\r\n?/gu, '\n');
   for (const [index, edit] of edits.entries()) {
     const label = edits.length > 1 ? `Edit ${index + 1}: ` : '';
@@ -147,7 +153,7 @@ export function applyNoteEdits(text: string, edits: readonly NoteEdit[]): EditOu
     if (!find.trim()) {
       return {
         ok: false,
-        problem: `${label}\`find\` is empty. Quote the exact text to change, or use replace_note to rewrite the whole note.`,
+        problem: `${label}\`find\` is empty. Quote the exact text to change, or use replace_note to rewrite the whole note.${rest}`,
       };
     }
     const exact = occurrences(current, find);
@@ -164,12 +170,27 @@ export function applyNoteEdits(text: string, edits: readonly NoteEdit[]): EditOu
         ok: false,
         problem:
           count === 0
-            ? `${label}the note has no text matching "${quoted(find)}". Read the note again and copy the text exactly as it appears, without the line numbers.`
-            : `${label}"${quoted(find)}" appears ${count} times. Include more of the surrounding text so it names one place.`,
+            ? `${label}the note has no text matching "${quoted(find)}". Read the note again and copy the text exactly as it appears, without the line numbers.${rest}`
+            : `${label}"${quoted(find)}" appears ${count} times. Include more of the surrounding text so it names one place.${rest}`,
       };
     }
-    current =
-      current.slice(0, range[0]) + edit.replace.replace(/\r\n?/gu, '\n') + current.slice(range[1]);
+    let [start, end] = range;
+    const replacement = edit.replace.replace(/\r\n?/gu, '\n');
+    if (!replacement) {
+      // A model deletes a line by replacing it with nothing. When only
+      // whitespace is left around the match, the whole lines go, line break
+      // included, rather than staying behind as blanks.
+      const lineStart = current.lastIndexOf('\n', start - 1) + 1;
+      const lineEnd = current[end - 1] === '\n' ? end - 1 : current.indexOf('\n', end);
+      if (
+        lineEnd !== -1 &&
+        !current.slice(lineStart, start).trim() &&
+        !current.slice(end, lineEnd).trim()
+      ) {
+        [start, end] = [lineStart, lineEnd + 1];
+      }
+    }
+    current = current.slice(0, start) + replacement + current.slice(end);
   }
   return { ok: true, text: current };
 }

@@ -15,7 +15,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { GezelApp } from '@bendyline/gezel-app-sdk';
 
 import { test, expect, expectSavedBeforeReload } from './fixtures.js';
 import {
@@ -762,12 +761,6 @@ test('Ask reads a note for itself and proposes an edit that Accept writes', asyn
   gezelHome,
 }) => {
   test.skip(Boolean(upstream), 'The turn is scripted.');
-  // The loop is Gezel's. An SDK that predates tool turns offers none, and Ask
-  // stays the plain chat the test above covers.
-  test.skip(
-    typeof (GezelApp.prototype as unknown as { runTurn?: unknown }).runTurn !== 'function',
-    'The installed Gezel SDK has no tool turns yet.',
-  );
   test.setTimeout(180_000);
   const todo = path.join(workspaceDir, 'Gezel Todo.md');
   const before = '# Gezel Todo\n\n- [ ] Format search results\n- [ ] Rename files\n';

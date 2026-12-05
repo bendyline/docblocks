@@ -7,6 +7,7 @@ import type {
   AiTurnToolCallPayload,
   AiTurnToolResult,
 } from '@bendyline/docblocks/host';
+import type { RunTurnInput } from '@bendyline/gezel-app-sdk';
 
 import {
   AiService,
@@ -20,6 +21,7 @@ import { toAiModelList, type ProviderModelEntry } from '../main/ai/ai-models.js'
 import {
   gezelTurnRunner,
   toTurnEvent,
+  type GezelTurnClient,
   type ProviderTurnHooks,
   type ProviderTurnRequest,
   type ProviderTurnRunner,
@@ -111,54 +113,50 @@ describe('Gezel turn events', () => {
 });
 
 describe('Gezel turn runner', () => {
-  it('is absent for an SDK that has no tool turns', () => {
-    expect(gezelTurnRunner({ chat: () => undefined })).to.equal(undefined);
-    expect(gezelTurnRunner(null)).to.equal(undefined);
-  });
-
   it('sends the turn, runs tool calls through the hooks and maps the result', async () => {
-    const inputs: Array<Record<string, unknown>> = [];
-    const app = {
-      async runTurn(
-        input: Record<string, unknown> & {
-          tools: Array<{
-            name: string;
-            handler(args: Record<string, unknown>, context: unknown): Promise<unknown>;
-          }>;
-        },
-        options: { onEvent?(event: Record<string, unknown>): void },
-      ) {
+    const inputs: RunTurnInput[] = [];
+    const answers: unknown[] = [];
+    const app: GezelTurnClient = {
+      async runTurn(input, options) {
         inputs.push(input);
-        options.onEvent?.({
+        options?.onEvent?.({
           type: 'turn.started',
+          turnId: 't1',
+          protocol: 1,
           model: 'llama-cpp:served',
           contextWindow: 8192,
           maxOutputTokens: null,
           toolListing: 'full',
           history: { kept: 0, trimmed: 0, condensed: 0 },
         });
-        const answered = await input.tools[0]!.handler(
-          { path: 'Todo.md' },
-          {
-            callId: 't1-1',
-            signal: new AbortController().signal,
-            ordinal: 1,
-            budgetChars: 900_000,
-            contextWindow: 8192,
-          },
+        answers.push(
+          await input.tools![0]!.handler(
+            { path: 'Todo.md' },
+            {
+              callId: 't1-1',
+              turnId: 't1',
+              signal: new AbortController().signal,
+              ordinal: 1,
+              budgetChars: 900_000,
+              contextWindow: 8192,
+            },
+          ),
         );
-        options.onEvent?.({ type: 'delta', content: 'Milk.' });
+        options?.onEvent?.({ type: 'delta', content: 'Milk.' });
         return {
+          turnId: 't1',
           text: 'Milk.',
           finishReason: 'end_turn',
           usage: { inputTokens: 120, outputTokens: 4 },
-          transcript: COMPLETION.append,
+          transcript: [
+            { role: 'user', content: 'What is on my list?' },
+            { role: 'assistant', content: 'Milk.' },
+          ],
           complete: true,
-          answered,
         };
       },
     };
-    const runner = gezelTurnRunner(app)!;
+    const runner = gezelTurnRunner(app);
     const events: string[] = [];
     const calls: AiTurnToolCallPayload[] = [];
     const completion = await runner(
@@ -179,9 +177,11 @@ describe('Gezel turn runner', () => {
       input: 'What is on my list?',
       context: 'Today is Thursday.',
     });
-    const sent = (inputs[0]!.tools as Array<Record<string, unknown>>)[0]!;
+    const sent = inputs[0]!.tools![0]!;
     expect(sent.name).to.equal('read_note');
     expect(sent.inputSchema).to.deep.equal(READ_NOTE.parameters);
+    // The hook's result is what the model reads, the end of the turn included.
+    expect(answers).to.deep.equal([{ content: '1: - [ ] milk', endTurn: { text: 'Done.' } }]);
     expect(calls).to.deep.equal([
       {
         callId: 't1-1',

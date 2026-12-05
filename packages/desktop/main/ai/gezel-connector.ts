@@ -269,14 +269,10 @@ function adaptConnection(
       await assertHostedModelReady(request.model, signal);
       return streamFrom(connection.app, request, signal, knowledgeUnavailable === null);
     },
-    ...(turns
-      ? {
-          runTurn: async (request, hooks, signal) => {
-            await assertHostedModelReady(request.model, signal);
-            return turns(request, hooks, signal);
-          },
-        }
-      : {}),
+    async runTurn(request, hooks, signal) {
+      await assertHostedModelReady(request.model, signal);
+      return turns(request, hooks, signal);
+    },
     revoke: () => connection.revoke(),
     close: () => connection.close(),
   };

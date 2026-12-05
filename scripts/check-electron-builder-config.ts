@@ -940,9 +940,14 @@ function requireUnreadSourcesStayOut(): void {
       'Gezel no longer keeps the MLX Python sidecar in dist/providers/mlx/python; update the exclusion in electron-builder.yml.',
     );
   }
-  const loadable = readdirSync(sidecar, { recursive: true, encoding: 'utf8' }).filter((file) =>
-    /\.(?:[cm]?js|json|node)$/u.test(file),
-  );
+  // Node reads one file in there: the manifest of Python model code Gezel
+  // reviewed (`providers/mlx/vetted-code.js`), consulted only when a `.gezmodel`
+  // import carries MLX model code. Shipped builds never run MLX, and without
+  // the file Gezel accepts no model code, which is what they want.
+  const absentIsSafe = new Set(['gezel_vetted/manifest.json']);
+  const loadable = readdirSync(sidecar, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.split(path.sep).join('/'))
+    .filter((file) => /\.(?:[cm]?js|json|node)$/u.test(file) && !absentIsSafe.has(file));
   if (loadable.length > 0) {
     failConfigPolicy(
       `electron-builder.yml excludes the MLX Python sidecar, which now holds files Node can load: ${loadable.join(', ')}.`,

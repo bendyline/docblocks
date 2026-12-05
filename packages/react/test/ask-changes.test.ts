@@ -39,6 +39,24 @@ describe('applying the edits a model proposes', () => {
     expect(outcome).to.deep.equal({ ok: true, text: TODO.replace('  - [ ] oat', '  - [x] oat') });
   });
 
+  it('removes lines an edit empties, rather than leaving them blank', () => {
+    const removed = applyNoteEdits(TODO, [{ find: '- [ ] call the bank', replace: '' }]);
+    expect(removed).to.deep.equal({ ok: true, text: TODO.replace('- [ ] call the bank\n', '') });
+    // Quoted with its line break, or loosely, the line goes just the same.
+    expect(applyNoteEdits(TODO, [{ find: '- [ ] call the bank\n', replace: '' }])).to.deep.equal(
+      removed,
+    );
+    expect(applyNoteEdits(TODO, [{ find: '- [ ] oat', replace: '' }])).to.deep.equal({
+      ok: true,
+      text: TODO.replace('  - [ ] oat\n', ''),
+    });
+    // Part of a line is only cut out.
+    expect(applyNoteEdits(TODO, [{ find: 'the bank', replace: '' }])).to.deep.equal({
+      ok: true,
+      text: TODO.replace('call the bank', 'call '),
+    });
+  });
+
   it('refuses text that is not there, and text that is there more than once', () => {
     const missing = applyNoteEdits(TODO, [{ find: '- [ ] buy bread', replace: 'x' }]);
     expect(missing.ok).to.equal(false);
@@ -54,6 +72,10 @@ describe('applying the edits a model proposes', () => {
       { find: 'nowhere', replace: 'x' },
     ]);
     expect(!outcome.ok && outcome.problem.startsWith('Edit 2: ')).to.equal(true);
+    // The first edit was fine, but the call is refused whole, and says so.
+    expect(!outcome.ok && outcome.problem).to.contain('None of the 2 edits was made');
+    const single = applyNoteEdits(TODO, [{ find: 'nowhere', replace: 'x' }]);
+    expect(!single.ok && single.problem).to.not.contain('None of');
     expect(applyNoteEdits(TODO, [{ find: '  ', replace: 'x' }]).ok).to.equal(false);
     expect(applyNoteEdits(TODO, []).ok).to.equal(false);
   });

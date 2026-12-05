@@ -6,8 +6,8 @@
  * the one place a drift between them shows (a tool Gezel refuses, an event
  * the host cannot read, a transcript that does not replay).
  *
- * Skipped while the installed Gezel packages predate tool turns. It runs once
- * they are linked (`npm run link:gezel`) or the pinned versions carry them.
+ * It runs against the pinned Gezel packages, so moving a pin re-checks the
+ * contract; `npm run link:gezel` runs it against a Gezel checkout instead.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -47,8 +47,6 @@ type RunTurn = NonNullable<DocBlocksHostAiAPI['runTurn']>;
 
 const TODO = '# Gezel Todo\n\n- [ ] Format search results\n- [ ] Rename files\n';
 const MODEL = 'llama-cpp:fixture';
-const hasTurns =
-  typeof (GezelApp.prototype as unknown as { runTurn?: unknown }).runTurn === 'function';
 
 function sse(events: Chunk[]): Response {
   const encoder = new TextEncoder();
@@ -119,7 +117,7 @@ function hostRunTurn(service: AiService): RunTurn {
   };
 }
 
-(hasTurns ? describe : describe.skip)("Ask's tool turn through Gezel's route", function () {
+describe("Ask's tool turn through Gezel's route", function () {
   // Each test starts Gezel's inference service in this process, which alone
   // takes about two seconds: Mocha's default when a run passes no config.
   this.timeout(30_000);
@@ -168,14 +166,13 @@ function hostRunTurn(service: AiService): RunTurn {
       token: running.clientToken,
       fetch: running.fetch,
     });
-    const runTurn = gezelTurnRunner(app);
     const connection: AiProviderConnection = {
       mode: 'hosted',
       listModels: async () => (await app.models()).data as readonly ProviderModelEntry[],
       streamChat: async () => {
         throw new Error('not used');
       },
-      ...(runTurn ? { runTurn } : {}),
+      runTurn: gezelTurnRunner(app),
       revoke: async () => undefined,
       close: async () => undefined,
     } as unknown as AiProviderConnection;

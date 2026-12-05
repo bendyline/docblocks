@@ -8,6 +8,7 @@
  */
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { createRequire } from 'node:module';
+import { TransformStream, WritableStream } from 'node:stream/web';
 import { fileURLToPath } from 'node:url';
 
 if (typeof (globalThis as { window?: unknown }).window === 'undefined') {
@@ -36,6 +37,13 @@ if (typeof (globalThis as { window?: unknown }).window === 'undefined') {
     },
   });
 }
+
+// happy-dom installs Node's classic stream classes as the web ones
+// (`TransformStream = Stream.Transform`), so a transform's `writable` is a
+// boolean, not a stream. Node's own web streams are the standard classes, and
+// code that streams through them needs them back: Gezel's turn route, run in
+// process by the desktop tests, answers with Server-Sent Events over one.
+Object.assign(globalThis, { TransformStream, WritableStream });
 
 // happy-dom does not implement Document.compatMode. Report standards mode, as
 // every DocBlocks surface serves `<!doctype html>`; KaTeX otherwise warns at
