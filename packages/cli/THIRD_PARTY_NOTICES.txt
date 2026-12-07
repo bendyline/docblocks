@@ -364,7 +364,7 @@ This notice is included in the published npm tarball. Transitive packages instal
 | web-namespaces | 2.0.1 | MIT | https://github.com/wooorm/web-namespaces |
 | which | 2.0.2 | ISC | https://github.com/isaacs/node-which |
 | wrappy | 1.0.2 | ISC | https://github.com/npm/wrappy |
-| zod | 3.25.76 | MIT | https://github.com/colinhacks/zod |
+| zod | 4.6.7 | MIT | https://github.com/colinhacks/zod |
 | zod-to-json-schema | 3.25.2 | ISC | https://github.com/StefanTerdell/zod-to-json-schema |
 | zwitch | 2.0.4 | MIT | https://github.com/wooorm/zwitch |
 
@@ -17999,7 +17999,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ==============================================================================
-Components: zod@3.25.76
+Components: zod@4.6.7
 Source files: node_modules/zod/LICENSE
 ==============================================================================
 MIT License

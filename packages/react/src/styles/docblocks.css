@@ -28,13 +28,15 @@
      Grotesk — the sans docblocks.com is set in — so the app and the site
      read as one product and the chrome renders identically on every OS.
      Settings > Appearance > Interface font > System swaps it for the
-     platform's own face (the block below). */
+     platform's own face (the block below).
+     It is the chrome's only face. Counts, dates and section labels set
+     themselves apart by size, weight and color, not by a monospace; mono is
+     kept for content the person reads as source, such as diffs, Markdown
+     and one-time codes. Hanken Grotesk's default figures are already
+     tabular, so counts do not jitter as they change. */
   --db-ui-font:
     'DocBlocks Fixed UI', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
-  /* Metadata face: counts, timestamps, version strings, section labels. A
-     small mono sets what you read apart from what you act on. */
-  --db-meta-font: 'Inconsolata', ui-monospace, SFMono-Regular, Consolas, monospace;
   /* Squisq's chrome reads `--squisq-ux-font` with a `system-ui` fallback, the
      same bridge shape as the `--squisq-*` color tokens further down. Binding
      it carries the chrome face into the editor toolbar, menus and dialogs.
@@ -181,15 +183,13 @@
    surface already ships for the document theme of that name, redeclared over
    the full 100-900 range so the chrome's 400/500/600/650/700 weights render
    exactly. This block is the opt-out for anyone who wants DocBlocks to look
-   native: the platform UI face, and the platform mono for metadata, so the
-   chrome fetches nothing. Bound on the root, not only the shell, because
-   Squisq portals its menus onto <body>. */
+   native: the platform UI face, so the chrome fetches nothing. Bound on the
+   root, not only the shell, because Squisq portals its menus onto <body>. */
 :root[data-db-interface-font='system'],
 :root[data-db-interface-font='system'] .db-shell {
   --db-ui-font:
     system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
-  --db-meta-font: ui-monospace, SFMono-Regular, Consolas, monospace;
   --squisq-ux-font: var(--db-ui-font);
 }
 
@@ -437,12 +437,9 @@
 }
 
 .db-explorer-title {
-  font-family: var(--db-meta-font);
-  font-weight: 500;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--db-text-muted);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--db-text-secondary);
 }
 
 /* The heading is the workspace's name, which can be long: it gives way to the
@@ -1272,7 +1269,6 @@
   margin-left: 8px;
   overflow: hidden;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -2227,8 +2223,9 @@ body.db-resizing-sidebar * {
    text in the bar then sits the same everywhere. */
 .db-shell .squisq-status-bar {
   line-height: 16px;
-  font-family: var(--db-meta-font);
+  font-family: var(--db-ui-font);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .db-shell-sidebar-footer {
@@ -2905,11 +2902,8 @@ body.db-resizing-sidebar * {
 .db-workspace-empty-recent-title {
   margin: 0;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 /* Recent document cards: one per document, two lines. The title and when it
@@ -2984,7 +2978,6 @@ body.db-resizing-sidebar * {
 .db-recent-card-path {
   grid-area: path;
   color: var(--db-text-muted);
-  font-family: var(--db-meta-font);
   font-size: 12px;
 }
 
@@ -3298,15 +3291,14 @@ body.db-resizing-sidebar * {
 
 .db-about-version span {
   color: var(--db-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
+/* Inherit, or the UA's monospace for <code> takes over. */
 .db-about-version code {
   color: var(--db-text);
-  font-family: var(--db-meta-font);
+  font-family: inherit;
   font-size: 14px;
   user-select: all;
 }
@@ -3436,12 +3428,9 @@ body.db-resizing-sidebar * {
 /* No UA inline padding: the legend lines up with the content beneath it. */
 .db-settings-legend {
   padding: 0;
-  font-family: var(--db-meta-font);
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--db-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--db-text);
   margin-bottom: 8px;
 }
 
@@ -3697,12 +3686,7 @@ body.db-resizing-sidebar * {
 
 .db-workspace-settings-dialog .db-settings-legend {
   margin-bottom: 12px;
-  font-family: inherit;
   font-size: 15px;
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--db-text);
 }
 
 .db-workspace-settings-dialog .db-workspace-settings-fields {
@@ -3830,9 +3814,7 @@ body.db-resizing-sidebar * {
 .db-font-picker-group {
   padding: 10px 10px 4px;
   color: var(--db-text-muted);
-  font: 600 10px/1.2 var(--db-ui-font);
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
+  font: 600 12px/1.2 var(--db-ui-font);
 }
 
 .db-font-picker-option {
@@ -4459,11 +4441,9 @@ body.db-resizing-sidebar * {
 
 .db-export-label {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--db-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  color: var(--db-text-secondary);
   margin-bottom: 4px;
 }
 
@@ -7071,15 +7051,19 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   display: block;
   margin-bottom: 10px;
   color: var(--db-text-muted);
-  font: 600 12px/1 var(--db-meta-font);
-  letter-spacing: 0.04em;
+  font: 600 12px/1 var(--db-ui-font);
 }
 
+/* The Markdown source itself: content, not chrome, so it keeps a mono. */
 .db-welcome-loop-source code {
   display: block;
   overflow: hidden;
   color: var(--db-text-secondary);
-  font: 13px/1.65 var(--db-meta-font);
+  font:
+    13px/1.65 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -7226,10 +7210,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin: 0;
   padding: 0;
   color: var(--db-text-muted);
-  font: 600 12px/1 var(--db-meta-font);
-  letter-spacing: 0.08em;
+  font: 600 13px/1 var(--db-ui-font);
   list-style: none;
-  text-transform: uppercase;
 }
 
 .db-welcome-loop-labels li {
@@ -11827,11 +11809,8 @@ button.db-git-file-row:hover {
    group before it, with its documents and lines indented one step under it. */
 .db-search-workspace {
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .db-search-workspace:not(:first-child) {
@@ -12001,7 +11980,6 @@ button.db-git-file-row:hover {
   box-shadow: 0 0 0 1.5px var(--db-bg-subtle);
   background: var(--db-accent);
   color: var(--db-text-on-accent);
-  font-family: var(--db-meta-font);
   font-size: 8.5px;
   font-weight: 600;
   line-height: 12px;
@@ -12050,9 +12028,7 @@ button.db-git-file-row:hover {
 }
 
 .db-page-eyebrow {
-  font-family: var(--db-meta-font);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .db-page-title {
@@ -12150,19 +12126,14 @@ button.db-git-file-row:hover {
   gap: 8px;
   margin: 0;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .db-page-count {
   color: var(--db-text-muted);
-  font-family: var(--db-meta-font);
   font-size: 12px;
   font-weight: 400;
-  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -12735,7 +12706,6 @@ button.db-git-file-row:hover {
 }
 
 .db-task-meta-steps {
-  font-family: var(--db-meta-font);
   font-variant-numeric: tabular-nums;
 }
 
@@ -12782,7 +12752,7 @@ button.db-git-file-row:hover {
   padding: 0 6px;
   border: 1px solid var(--db-border-strong);
   border-radius: 4px;
-  font-family: var(--db-meta-font);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -13167,8 +13137,8 @@ button.db-git-file-row:hover {
   flex-shrink: 0;
   min-width: 7.5em;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .db-journal-excerpt {
@@ -13393,10 +13363,8 @@ button.db-git-file-row:hover {
 }
 
 .db-properties-label {
-  font-family: var(--db-meta-font);
   font-size: 12px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .db-properties-input {

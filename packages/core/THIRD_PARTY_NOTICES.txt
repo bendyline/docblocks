@@ -125,7 +125,7 @@ This notice is included in the published npm tarball. Transitive packages instal
 | vfile-location | 5.0.3 | MIT | https://github.com/vfile/vfile-location |
 | vfile-message | 4.0.3 | MIT | https://github.com/vfile/vfile-message |
 | web-namespaces | 2.0.1 | MIT | https://github.com/wooorm/web-namespaces |
-| zod | 3.25.76 | MIT | https://github.com/colinhacks/zod |
+| zod | 4.6.7 | MIT | https://github.com/colinhacks/zod |
 | zwitch | 2.0.4 | MIT | https://github.com/wooorm/zwitch |
 
 ## License and notice texts
@@ -1916,7 +1916,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: zod@3.25.76
+Components: zod@4.6.7
 Source files: node_modules/zod/LICENSE
 ==============================================================================
 MIT License

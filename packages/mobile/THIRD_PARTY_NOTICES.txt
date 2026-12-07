@@ -6,7 +6,7 @@ Run `npm run generate:notices` from the repository root.
 Packages in the mobile renderer output graph, its copied WASM engines, the third-party code compiled into @bendyline/gezel-capacitor, the Capacitor native runtime, and the Capacitor local notifications plugin that schedules reminders. Android framework dependencies have their native notice alongside this notice.
 
 Inventory source: node_modules/@bendyline/gezel-capacitor/dist/licenses/npm/manifest.json, package-lock.json and packages/mobile/dist/THIRD_PARTY_COMPONENTS.json.
-Components: 223.
+Components: 222.
 
 Fonts and their license texts ship under fonts/. The native app bundles this notice and all WASM licenses for offline access.
 The narration frontend compiled in from `@bendyline/gezel` embeds Kokoro's phoneme vocabulary (https://github.com/hexgrad/kokoro) and pronunciation readings generated from misaki's dictionaries (https://github.com/hexgrad/misaki), both Apache-2.0; the Apache License 2.0 text is reproduced below. The pronunciation dictionaries ship gzipped as `assets/lexicon-*-en-*.bin`, from `@bendyline/gezel-capacitor/kokoro-lexicon/`, which carries their license.
@@ -238,7 +238,6 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 | w3c-keyname | 2.2.8 | MIT | https://github.com/marijnh/w3c-keyname |
 | web-namespaces | 2.0.1 | MIT | https://github.com/wooorm/web-namespaces |
 | yaml | 2.9.1 | ISC | github:eemeli/yaml |
-| zod | 3.25.76 | MIT | https://github.com/colinhacks/zod |
 | zod | 4.6.7 | MIT | https://github.com/colinhacks/zod |
 | zwitch | 2.0.4 | MIT | https://github.com/wooorm/zwitch |
 
@@ -14225,8 +14224,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 ==============================================================================
-Components: zod@3.25.76, zod@4.6.7
-Source files: node_modules/zod/LICENSE, packages/desktop/node_modules/zod/LICENSE
+Components: zod@4.6.7
+Source files: node_modules/zod/LICENSE
 ==============================================================================
 MIT License
 
