@@ -137,6 +137,33 @@ describe('embedding engine (main side)', () => {
     engine.dispose();
   });
 
+  it('unloads sooner after background passages than after a search', async () => {
+    const utility = fakeUtility();
+    const engine = new EmbeddingEngine({
+      fork: utility.fork,
+      modelDir: '/models',
+      backgroundIdleUnloadMs: 20,
+      idleUnloadMs: 150,
+    });
+    await engine.embed('passage', ['a']);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(utility.channels[0]?.killed).to.equal(true);
+
+    // A search keeps the next process warm for the longer wait.
+    await engine.embed('query', ['q']);
+    await engine.embed('passage', ['b']);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(utility.channels[1]?.killed).to.equal(false);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(utility.channels[1]?.killed).to.equal(true);
+
+    // And the one after that has seen no search.
+    await engine.embed('passage', ['c']);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(utility.channels[2]?.killed).to.equal(true);
+    engine.dispose();
+  });
+
   it('drops a queued batch whose caller gave up, and rejects everything on dispose', async () => {
     const utility = fakeUtility({ hold: true });
     const engine = new EmbeddingEngine({ fork: utility.fork, modelDir: '/models' });
@@ -152,5 +179,44 @@ describe('embedding engine (main side)', () => {
     expect(((await running) as EmbeddingEngineError).code).to.equal('cancelled');
     expect(((await queued) as EmbeddingEngineError).code).to.equal('cancelled');
     expect(utility.sent.map((request) => request.texts[0])).to.deep.equal(['a']);
+  });
+});
+
+describe('embedding runtime (utility side)', () => {
+  function request(kind: 'passage' | 'query', texts: string[]): EmbeddingUtilityRequest {
+    return { type: 'embed', id: 'r1', modelDir: '/models', kind, texts };
+  }
+
+  it('runs one passage per inference, in order', async () => {
+    const inferences: string[][] = [];
+    const runtime = new EmbeddingRuntime(async () => ({
+      embedPassages: async (texts) => {
+        inferences.push([...texts]);
+        return texts.map((text) => [text.length]);
+      },
+      embedQuery: async (text) => [text.length],
+    }));
+    const reply = await new Promise<EmbeddingUtilityReply>((resolve) =>
+      runtime.handle(request('passage', ['one', 'three', 'x']), resolve),
+    );
+    expect(inferences).to.deep.equal([['one'], ['three'], ['x']]);
+    expect(reply.type).to.equal('done');
+    if (reply.type !== 'done') return;
+    expect(reply.vectors.map((vector) => Array.from(vector))).to.deep.equal([[3], [5], [1]]);
+  });
+
+  it('reports a model that returns no vector for a passage', async () => {
+    const runtime = new EmbeddingRuntime(async () => ({
+      embedPassages: async () => [],
+      embedQuery: async (text) => [text.length],
+    }));
+    const reply = await new Promise<EmbeddingUtilityReply>((resolve) =>
+      runtime.handle(request('passage', ['one']), resolve),
+    );
+    expect(reply).to.deep.equal({
+      type: 'error',
+      id: 'r1',
+      message: 'The embedding model returned the wrong number of vectors.',
+    });
   });
 });

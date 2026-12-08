@@ -11,7 +11,11 @@ import type { BrowserContext, Page } from '@playwright/test';
  *
  * With `narrationReady`, the voices count as installed and reading aloud
  * starts, but the voice never finishes loading: the transport stays on
- * "Preparing voice…" until it is stopped.
+ * "Preparing voice…" until it is stopped. Reading aloud opens an AudioContext
+ * before it asks for speech, and Playwright's WebKit on Windows has no Web
+ * Audio at all, so there it would end in "Audio playback is not available"
+ * and never show the transport. An engine without one gets a silent stand-in;
+ * nothing is ever scheduled on it, and anything that would make a sound throws.
  *
  * The script is a string, not a function: run under tsx (the affordance
  * crawl), named inner functions gain a helper call the page does not have.
@@ -44,6 +48,22 @@ function fakeSpeechHostScript(progressPercent: number, narrationReady: boolean):
       ? { state: 'ready', model: 'kokoro-82m-v1.0' }
       : { state: 'download-required', reason: 'Download the narration voices to read documents aloud.' },
   };
+  if (narrationReady && typeof globalThis.AudioContext !== 'function') {
+    const noSound = () => {
+      throw new Error('No Web Audio in this browser: the e2e stand-in cannot play sound.');
+    };
+    globalThis.AudioContext = class {
+      constructor() {
+        this.currentTime = 0;
+        this.destination = {};
+        this.state = 'suspended';
+      }
+      resume() { this.state = 'running'; return Promise.resolve(); }
+      close() { this.state = 'closed'; return Promise.resolve(); }
+      createBuffer() { return noSound(); }
+      createBufferSource() { return noSound(); }
+    };
+  }
   let preferences = { sttModel: null, voice: null, speed: 1 };
   globalThis.docBlocksHost = {
     env: { surface: 'capacitor', surfaceLabel: 'DocBlocks', platform: 'android',

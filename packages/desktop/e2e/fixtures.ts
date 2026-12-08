@@ -58,9 +58,11 @@ export interface DocBlocksFixtures {
 export interface LaunchedDocBlocksApplication {
   window: Page;
   close(): Promise<void>;
+  /** End the app as a crash would: no close handshake, no unload, no last save. */
+  kill(): Promise<void>;
 }
 
-interface RunningApplication extends LaunchedDocBlocksApplication {
+interface RunningApplication extends Omit<LaunchedDocBlocksApplication, 'kill'> {
   browser: Browser;
   context: BrowserContext;
   process: ChildProcess;
@@ -389,6 +391,15 @@ export const test = base.extend<DocBlocksFixtures>({
         window: current.window,
         close: async () => {
           await current.close();
+          if (running === current) running = undefined;
+        },
+        kill: async () => {
+          await forceCloseProcess(current.process);
+          try {
+            await current.browser.close();
+          } catch {
+            // The transport went with the process.
+          }
           if (running === current) running = undefined;
         },
       };

@@ -84,7 +84,7 @@ ordinary operations do not scan or deserialize the complete workspace.
 
 ### Document (`@bendyline/docblocks/document`)
 
-Framework-neutral document transaction/session primitives: serialized latest-write commits, monotonic revisions, explicit transitions/retarget/delete/close, conflict state, and crash-recovery journals.
+Framework-neutral document transaction/session primitives: serialized latest-write commits, monotonic revisions, explicit transitions/retarget/delete/close, conflict state, and crash recovery: a synchronous localStorage journal (`DocumentRecoveryJournal`), and an IndexedDB tier (`DocumentRecoveryOverflow`) for drafts too large for it, written at most once a second.
 
 ### Workspace (`@bendyline/docblocks/workspace`)
 

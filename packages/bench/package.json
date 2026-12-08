@@ -39,8 +39,8 @@
     "@bendyline/docblocks": "2.9.1",
     "@bendyline/docblocks-react": "2.9.1",
     "@bendyline/gezel": "1.3.9",
-    "@bendyline/squisq": "2.14.8",
-    "@bendyline/squisq-editor-react": "2.14.8",
+    "@bendyline/squisq": "2.14.9",
+    "@bendyline/squisq-editor-react": "2.14.9",
     "@happy-dom/global-registrator": "20.9.0"
   }
 }

@@ -141,7 +141,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bendyline/squisq": "2.14.8",
+    "@bendyline/squisq": "2.14.9",
     "zod": "4.6.7"
   }
 }

@@ -593,6 +593,68 @@ test.describe('File operations', () => {
     await expect(editor.getByRole('heading', { name: 'Key figures' })).toBeVisible();
   });
 
+  test('a document that is only its title is named after its edited title', async ({ page }) => {
+    await page.getByRole('button', { name: 'New File', exact: true }).click();
+    await newDocumentGallery(page).getByRole('button', { name: 'Blank', exact: true }).click();
+    const title = documentTitleField(page);
+    await expect(title).toBeFocused({ timeout: 15_000 });
+    // Keep the starting name; the caret goes beneath the title.
+    await page.keyboard.press('Escape');
+    const untitled = page.getByRole('textbox', { name: 'Edit /Untitled.md', exact: true });
+    await expect(untitled).toBeFocused({ timeout: 15_000 });
+
+    // Retitle it in the document, then carry straight on with the first line.
+    // The first Backspace leaves the empty line for the end of the title; the
+    // rest clear it. (Clicking or arrowing into the title lands unreliably
+    // beside its block badges.)
+    for (let index = 0; index <= 'Untitled'.length; index += 1) {
+      await page.keyboard.press('Backspace');
+    }
+    await page.keyboard.type('Trip notes', { delay: 20 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Two days by the water.', { delay: 20 });
+
+    // Renaming reopened it under the title's name, keeping every key.
+    const editor = page.getByRole('textbox', { name: 'Edit /Trip notes.md', exact: true });
+    await expect(editor.getByRole('heading', { level: 1 })).toHaveText('Trip notes', {
+      timeout: 15_000,
+    });
+    await expect(editor.locator('p')).toHaveText(['Two days by the water.']);
+    await expect(editor).toBeFocused();
+    await expect(title).toHaveValue('Trip notes');
+    await expect(page.locator('.db-tree-row', { hasText: 'Untitled' })).toHaveCount(0);
+
+    // With a body, the name is its own: renaming leaves the title alone.
+    await title.click();
+    await title.fill('Holiday');
+    await title.press('Enter');
+    const renamed = page.getByRole('textbox', { name: 'Edit /Holiday.md', exact: true });
+    await expect(renamed.getByRole('heading', { level: 1 })).toHaveText('Trip notes', {
+      timeout: 15_000,
+    });
+  });
+
+  test('renaming a document that is only its title retitles it', async ({ page }) => {
+    await page.getByRole('button', { name: 'New File', exact: true }).click();
+    await newDocumentGallery(page).getByRole('button', { name: 'Blank', exact: true }).click();
+    const title = documentTitleField(page);
+    await expect(title).toBeFocused({ timeout: 15_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('textbox', { name: 'Edit /Untitled.md', exact: true })).toBeFocused(
+      { timeout: 15_000 },
+    );
+
+    // Named later, not as it was created: the title still follows.
+    await title.click();
+    await title.fill('Shopping list');
+    await title.press('Enter');
+    const editor = page.getByRole('textbox', { name: 'Edit /Shopping list.md', exact: true });
+    await expect(editor.getByRole('heading', { level: 1 })).toHaveText('Shopping list', {
+      timeout: 15_000,
+    });
+    await expect(page).toHaveTitle('Shopping list - DocBlocks');
+  });
+
   test('can create a folder', async ({ page }) => {
     await page.getByRole('button', { name: 'New Folder' }).click();
 

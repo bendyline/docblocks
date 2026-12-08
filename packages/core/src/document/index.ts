@@ -14,6 +14,17 @@ export {
   getDefaultDocumentRecoveryStorage,
 } from './recovery-journal.js';
 export {
+  DOCUMENT_RECOVERY_OVERFLOW_DATABASE,
+  DocumentRecoveryOverflow,
+  type OwnedDocumentRecoveryOverflow,
+  createIndexedDbRecoveryOverflowStorage,
+  getDefaultDocumentRecoveryOverflow,
+  type DocumentRecoveryOverflowLifecycle,
+  type DocumentRecoveryOverflowOptions,
+  type DocumentRecoveryOverflowStorage,
+  type StoredOverflowRecord,
+} from './recovery-overflow.js';
+export {
   DOCUMENT_LINEAGE_STORAGE_KEY,
   DocumentLineageStore,
   type DocumentLineageStoreOptions,

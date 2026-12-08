@@ -67,6 +67,7 @@ import {
   imageEditCompanionPath,
   isEditableImagePath,
   isPermissionDeniedError,
+  isMarkdownFileName,
   isQuotaExceededError,
   moveFileBetweenWorkspaces,
   moveFileSystemEntry,
@@ -85,6 +86,7 @@ import {
   DocumentCommitConflictError,
   DocumentSessionConflictError,
   type DocumentCommitTarget,
+  type DocumentSession,
   type DocumentSessionEditScope,
 } from '@bendyline/docblocks/document';
 import { createMediaProviderFromContainer, type ContentContainer } from '@bendyline/squisq/storage';
@@ -149,7 +151,7 @@ import type { FileTreeReadIssue } from '../FileExplorer/useFileTree.js';
 import { DocumentTitleField } from './DocumentTitleField.js';
 import { filterVisibleFileEntries } from '../FileExplorer/entry-visibility.js';
 import { indexFolderContents } from '../FileExplorer/folder-contents.js';
-import { renameDraft, renamedFileName } from '../FileExplorer/file-names.js';
+import { renameDraft, renamedFileName, titleFieldName } from '../FileExplorer/file-names.js';
 import { WorkspacePicker } from '../WorkspacePicker/WorkspacePicker.js';
 import { WorkspaceSettingsButton } from '../WorkspacePicker/WorkspaceSettingsButton.js';
 import { BackupIcon, SplitViewIcon } from '../icons.js';
@@ -163,6 +165,7 @@ import {
 import {
   GeneratedCatalogPage,
   GeneratedFileFrame,
+  type GeneratedCatalogPageProps,
 } from '../WorkspaceSettings/GeneratedFileView.js';
 import {
   isEmptyWorkspaceSettingsPatch,
@@ -172,7 +175,16 @@ import {
   resolveWorkspaceSiteUrl,
   type WorkspaceSettingsPatch,
 } from '@bendyline/docblocks/workspace-settings';
-import { useDocumentSession } from '../hooks/useDocumentSession.js';
+import {
+  useDocumentSessionController,
+  useDocumentSessionValue,
+} from '../hooks/useDocumentSession.js';
+import {
+  sameShellSessionView,
+  selectContent,
+  selectFrontmatterBlock,
+  selectShellSessionView,
+} from './session-view.js';
 import {
   ExportToolbarControls,
   type ExportDestinationAdapter,
@@ -203,6 +215,17 @@ function loadEditorShell(): Promise<typeof import('./LazyEditorShell.js')> {
 }
 
 const EditorShell = lazy(loadEditorShell);
+
+/** A generated catalog page showing the session's text as it changes. */
+function SessionCatalogPage({
+  session,
+  ...props
+}: Omit<GeneratedCatalogPageProps, 'html'> & {
+  session: Pick<DocumentSession, 'subscribe' | 'getSnapshot'>;
+}) {
+  const html = useDocumentSessionValue(session, selectContent);
+  return <GeneratedCatalogPage html={html} {...props} />;
+}
 const DocumentConflictDialog = lazy(() => import('./DocumentConflictDialog.js'));
 // Reads the editor context, so a static import would pull the editor into the entry.
 const NewDocumentCaret = lazy(() =>
@@ -211,6 +234,10 @@ const NewDocumentCaret = lazy(() =>
 // Reads the editor context too, for the same reason.
 const ShowWriteView = lazy(() =>
   import('./ShowWriteView.js').then((m) => ({ default: m.ShowWriteView })),
+);
+// And so does this one.
+const LinkedTitle = lazy(() =>
+  import('./LinkedTitle.js').then((m) => ({ default: m.LinkedTitle })),
 );
 // The git dialogs/status bar only ever render under the Electron host, so
 // they load as a split chunk -- the site never pays for them (the entry
@@ -360,7 +387,11 @@ import {
   NewDocumentGallery,
   type NewDocumentGalleryChoice,
 } from '../components/NewDocumentGallery.js';
-import { firstFreeDocumentPath, newDocumentMarkdown } from './new-document-templates.js';
+import {
+  firstFreeDocumentPath,
+  firstFreeRenamePath,
+  newDocumentMarkdown,
+} from './new-document-templates.js';
 import { startTypedWhileOpening, type TypedWhileOpening } from './typedWhileOpening.js';
 import { EditorErrorBoundary } from './EditorErrorBoundary.js';
 import { localDateStamp } from '../local-date.js';
@@ -429,6 +460,7 @@ import {
 import { UpdateAvailableNotice } from './UpdateAvailableNotice.js';
 import { CompactWelcomeScreen, WelcomeScreen } from './WelcomeScreen.js';
 import {
+  fileStemForTitle,
   kindFolderFor,
   kindFoldersOf,
   locateTask,
@@ -495,7 +527,7 @@ import {
   useOtherWorkspaceIndexes,
   type OtherWorkspaceSources,
 } from '../WorkspaceIndex/useOtherWorkspaceIndexes.js';
-import { useHostSemanticSearch } from '../WorkspaceIndex/host-embedder.js';
+import { useHostSemanticSearch, useWarmEmbedder } from '../WorkspaceIndex/host-embedder.js';
 import {
   findTextForPassage,
   findWorkspacePassages,
@@ -1567,6 +1599,15 @@ export function DocBlocksShell({
     retitle: { from: string; to: string } | null;
   } | null>(null);
   const clearNewDocumentCaret = useCallback(() => setNewDocumentCaret(null), []);
+  // Set while the open document is renamed after its own `# Title`, so the
+  // rename leaves that title as typed instead of retitling it from the name.
+  const renamingFromTitleRef = useRef(false);
+  // The open document was renamed while it may still be only its `# Title`:
+  // the title it takes once it reopens at `path` (see LinkedTitle).
+  const [pendingRetitle, setPendingRetitle] = useState<{ path: string; title: string } | null>(
+    null,
+  );
+  const clearPendingRetitle = useCallback(() => setPendingRetitle(null), []);
   // Keys typed between Create and the new document's editor taking focus.
   const typedWhileOpeningRef = useRef<TypedWhileOpening | null>(null);
   // What was typed after an Enter that named the document while it opened.
@@ -2273,15 +2314,19 @@ export function DocBlocksShell({
     () => filterVisibleFileEntries(folderEntries, hiddenOutputPaths),
     [folderEntries, hiddenOutputPaths],
   );
-  const { session: documentSession, snapshot: documentSnapshot } = useDocumentSession(500);
+  const documentSession = useDocumentSessionController(500);
+  // The session publishes a snapshot per keystroke. The shell renders its
+  // state (which document, saved or not, what failed), never its text, so it
+  // subscribes to that alone; see session-view.ts.
+  const documentSnapshot = useDocumentSessionValue(
+    documentSession,
+    selectShellSessionView,
+    sameShellSessionView,
+  );
   // The session snapshot is the sole owner of document content and edit
   // identity. React retains only presentation state (path/folder/view).
-  const editorContent = documentSnapshot.content;
   // Frontmatter-derived editor state re-reads only when the frontmatter changes.
-  const editorFrontmatter = useMemo(
-    () => /^---\r?\n[\s\S]*?\r?\n---/.exec(editorContent)?.[0] ?? '',
-    [editorContent],
-  );
+  const editorFrontmatter = useDocumentSessionValue(documentSession, selectFrontmatterBlock);
   const [selectedHtmlOutput, setSelectedHtmlOutput] = useState<OutsideInHtmlOutput | null>(null);
   useEffect(() => {
     if (selectedOutsideIn?.format !== 'html') {
@@ -2413,6 +2458,11 @@ export function DocBlocksShell({
     });
   }, []);
   const [aiPanel, setAiPanel] = useState<AiPanel | null>(null);
+  // The embedding model is unloaded between uses; bring it back as a search by meaning nears.
+  useWarmEmbedder(
+    semanticSearchEnabled ? workspaceEmbedder : null,
+    (searchMounted && sidebarView === 'search') || aiPanel !== null || shellPage?.kind === 'ask',
+  );
   const navigationRequestRef = useRef(0);
   const workspaceAuthorityBarrier = useMemo(() => new WorkspaceAuthorityBarrier(), []);
   const preparedCloseRequestRef = useRef<string | null>(null);
@@ -7416,6 +7466,21 @@ export function DocBlocksShell({
             createDocumentTarget(provider, activeWorkspaceId, nextSource, nextOutsideIn),
             () => mutateDocument({ rewriteMarkdown: false }),
           );
+          // A document that is still only its `# Title` is called what its
+          // file is called (see linked-title.ts): once it reopens under the
+          // new name, its title takes that name, unless the name came from
+          // the title. In the editor, not here: rewriting the session while
+          // it moves raced the reopening editor and lost keys typed meanwhile.
+          const newTitle = titleFieldName(basenameOf(change.newPath));
+          if (
+            change.kind === 'file' &&
+            !renamingFromTitleRef.current &&
+            isMarkdownFileName(nextSource) &&
+            (!selectedOutsideIn || selectedOutsideInEditingEnabled) &&
+            newTitle !== titleFieldName(basenameOf(change.oldPath))
+          ) {
+            setPendingRetitle({ path: nextFile, title: newTitle });
+          }
           if (nextOutsideIn || change.kind === 'file') {
             const linkedContent = nextOutsideIn
               ? await withOutsideInMetadata(snapshot.content, nextOutsideIn)
@@ -7445,6 +7510,7 @@ export function DocBlocksShell({
       selectedFile,
       selectedSourceFile,
       selectedOutsideIn,
+      selectedOutsideInEditingEnabled,
       documentSession,
       createDocumentTarget,
       showToast,
@@ -7596,15 +7662,16 @@ export function DocBlocksShell({
    * The toolbar title field's rename. It runs the explorer's own rename, so
    * the document's companion folder moves with it, the open session follows,
    * and the tree keeps its expanded folders — the same as renaming the row.
+   * Resolves to the document's new path, or null when it kept its name.
    */
-  const handleRenameOpenDocument = useCallback(
-    async (newName: string) => {
+  const renameOpenDocument = useCallback(
+    async (newName: string): Promise<string | null> => {
       const oldPath = selectedFile;
       const explorer = explorerRef.current;
-      if (!oldPath || !explorer) return;
+      if (!oldPath || !explorer) return null;
       if (/[\\/]/.test(newName)) {
         showToast('error', 'Use a document name without slashes.');
-        return;
+        return null;
       }
       // Swap the name in place, keeping the path's own form as the tree does.
       const newPath = `${oldPath.slice(0, oldPath.lastIndexOf('/') + 1)}${newName}`;
@@ -7612,9 +7679,9 @@ export function DocBlocksShell({
         parseWorkspacePath(newPath);
       } catch {
         showToast('error', 'Use a valid document name.');
-        return;
+        return null;
       }
-      if (sameProviderPath(newPath, oldPath)) return;
+      if (sameProviderPath(newPath, oldPath)) return null;
       try {
         await explorer.renameEntry(oldPath, newPath, 'file');
       } catch (error: unknown) {
@@ -7622,7 +7689,7 @@ export function DocBlocksShell({
           'error',
           error instanceof Error ? error.message : 'The document could not be renamed.',
         );
-        return;
+        return null;
       }
       // A just-created document has its name now. Renaming reopens it, so
       // its heading follows the name and the caret goes in once it has.
@@ -7634,9 +7701,93 @@ export function DocBlocksShell({
           retitle: { from: namingDocument.heading, to: newName.replace(/\.[^.]+$/, '') },
         });
       }
+      return newPath;
     },
     [namingDocument, selectedFile, showToast],
   );
+  const handleRenameOpenDocument = useCallback(
+    async (newName: string): Promise<void> => {
+      await renameOpenDocument(newName);
+    },
+    [renameOpenDocument],
+  );
+
+  /**
+   * The person retitled the open document in Write view while it is still
+   * only its `# Title`: the file takes that name, numbered past any other
+   * document already called that, and the title stays as typed. Renaming
+   * reopens the document, so keys are held from here and the caret goes back
+   * beneath the title once it has reopened.
+   */
+  const handleLinkedTitle = useCallback(
+    (title: string) => {
+      const oldPath = selectedFile;
+      if (!provider || !oldPath || selectedManagedOutput !== undefined) return;
+      const name = fileStemForTitle(title);
+      // A change of case alone is not worth a rename some file systems refuse.
+      if (!name || name.toLowerCase() === titleFieldName(basenameOf(oldPath)).toLowerCase()) {
+        return;
+      }
+      const requestId = navigationRequestRef.current;
+      cancelTypedWhileOpening();
+      typedWhileOpeningRef.current = startTypedWhileOpening();
+      // A task later: Squisq hands the shell this keystroke's Markdown in an
+      // effect after it renders, and the rename saves what the session holds.
+      window.setTimeout(() => {
+        void (async () => {
+          let path = oldPath;
+          try {
+            const free = await firstFreeRenamePath(provider, oldPath, name);
+            if (requestId !== navigationRequestRef.current) {
+              cancelTypedWhileOpening();
+              return;
+            }
+            if (!sameProviderPath(free.path, oldPath)) {
+              renamingFromTitleRef.current = true;
+              try {
+                path = (await renameOpenDocument(basenameOf(free.path))) ?? oldPath;
+              } finally {
+                renamingFromTitleRef.current = false;
+              }
+            }
+          } catch (error: unknown) {
+            showToast(
+              'error',
+              error instanceof Error ? error.message : 'The document could not be renamed.',
+            );
+          }
+          // Back beneath the title, typing what was held: in the renamed
+          // document, or in this one when it kept its name.
+          setNewDocumentCaret({ path, at: 'end', retitle: null });
+        })();
+      }, 0);
+    },
+    [
+      provider,
+      selectedFile,
+      selectedManagedOutput,
+      cancelTypedWhileOpening,
+      renameOpenDocument,
+      showToast,
+    ],
+  );
+  // The editor toolbar's right slot: the caret for a just-created or
+  // just-renamed document, and the title that names a document still only
+  // its title.
+  const placingNewDocumentCaret =
+    newDocumentCaret !== null &&
+    selectedFile !== null &&
+    sameProviderPath(newDocumentCaret.path, selectedFile);
+  const linkingTitle =
+    selectedFile !== null &&
+    selectedManagedOutput === undefined &&
+    isMarkdownFileName(selectedSourceFile ?? selectedFile);
+  const retitleOpenDocument =
+    pendingRetitle !== null &&
+    selectedFile !== null &&
+    sameProviderPath(pendingRetitle.path, selectedFile)
+      ? pendingRetitle.title
+      : null;
 
   const handlePinnedDocumentRename = useCallback(
     async (document: PinnedDocumentListItem) => {
@@ -9239,8 +9390,8 @@ export function DocBlocksShell({
               {selectedFile && mediaProvider ? (
                 <>
                   {selectedManagedOutput === 'catalog-html' ? (
-                    <GeneratedCatalogPage
-                      html={editorContent}
+                    <SessionCatalogPage
+                      session={documentSession}
                       fileName={basenameOf(selectedFile)}
                       onOpenSettings={
                         activeWorkspaceDescriptor ? handleOpenWorkspaceSettings : undefined
@@ -9266,7 +9417,9 @@ export function DocBlocksShell({
                           <EditorErrorBoundary resetKey={`${selectedFile}-${editorKey}`}>
                             <EditorShell
                               key={`${selectedFile}-${editorKey}`}
-                              initialMarkdown={editorContent}
+                              // Read when the editor mounts, which every change of
+                              // text from outside the editor causes (a new generation).
+                              initialMarkdown={documentSession.getSnapshot().content}
                               readOnly={
                                 selectedImage !== undefined ||
                                 selectedManagedOutput !== undefined ||
@@ -9523,16 +9676,28 @@ export function DocBlocksShell({
                                 ) : undefined
                               }
                               toolbarSlotRight={
-                                newDocumentCaret &&
-                                sameProviderPath(newDocumentCaret.path, selectedFile) ? (
-                                  <Suspense fallback={null}>
-                                    <NewDocumentCaret
-                                      onPlaced={clearNewDocumentCaret}
-                                      takeTypedText={takeTypedWhileOpening}
-                                      retitle={newDocumentCaret.retitle}
-                                      at={newDocumentCaret.at}
-                                    />
-                                  </Suspense>
+                                placingNewDocumentCaret || linkingTitle ? (
+                                  <>
+                                    {placingNewDocumentCaret && (
+                                      <Suspense fallback={null}>
+                                        <NewDocumentCaret
+                                          onPlaced={clearNewDocumentCaret}
+                                          takeTypedText={takeTypedWhileOpening}
+                                          retitle={newDocumentCaret.retitle}
+                                          at={newDocumentCaret.at}
+                                        />
+                                      </Suspense>
+                                    )}
+                                    {linkingTitle && (
+                                      <Suspense fallback={null}>
+                                        <LinkedTitle
+                                          onRetitled={handleLinkedTitle}
+                                          retitle={retitleOpenDocument}
+                                          onRetitleDone={clearPendingRetitle}
+                                        />
+                                      </Suspense>
+                                    )}
+                                  </>
                                 ) : undefined
                               }
                             />

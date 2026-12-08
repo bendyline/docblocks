@@ -135,6 +135,18 @@ default, because each other workspace's index walks that workspace.
   page is visible and the switch is on, backs off when the embedder fails, and
   sleeps until the index changes. Vectors are keyed by a hash of the exact
   embed input, so renamed files and unchanged passages are never re-embedded.
+  A workspace's first index is embedded as it is read, and so is any full
+  batch after it. A few passages after that are a document being edited: they
+  wait until the index has been quiet for 30 seconds, so the model is not held
+  in memory for as long as someone types.
+- **Desktop memory.** The model runs in a utility process that holds about
+  340 MB while loaded. It embeds one passage per inference (a batch is padded
+  to its longest passage, and ONNX Runtime keeps the largest working set it has
+  needed: batches of eight held about 720 MB and ran no faster). The process
+  exits 30 seconds after background indexing ends, or two minutes after a
+  search query. The shell asks for one embedding when the search pane or an
+  AI panel opens (`useWarmEmbedder`), so the model is loaded again by the time
+  a question has been typed.
 - **Queries** get 1.5 s to embed; past that, or when the embedder fails, the
   search runs on words alone.
 - **The switch** (Settings → Search → "Search by meaning") pauses embedding and
