@@ -30,10 +30,10 @@ export interface EndpointOptions {
   readonly requestTimeoutMs: number;
   /**
    * `product` (the default) sends what the desktop sends. `model-default`
-   * leaves out the `reasoning_effort: 'none'` the product adds to every
-   * purpose but `write`, so each model thinks as it would by default: an
-   * experiment arm for whether thinking would help those features, never
-   * what a person's editor does.
+   * leaves out the `reasoning_effort: 'none'` the product adds to the
+   * requests it keeps from thinking (all but writing and a local review), so
+   * each model thinks as it would by default: an experiment arm for whether
+   * thinking would help those features, never what a person's editor does.
    */
   readonly reasoning?: 'product' | 'model-default';
   readonly fetch: typeof fetch;

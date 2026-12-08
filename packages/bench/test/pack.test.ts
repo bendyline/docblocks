@@ -124,10 +124,10 @@ describe('docbench pack', () => {
   });
 
   describe('review-resume', () => {
-    it('sends the product request: no reasoning, the pinned date, a seed', async () => {
+    it("sends the product request: the model's own thinking, the pinned date, a seed", async () => {
       const { sent } = await run('review-resume', 'junior-developer', () => '[]');
       expect(sent).to.have.length(1);
-      expect(sent[0]?.reasoning_effort).to.equal('none');
+      expect(sent[0]).to.not.have.property('reasoning_effort');
       expect(sent[0]?.seed).to.equal(7);
       expect(sent[0]?.model).to.equal('llama-cpp:test-model');
       expect(sent[0]?.messages[0]?.content).to.include('Current local date: 2026-11-10');
@@ -338,19 +338,18 @@ describe('docbench pack', () => {
     });
 
     it('sends no reasoning effort in the model-default arm, and none in the product', async () => {
-      const task = findTask('review-resume');
-      if (!task) throw new Error('no task review-resume');
-      const reply = () => JSON.stringify([finding('Strong team player.', 'A cliche.', null)]);
-      const product = fakeEndpoint(reply);
-      await runCase(task, 'data-analyst-strong', {
+      const task = findTask('notes-cleanup');
+      if (!task) throw new Error('no task notes-cleanup');
+      const product = fakeEndpoint(() => 'Fine.');
+      await runCase(task, 'site-visit', {
         endpoint: product.endpoint,
         seed: 7,
         trial: 0,
         now: NOW,
       });
       expect(product.sent[0]?.reasoning_effort).to.equal('none');
-      const thinking = fakeEndpoint(reply);
-      await runCase(task, 'data-analyst-strong', {
+      const thinking = fakeEndpoint(() => 'Fine.');
+      await runCase(task, 'site-visit', {
         endpoint: { ...thinking.endpoint, reasoning: 'model-default' },
         seed: 7,
         trial: 0,

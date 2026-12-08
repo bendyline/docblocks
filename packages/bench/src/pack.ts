@@ -40,8 +40,10 @@ export const DOCBENCH_ID = 'docbench';
  * with the fixtures/ai-charts corpus, so the public fixture set changed.
  * 0.5.0: Clean up notes (`notes-cleanup`) joins the narration family, with
  * the fixtures/notes-cleanup Markdown notes, so the public fixture set changed.
+ * 0.5.1: a review on a local engine keeps the model's own thinking (a product
+ * change from 0.5.0's thinking arm), so 0.5.0 review scores are stale.
  */
-export const DOCBENCH_VERSION = '0.5.0';
+export const DOCBENCH_VERSION = '0.5.1';
 
 /**
  * What "good at DocBlocks work" weighs. Reviewing and writing are what people

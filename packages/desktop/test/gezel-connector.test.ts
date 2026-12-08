@@ -378,6 +378,27 @@ describe('Gezel connector against the app SDK', () => {
     });
   }
 
+  it('lets a review on a local engine keep its thinking through the real SDK', async () => {
+    const daemon = new FakeDaemon();
+    daemon.validToken = 'kept-token';
+    const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
+      interactive: false,
+    });
+    const stream = await connection.streamChat(
+      {
+        model: 'llama-cpp:reviewer',
+        messages: [{ role: 'user', content: 'Review this.' }],
+        purpose: 'review',
+        maxTokens: 8192,
+      },
+      new AbortController().signal,
+    );
+    for await (const chunk of stream) expect(chunk).to.have.property('text');
+    const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
+    expect(request?.body).to.not.have.property('reasoning_effort');
+    expect(request?.body).to.have.property('max_tokens', 8192);
+  });
+
   for (const model of ['mlx:writer', 'llama-cpp:writer', 'ollama:writer', 'ds4:writer']) {
     it(`uses model capacity instead of a fixed writing cap for ${model}`, async () => {
       const daemon = new FakeDaemon();

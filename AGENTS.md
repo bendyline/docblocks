@@ -615,8 +615,9 @@ time, model — so the dialog can say when the document has changed since, and
 is written only after a run succeeds. Long documents are read in parts sized
 by `studyBudget` (`study-sections.ts`), one call at a time, and a multi-part
 summary is written from notes on each part. Every call carries `purpose:
-'study'`, never `write`: desktop lets only `write` reason, and a thinking model
-such as Gemma 4 spent a whole explicit cap reasoning and returned nothing.
+'study'`, never `write`: desktop lets only writing (and a review on a local
+engine) reason, and a thinking model such as Gemma 4 spent a whole explicit cap
+reasoning and returned nothing.
 Decks earlier versions saved there (`ai/quiz.md`, `ai/flashcards.md`) are left
 alone and never read.
 

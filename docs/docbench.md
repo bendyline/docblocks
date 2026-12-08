@@ -28,8 +28,9 @@ adapter calls the functions the editor calls:
 
 - requests are built by the same builders, and sent with the same body the
   desktop sends (`buildChatCompletionBody` in `@bendyline/docblocks/host`):
-  reasoning off except for writing, structured output only when a schema is
-  given, a local draft's cap at the context window;
+  reasoning off except for writing and a review on a local engine (since
+  0.5.1), structured output only when a schema is given, a local draft's cap
+  at the context window;
 - replies are read by the same readers, with the same repairs and retries;
 - the review loop is the panel's own (`reviewDocument` and
   `readReviewReply` in `packages/react/src/Ai/review-run.ts`, which the

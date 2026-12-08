@@ -133,9 +133,15 @@ insertion or replacement; continuing and then applying is still one editor
 undo step.
 Writing also omits `reasoning_effort` so Gezel can use the selected model's
 defaults. It can take longer to produce the first visible text, but reasoning
-remains separate from the draft. Chat, review, and diagram
-requests retain `none` until those tasks have their own quality and budget
-comparisons. The connector's real-SDK tests pin both policies.
+remains separate from the draft. A review on a local engine (MLX, llama.cpp,
+Ollama, DS4) omits it too: in docbench's comparison (Qwen 3.8 27B and Gemma 4
+E4B, December 2026) thinking raised review scores by about 7 points on both
+models, and Gezel's MLX and llama.cpp engines keep a capped request's thinking
+outside its cap, so the review's 8,192 tokens stay for findings. A review on a
+remote model keeps `none`; it was not measured, and OpenAI counts reasoning
+inside the cap. Chat, diagram, chart, study, and narration requests keep `none`:
+thinking did not help them and made each 3 to 10 times slower. The connector's
+real-SDK tests pin these policies.
 
 Draft dialogs request `stream_options.include_progress` alongside usage. Gezel's
 opt-in `gezel_progress` chunks carry request-local loading, queue, prefill,
