@@ -417,15 +417,20 @@ are load-bearing and each has a test:
 one chat turn in which the provider runs every round of the model and each
 tool call comes back to the renderer that asked, over the `ai:turn:*`
 channels. A call carries `onCancel(listener)`, because an `AbortSignal`
-cannot cross the context bridge. `main/ai/gezel-turns.ts` is typed against the
-pinned SDK's `runTurn`, so a change to Gezel's turn contract fails the
-typecheck. A model offers tool turns only when the provider's listing says so
-(`tool_loop`): an installed Gezel older than the pinned SDK lists none, and
-Ask stays a plain chat. A turn shares the chat
-budget and key space, ends exactly once, and its stall watchdog waits while a
-tool runs. `packages/desktop/test/gezel-ask-turn.test.ts` drives Ask's own
-tools through Gezel's real route on the pinned packages, so moving a pin
-re-checks the contract.
+cannot cross the context bridge. What surrounds Gezel's `runTurn` call (the
+request, the events, the finish reasons, a failed turn's transcript) is
+`providerTurnRunner` in `packages/core/src/host/ai-provider-turns.ts`, shared by
+both hosts that run turns; each passes it the call itself, typed against the
+SDK it pins (`main/ai/gezel-turns.ts` on desktop, `src/ai/host.ts` on mobile),
+so a change to Gezel's turn contract fails that host's typecheck. A model offers
+tool turns only when the provider's listing says so (`tool_loop`, read by
+`providerModelToolTurns`): an installed Gezel older than the pinned SDK lists
+none, a phone lists it only for a llama.cpp model with an 8K+ window, and Ask
+stays a plain chat otherwise. A turn shares the chat budget and key space (on a
+phone, the one-conversation queue), ends exactly once, and its stall watchdog
+waits while a tool runs. `packages/desktop/test/gezel-ask-turn.test.ts` drives
+Ask's own tools through Gezel's real route on the pinned packages, so moving a
+pin re-checks the contract.
 
 The SDK is ESM-only and the main bundle is CJS, so it stays external in tsup
 and is reached by dynamic `import()`; it must be a desktop **dependency** (not a

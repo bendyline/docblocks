@@ -9,8 +9,9 @@
  * ranking wins or what a malformed field becomes.
  */
 
-import type { AiModelDocbench, AiModelDownloadInfo } from './ai.js';
-import { parseAiModelDocbench } from './ai-wire-policy.js';
+import type { AiModelDocbench, AiModelDownloadInfo, AiModelInfo } from './ai.js';
+import { AI_TURN_LIMITS } from './ai-turns.js';
+import { AI_WIRE_LIMITS, parseAiModelDocbench } from './ai-wire-policy.js';
 
 /** How a provider rates one model for this device. */
 export interface ProviderModelRanking {
@@ -113,6 +114,54 @@ function readDocbench(value: unknown): AiModelDocbench | undefined {
  */
 export function providerModelIsSystem(entry: { readonly preparation?: unknown }): boolean {
   return entry.preparation === 'system-download' || entry.preparation === 'system-settings';
+}
+
+function tokenWindow(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= AI_WIRE_LIMITS.contextWindowCeiling
+    ? value
+    : null;
+}
+
+/**
+ * What the provider says about tool turns on a model (`tool_loop`), when it
+ * says so readably. A Gezel older than tool turns lists none, and neither does
+ * a phone for a model it cannot run one on.
+ */
+export function providerModelToolTurns(entry: {
+  readonly tool_loop?: unknown;
+}): Pick<AiModelInfo, 'toolTurns'> {
+  const value = entry.tool_loop;
+  if (typeof value !== 'object' || value === null) return {};
+  const {
+    supported,
+    transcript,
+    max_tools: maxTools,
+    reliability,
+  } = value as Record<string, unknown>;
+  if (typeof supported !== 'boolean') return {};
+  return {
+    toolTurns: {
+      supported,
+      maxTools:
+        typeof maxTools === 'number' && Number.isInteger(maxTools) && maxTools >= 0
+          ? Math.min(maxTools, AI_TURN_LIMITS.tools)
+          : 0,
+      transcript: transcript === 'text' ? 'text' : 'wire',
+      reliability:
+        reliability === 'verified' || reliability === 'failed' ? reliability : 'unverified',
+    },
+  };
+}
+
+/** The window the model runs with on this device (`launch_context_window`), when readable. */
+export function providerModelLaunchWindow(entry: {
+  readonly launch_context_window?: unknown;
+}): Pick<AiModelInfo, 'launchContextWindow'> {
+  const value = tokenWindow(entry.launch_context_window);
+  return value === null ? {} : { launchContextWindow: value };
 }
 
 /**

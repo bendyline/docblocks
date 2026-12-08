@@ -135,12 +135,16 @@ export interface NodeWorkspaceFileSystemV2Options {
   readonly snapshotByteLimit?: number;
   /** Injectable cloud-placeholder test; defaults to `isOnlineOnlyFile`. */
   readonly isOnlineOnly?: (stat: BigIntStats) => boolean;
+  /** Injectable wall clock in milliseconds, for the settled-metadata rule; defaults to `Date.now`. */
+  readonly now?: () => number;
 }
 
 interface RememberedContentDigest {
   /** `stableMetadataIdentity` of the descriptor observation that was hashed. */
   readonly identity: string;
   readonly digest: string;
+  /** The file's times were a second old when it was hashed (`SETTLED_METADATA_AGE_NS`). */
+  readonly settled: boolean;
 }
 
 type PendingWatchEvent =
@@ -171,6 +175,16 @@ const LISTABLE_READ_ISSUE_CODES: ReadonlySet<FsErrorCode> = new Set([
 ]);
 /** Remembered file digests; the oldest is evicted first (~200 bytes each). */
 const MAX_REMEMBERED_CONTENT_DIGESTS = 50_000;
+/**
+ * How far in the past a file's times must be before their digest is trusted.
+ * File systems stamp writes from a clock that can trail the real one by a
+ * timer tick or more (Windows often leaves ctime and mtime unmoved when a
+ * write lands just after the last one), so a write right after an
+ * observation can reproduce its metadata identity exactly. Git calls such an
+ * entry "racily clean" and rechecks it; this provider rehashes it, unless it
+ * is a cloud placeholder that only a download could reread.
+ */
+const SETTLED_METADATA_AGE_NS = 1_000_000_000n;
 /**
  * Cloud-placeholder downloads in flight across every workspace. Each holds a
  * libuv thread for as long as the network takes, so a document full of
@@ -253,7 +267,10 @@ const limitSmallOnlineOnlyDownload = createConcurrencyLimit(
  * remembered against the file's full metadata identity (device, inode, size,
  * mtime, ctime): repeat observations of an unchanged file skip the streaming
  * read, while any write moves ctime, which utimes cannot restore, and forces a
- * fresh hash. External watch events also drop the remembered digest. Payload
+ * fresh hash. A digest taken before those times were a second old is trusted
+ * only for a cloud placeholder, which cannot be reread without a download,
+ * since a write right after an observation can land on the same timestamps.
+ * External watch events also drop the remembered digest. Payload
  * bytes returned by readFile/snapshot remain coupled to
  * one stable descriptor observation. Directory versions track native metadata
  * and descendant changes observed by this provider; shallow browsing does not
@@ -281,6 +298,7 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
   private readonly acquireWatcher: (rootPath: string) => WorkspaceWatcherHandle;
   private readonly openReadableFile: (absolutePath: string) => Promise<NodeWorkspaceReadableFile>;
   private readonly isOnlineOnly: (stat: BigIntStats) => boolean;
+  private readonly now: () => number;
   private readonly traversalEntryLimit: number;
   private readonly snapshotByteLimit: number;
   private watchSession: WatchSession | null = null;
@@ -303,6 +321,7 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
     this.acquireWatcher = options.acquireWatcher ?? acquireWorkspaceWatcher;
     this.openReadableFile = options.openReadableFile ?? openNodeReadableFile;
     this.isOnlineOnly = options.isOnlineOnly ?? ((stat) => isOnlineOnlyFile(stat));
+    this.now = options.now ?? Date.now;
     this.traversalEntryLimit = boundedProviderLimit(
       options.traversalEntryLimit,
       HOST_WIRE_LIMITS.arrayEntries,
@@ -1368,7 +1387,7 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
         itemPath,
         stat,
         operation,
-        this.rememberedContentDigest(itemPath, stat),
+        this.rememberedContentDigest(itemPath, stat, { unsettled: true }),
       );
     }
     try {
@@ -1998,9 +2017,20 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
     }
   }
 
-  private rememberedContentDigest(itemPath: WorkspacePath, stat: BigIntStats): string | null {
+  /**
+   * The digest last taken at exactly this metadata identity. One taken before
+   * the file's times settled is not trusted for a file that can be read again
+   * cheaply; a cloud placeholder (`unsettled: true`) cannot be read without a
+   * download, so it keeps the version it was last read at.
+   */
+  private rememberedContentDigest(
+    itemPath: WorkspacePath,
+    stat: BigIntStats,
+    options: { readonly unsettled?: boolean } = {},
+  ): string | null {
     const remembered = this.contentDigests.get(itemPath);
-    return remembered?.identity === stableMetadataIdentity(stat) ? remembered.digest : null;
+    if (remembered?.identity !== stableMetadataIdentity(stat)) return null;
+    return remembered.settled || options.unsettled ? remembered.digest : null;
   }
 
   private rememberContentDigest(itemPath: WorkspacePath, stat: BigIntStats, digest: string): void {
@@ -2009,7 +2039,14 @@ export class NodeWorkspaceFileSystemV2 implements FileSystemProviderV2 {
       const oldest = this.contentDigests.keys().next();
       if (!oldest.done) this.contentDigests.delete(oldest.value);
     }
-    this.contentDigests.set(itemPath, { identity: stableMetadataIdentity(stat), digest });
+    // A file written in the last moment may be written again without moving
+    // any of its times, so such a digest is not trusted for long.
+    const settledBefore = BigInt(Math.floor(this.now())) * 1_000_000n - SETTLED_METADATA_AGE_NS;
+    this.contentDigests.set(itemPath, {
+      identity: stableMetadataIdentity(stat),
+      digest,
+      settled: stat.ctimeNs <= settledBefore && stat.mtimeNs <= settledBefore,
+    });
   }
 
   private observeVersion(itemPath: WorkspacePath, version: string): void {

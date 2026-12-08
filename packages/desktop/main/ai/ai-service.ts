@@ -28,8 +28,16 @@ import {
   parseAiChatKnowledge,
   parseAiChatProgress,
   parseAiKnowledgeState,
+  providerTurnPartialTranscript,
 } from '@bendyline/docblocks/host';
-import type { AiDeviceFit, AiKnowledgeState, AiKnowledgeAction } from '@bendyline/docblocks/host';
+import type {
+  AiDeviceFit,
+  AiKnowledgeState,
+  AiKnowledgeAction,
+  ProviderTurnEvent,
+  ProviderTurnRequest,
+  ProviderTurnRunner,
+} from '@bendyline/docblocks/host';
 import { createAiDeviceProbe } from './ai-device.js';
 import type {
   AiChatEvent,
@@ -57,12 +65,6 @@ import type {
 } from '@bendyline/docblocks/host';
 
 import { AiHostError, aiError, toAiError } from './ai-errors.js';
-import {
-  partialTranscript,
-  type ProviderTurnEvent,
-  type ProviderTurnRequest,
-  type ProviderTurnRunner,
-} from './gezel-turns.js';
 import type { ProviderImages } from './ai-image-service.js';
 import {
   selectModel,
@@ -1172,7 +1174,7 @@ export class AiService {
           chat.ending === 'caller' ? { ...completion, finishReason: 'cancelled' } : completion,
       });
     } catch (error) {
-      const append = partialTranscript(error);
+      const append = providerTurnPartialTranscript(error);
       const partial = append ? { append } : {};
       if (chat.ending === 'caller') {
         emit({

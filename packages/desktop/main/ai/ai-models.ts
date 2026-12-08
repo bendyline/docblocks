@@ -9,13 +9,14 @@
  */
 
 import {
-  AI_TURN_LIMITS,
   AI_WIRE_LIMITS,
   HOST_WIRE_LIMITS,
   isBoundedString,
   providerModelDocbench,
   providerModelIsSystem,
+  providerModelLaunchWindow,
   providerModelRanking,
+  providerModelToolTurns,
   sortModelDownloads,
 } from '@bendyline/docblocks/host';
 import type {
@@ -130,36 +131,6 @@ function contextWindowOf(entry: ProviderModelEntry): number | null {
   return tokenWindow(entry.context_window);
 }
 
-/** What the provider says about tool turns on a model, when it says so readably. */
-function toolTurnsOf(entry: ProviderModelEntry): Pick<AiModelInfo, 'toolTurns'> {
-  const value = entry.tool_loop;
-  if (typeof value !== 'object' || value === null) return {};
-  const {
-    supported,
-    transcript,
-    max_tools: maxTools,
-    reliability,
-  } = value as Record<string, unknown>;
-  if (typeof supported !== 'boolean') return {};
-  return {
-    toolTurns: {
-      supported,
-      maxTools:
-        typeof maxTools === 'number' && Number.isInteger(maxTools) && maxTools >= 0
-          ? Math.min(maxTools, AI_TURN_LIMITS.tools)
-          : 0,
-      transcript: transcript === 'text' ? 'text' : 'wire',
-      reliability:
-        reliability === 'verified' || reliability === 'failed' ? reliability : 'unverified',
-    },
-  };
-}
-
-function launchWindowOf(entry: ProviderModelEntry): Pick<AiModelInfo, 'launchContextWindow'> {
-  const value = tokenWindow(entry.launch_context_window);
-  return value === null ? {} : { launchContextWindow: value };
-}
-
 /**
  * Keep every entry that can cross the wire, in provider order, deduplicated
  * and capped. Exactly one entry is marked default when the list is non-empty:
@@ -203,8 +174,8 @@ export function toAiModelList(
       isDefault: index === defaultIndex,
       ...docbenchOf(entry),
       ...(providerModelIsSystem(entry) ? { system: true } : {}),
-      ...(options.toolTurns === false ? {} : toolTurnsOf(entry)),
-      ...launchWindowOf(entry),
+      ...(options.toolTurns === false ? {} : providerModelToolTurns(entry)),
+      ...providerModelLaunchWindow(entry),
       ...(entry.availability === 'unavailable'
         ? {
             availability: 'unavailable' as const,

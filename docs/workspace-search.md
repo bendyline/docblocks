@@ -207,7 +207,11 @@ note in this workspace.`
   passages and the model is given no workspace tools, so it cannot read a
   note. With tool turns it covers whole notes, not passages, and no longer
   waits on search by meaning; the setting's hint and the panel's notice say
-  so.
+  so. The task list is deliberately outside it: with the switch off, each
+  question still carries the facts of the person's open tasks
+  (`Ai/task-context.ts`), so "what is due this week?" works while the notes
+  are kept back; in a tool turn the model reads the same facts with
+  `due_tasks`.
 
 ## Retrieval quality
 

@@ -1,11 +1,15 @@
 import { expect } from 'chai';
-import type {
-  AiPreferences,
-  AiTurnCompletion,
-  AiTurnEvent,
-  AiTurnRequest,
-  AiTurnToolCallPayload,
-  AiTurnToolResult,
+import {
+  providerTurnEvent,
+  type AiPreferences,
+  type AiTurnCompletion,
+  type AiTurnEvent,
+  type AiTurnRequest,
+  type AiTurnToolCallPayload,
+  type AiTurnToolResult,
+  type ProviderTurnHooks,
+  type ProviderTurnRequest,
+  type ProviderTurnRunner,
 } from '@bendyline/docblocks/host';
 import type { RunTurnInput } from '@bendyline/gezel-app-sdk';
 
@@ -18,14 +22,7 @@ import {
   type AiServiceOptions,
 } from '../main/ai/ai-service.js';
 import { toAiModelList, type ProviderModelEntry } from '../main/ai/ai-models.js';
-import {
-  gezelTurnRunner,
-  toTurnEvent,
-  type GezelTurnClient,
-  type ProviderTurnHooks,
-  type ProviderTurnRequest,
-  type ProviderTurnRunner,
-} from '../main/ai/gezel-turns.js';
+import { gezelTurnRunner, type GezelTurnClient } from '../main/ai/gezel-turns.js';
 
 async function settle(): Promise<void> {
   for (let index = 0; index < 5; index += 1) {
@@ -63,7 +60,7 @@ const COMPLETION: AiTurnCompletion = {
 describe('Gezel turn events', () => {
   it('maps what the renderer shows and drops what it does not read', () => {
     expect(
-      toTurnEvent({
+      providerTurnEvent({
         type: 'turn.started',
         turnId: 't1',
         contextWindow: 16384,
@@ -78,12 +75,12 @@ describe('Gezel turn events', () => {
       toolListing: 'compact',
       history: { kept: 2, trimmed: 4, condensed: 1 },
     });
-    expect(toTurnEvent({ type: 'delta', content: 'Mi' })).to.deep.equal({
+    expect(providerTurnEvent({ type: 'delta', content: 'Mi' })).to.deep.equal({
       kind: 'delta',
       text: 'Mi',
     });
     expect(
-      toTurnEvent({
+      providerTurnEvent({
         type: 'tool.finished',
         callId: 't1-1',
         name: 'read_note',
@@ -100,15 +97,17 @@ describe('Gezel turn events', () => {
       durationMs: 12,
       truncated: true,
     });
-    expect(toTurnEvent({ type: 'context', usedTokens: 900, window: 16384 })).to.deep.equal({
+    expect(providerTurnEvent({ type: 'context', usedTokens: 900, window: 16384 })).to.deep.equal({
       kind: 'context',
       usedTokens: 900,
       window: 16384,
     });
     // The call itself reaches the renderer as a tool call, not as an event.
-    expect(toTurnEvent({ type: 'tool.started', callId: 't1-1', name: 'read_note' })).to.equal(null);
-    expect(toTurnEvent({ type: 'something.new' })).to.equal(null);
-    expect(toTurnEvent({ type: 'turn.started', contextWindow: 0 })).to.equal(null);
+    expect(providerTurnEvent({ type: 'tool.started', callId: 't1-1', name: 'read_note' })).to.equal(
+      null,
+    );
+    expect(providerTurnEvent({ type: 'something.new' })).to.equal(null);
+    expect(providerTurnEvent({ type: 'turn.started', contextWindow: 0 })).to.equal(null);
   });
 });
 
