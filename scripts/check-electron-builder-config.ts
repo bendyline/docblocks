@@ -1069,9 +1069,12 @@ function requireResolvedVersion(
 
 // These floors close audited desktop release findings that npm audit does not
 // reliably model as shipped application dependencies:
-// - Electron 43.5.0 contains the 43.4.1 and 43.4.2 fixes for
+// - Electron 43.8.13 contains the 43.4.1 and 43.4.2 fixes for
 //   GHSA-gr2m-v5gq-v685, GHSA-9qh4-3jw8-366w,
-//   GHSA-j84w-jfhq-vhvj, and GHSA-qmv3-fv6v-rmhq
+//   GHSA-j84w-jfhq-vhvj, and GHSA-qmv3-fv6v-rmhq, plus the 43.5.1–43.8.1
+//   fixes for GHSA-fw47-9c62-h3vw, GHSA-2p8c-gr87-2676,
+//   GHSA-x562-297c-g43g, GHSA-98mx-cjp9-gchm, GHSA-3qxv-5xgr-q7w9,
+//   GHSA-h3v5-h239-pg29, GHSA-997q-gvvc-jwmx, and GHSA-jr5w-w6x2-84p9
 // - GHSA-7g7r-gx96-252g: unsafe AppImage LD_LIBRARY_PATH construction
 // - GHSA-p2f4-r6v6-j797: electron-updater signature validation bypass
 // - GHSA-5p4m-2wfm-xmqj: js-yaml prototype pollution
@@ -1097,14 +1100,14 @@ function requireSafeDesktopReleaseDependencies(): void {
     rootManifest,
     'devDependencies',
     'electron',
-    '43.5.0',
+    '43.8.13',
     'workspace Electron runtime',
   );
   const desktopElectronPin = requireSafePin(
     desktopManifest,
     'devDependencies',
     'electron',
-    '43.5.0',
+    '43.8.13',
     'desktop Electron runtime',
   );
   if (desktopElectronPin !== rootElectronPin) {
@@ -1136,7 +1139,7 @@ function requireSafeDesktopReleaseDependencies(): void {
 
   requireResolvedVersion(
     require.resolve('electron/package.json'),
-    '43.5.0',
+    '43.8.13',
     'resolved Electron runtime',
     rootElectronPin,
   );

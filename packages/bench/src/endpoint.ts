@@ -28,8 +28,28 @@ export interface EndpointOptions {
   readonly contextWindow: number | null;
   /** Longest one request may take before it counts as an endpoint failure. */
   readonly requestTimeoutMs: number;
+  /**
+   * `product` (the default) sends what the desktop sends. `model-default`
+   * leaves out the `reasoning_effort: 'none'` the product adds to every
+   * purpose but `write`, so each model thinks as it would by default: an
+   * experiment arm for whether thinking would help those features, never
+   * what a person's editor does.
+   */
+  readonly reasoning?: 'product' | 'model-default';
   readonly fetch: typeof fetch;
   readonly AbortController: typeof AbortController;
+}
+
+/**
+ * `DOCBENCH_REASONING`: unset or `product` sends what the desktop sends;
+ * `model-default` is the experiment arm (see {@link EndpointOptions.reasoning}).
+ * Null for anything else, so a typo cannot quietly run the product arm.
+ */
+export function reasoningMode(raw: string | undefined): 'product' | 'model-default' | null {
+  const value = raw?.trim();
+  if (!value || value === 'product') return 'product';
+  if (value === 'model-default') return 'model-default';
+  return null;
 }
 
 export interface RecordedCall extends BenchCall {
@@ -185,6 +205,7 @@ export function endpointChat(
         { ...request, model: options.model, contextWindow: options.contextWindow },
         options.seed === undefined ? {} : { seed: options.seed },
       );
+      if (options.reasoning === 'model-default') delete body.reasoning_effort;
       try {
         const response = await options.fetch(`${trimSlash(options.baseUrl)}/chat/completions`, {
           method: 'POST',

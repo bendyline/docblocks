@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import type { BenchCaseOutcome } from '../src/contract.js';
 import type { EndpointOptions } from '../src/endpoint.js';
-import { endpointContextWindow } from '../src/endpoint.js';
+import { endpointContextWindow, reasoningMode } from '../src/endpoint.js';
 import { describePack, findTask } from '../src/pack.js';
 import { runCase } from '../src/run.js';
 
@@ -9,6 +9,7 @@ interface SentBody {
   readonly model: string;
   readonly messages: readonly { role: string; content: string }[];
   readonly reasoning_effort?: string;
+  readonly max_tokens?: number;
   readonly seed?: number;
   readonly response_format?: { json_schema?: { name?: string } };
 }
@@ -334,6 +335,36 @@ describe('docbench pack', () => {
       expect(outcome.notes.join(' | ')).to.contain(
         'Gezel ended a reply: provider_error: [llama-cpp] aborting',
       );
+    });
+
+    it('sends no reasoning effort in the model-default arm, and none in the product', async () => {
+      const task = findTask('review-resume');
+      if (!task) throw new Error('no task review-resume');
+      const reply = () => JSON.stringify([finding('Strong team player.', 'A cliche.', null)]);
+      const product = fakeEndpoint(reply);
+      await runCase(task, 'data-analyst-strong', {
+        endpoint: product.endpoint,
+        seed: 7,
+        trial: 0,
+        now: NOW,
+      });
+      expect(product.sent[0]?.reasoning_effort).to.equal('none');
+      const thinking = fakeEndpoint(reply);
+      await runCase(task, 'data-analyst-strong', {
+        endpoint: { ...thinking.endpoint, reasoning: 'model-default' },
+        seed: 7,
+        trial: 0,
+        now: NOW,
+      });
+      expect(thinking.sent[0]).to.not.have.property('reasoning_effort');
+      expect(thinking.sent[0]?.max_tokens).to.equal(product.sent[0]?.max_tokens);
+    });
+
+    it('reads DOCBENCH_REASONING strictly', () => {
+      expect(reasoningMode(undefined)).to.equal('product');
+      expect(reasoningMode(' product ')).to.equal('product');
+      expect(reasoningMode('model-default')).to.equal('model-default');
+      expect(reasoningMode('thinking')).to.equal(null);
     });
 
     it('treats an engine that crashed mid-reply as infrastructure', async () => {

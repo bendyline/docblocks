@@ -552,6 +552,25 @@ suggested again (`chartCandidates`).
 real models on `packages/bench/fixtures/ai-charts`, written by
 `npm run generate:ai-chart-fixtures`.
 
+**Analyze table…** (right-click a table, AI on) runs the same pipeline on one
+table (`AiTableAnalysis.tsx`). The click is matched to the written table by its
+rendered cells in Write view, or by the caret in Source view (`table-target.ts`,
+`locateTableByCells` / `locateTableAtOffset`). Because the person asked about
+this table, candidates are `thorough`: bars of values that differ only a little
+and scatters of any two measures are offered, scored by what they show, and the
+menu holds at most three scatters (`chartMenu`'s `maxScatter`). The Insert
+diagram menu keeps the default rules the eval corpus is tuned to. Findings
+(`table-findings.ts`) cite column summaries (`K1`…) and chart facts (`C1`…).
+Every number one writes must be a cell of the table or one of those facts,
+with row labels and headers read past as names ("Qwen 3.8 27B"), or the
+finding is dropped. "Ask for a chart" (`chart-request.ts`) ranks the thorough
+candidates, plus a side-by-side chart of the measures the request names
+(`seriesCandidate`), by the columns and chart kind its words name. The model
+picks from that menu or answers none. Ticked charts go at the section's end;
+ticked findings go in as a list right after the table, in one undo step.
+Numbers in cells are read by Squisq's `parseCellNumber`, never by DocBlocks or
+the model, so a profile and the chart drawn from it always agree.
+
 The one exception is **Illustration** in Insert diagram (`illustration.ts`):
 the model writes the SVG itself, so it is offered only when the model's context
 window is at least 16K. The reply must parse as one Squisq SVG island; a

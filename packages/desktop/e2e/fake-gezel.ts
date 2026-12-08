@@ -255,7 +255,34 @@ function scriptedStudyCards(messages: readonly ChatMessage[], kind: 'flashcard' 
   });
 }
 
+/**
+ * Analyze table and chart suggestions: the first chart on the menu, worded
+ * by DocBlocks (an empty title and caption keep its own), and a finding
+ * that quotes the first column summary's spread, so it passes the number check.
+ */
+function scriptedTableAnswer(messages: readonly ChatMessage[], format: string): string {
+  const user = messages.find((message) => message.role === 'user')?.content ?? '';
+  if (format === 'table_findings') {
+    const line = /^(K\d+): ([^:\n]+): .*?spread ([^;\n]+)/mu.exec(user);
+    return JSON.stringify({
+      findings: line
+        ? [
+            {
+              basis: [line[1]],
+              text: `The ${line[2]!.trim()} column spreads ${line[3]!.trim()} across the rows.`,
+            },
+          ]
+        : [],
+    });
+  }
+  const first = /^(C\d+):/mu.exec(user)?.[1];
+  return JSON.stringify({ charts: first ? [{ id: first, title: '', caption: '' }] : [] });
+}
+
 function scriptedAnswer(messages: readonly ChatMessage[], format?: string): string {
+  if (format === 'chart_plan' || format === 'chart_request' || format === 'table_findings') {
+    return scriptedTableAnswer(messages, format);
+  }
   if (format === 'study_flashcards') return scriptedStudyCards(messages, 'flashcard');
   if (format === 'study_quiz') return scriptedStudyCards(messages, 'quiz');
   // Illustrate's second look at a drawn picture: rated well, so nothing is flagged.

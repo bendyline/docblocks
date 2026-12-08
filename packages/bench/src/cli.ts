@@ -73,7 +73,7 @@ function err(text: string): void {
 const DEFAULT_REQUEST_TIMEOUT_MS = 10 * 60_000;
 
 async function endpointFor(args: readonly string[], model: string) {
-  const { endpointContextWindow } = await import('./endpoint.js');
+  const { endpointContextWindow, reasoningMode } = await import('./endpoint.js');
   const baseUrl = required(args, 'endpoint');
   const token = process.env.DOCBENCH_ENDPOINT_TOKEN?.trim() || undefined;
   const override = integer(args, 'context', null);
@@ -85,6 +85,13 @@ async function endpointFor(args: readonly string[], model: string) {
       ...(token ? { token } : {}),
       fetch: nodeFetch,
     }));
+  const reasoning = reasoningMode(process.env.DOCBENCH_REASONING);
+  if (reasoning === null) {
+    throw new UsageError('DOCBENCH_REASONING must be "product" or "model-default".');
+  }
+  if (reasoning === 'model-default') {
+    err('docbench: DOCBENCH_REASONING=model-default: requests leave reasoning to the model.');
+  }
   return {
     baseUrl,
     model,
@@ -92,6 +99,7 @@ async function endpointFor(args: readonly string[], model: string) {
     contextWindow,
     requestTimeoutMs:
       integer(args, 'request-timeout-ms', DEFAULT_REQUEST_TIMEOUT_MS) ?? DEFAULT_REQUEST_TIMEOUT_MS,
+    reasoning,
     fetch: nodeFetch,
     AbortController: NodeAbortController,
   };

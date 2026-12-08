@@ -116,8 +116,11 @@ export function headerUnit(header: string): { name: string; unit: string } {
   if (!match) return { name: header.trim(), unit: '' };
   const name = match[1]!.trim() || header.trim();
   const inner = match[2]!.trim();
-  // A range or a year in parentheses ("(1–5)", "(2026)") is not a unit.
-  if (!inner || /^[\d\s.,–-]+$/u.test(inner)) return { name: header.trim(), unit: '' };
+  // A range or a year in parentheses ("(1–5)", "(2026)") is not a unit, and
+  // neither is a note about the values ("(95% range)", "(n = 40)").
+  if (!inner || /^[\d\s.,–-]+$/u.test(inner) || (/\d/u.test(inner) && /[\s=]/u.test(inner))) {
+    return { name: header.trim(), unit: '' };
+  }
   const lower = inner.toLowerCase();
   const currency = CURRENCY.includes(inner[0]!) ? inner[0]! : lower.startsWith('usd') ? '$' : '';
   if (currency) {
@@ -134,7 +137,15 @@ export function headerUnit(header: string): { name: string; unit: string } {
   return { name, unit: inner.length <= 12 ? inner : '' };
 }
 
-/** A unit the cells themselves carry, when most of them do: `$4,200` or `45%`. */
+/**
+ * A unit of measure written after a cell's number (`17.6 GB`, `120 ms`):
+ * the units Squisq's chart engine reads past (`parseCellNumber`), never a
+ * scale letter (`5M`), which it does not.
+ */
+const CELL_UNIT =
+  /^[+-]?[\d,]*\.?\d+\s*([KMGTP]i?B|bytes?|bps|[KMG]bps|ns|µs|us|ms|sec|secs|min|mins|hrs?|[kMG]?Hz|[kMG]?W|[kM]?Wh|kg|mg|lbs?|oz|km|cm|mm|mi|ft|°[CF]|°|pts?|fps|tok\/s|t\/s)$/u;
+
+/** A unit the cells themselves carry, when most of them do: `$4,200`, `45%` or `17.6 GB`. */
 function cellUnit(cells: readonly string[]): string {
   const filled = cells.filter(Boolean);
   if (filled.length === 0) return '';
@@ -143,7 +154,44 @@ function cellUnit(cells: readonly string[]): string {
   for (const symbol of CURRENCY) {
     if (share((cell) => cell.replace(/^[(-]/u, '').startsWith(symbol))) return symbol;
   }
-  return share((cell) => cell.endsWith('%')) ? '%' : '';
+  if (share((cell) => cell.endsWith('%'))) return '%';
+  const units = filled.map((cell) => CELL_UNIT.exec(cell)?.[1] ?? null);
+  const first = units.find((unit) => unit !== null);
+  return first && share((cell) => CELL_UNIT.exec(cell)?.[1] === first) ? first : '';
+}
+
+/**
+ * A cell standing for "no value" (`--`, `—`, `N/A`): a gap, as Squisq's
+ * chart engine treats it (`isPlaceholderCell`), not a category.
+ */
+const PLACEHOLDER_CELL = /^(?:[-–—]+|n\/?a|tbd|tba|\?+|…|\.\.\.)$/iu;
+
+/** Units of rates, single durations and temperatures: their values never add up. */
+const RATE_UNIT =
+  /^(ns|µs|us|ms|sec|secs|min|mins|hrs?|[kMG]?Hz|°[CF]?|fps|tok\/s|t\/s|x|×|pts?|bps|[KMG]bps)$/u;
+
+/** Words naming amounts that add up, which a column of 0–100 scores does not. */
+const AMOUNT_HEADER =
+  /\b(total|count|number|units|sales|revenue|amount|orders|visits|views|users|people|cost|costs|spend|budget|population|qty|quantity|items|downloads|sold)\b/iu;
+
+/**
+ * Columns of a score panel: three or more measures, side by side in a
+ * summary table, each between 0 and 100 with no unit and no name of an
+ * amount — a benchmark's or a review's scores. Scores do not add up, so no
+ * chart offers one model's "share of the total".
+ */
+function scorePanel(
+  columns: readonly { index: number; header: string; numbers: readonly (number | null)[] }[],
+): Set<number> {
+  const scores = columns.filter((column) => {
+    const values = column.numbers.filter((value): value is number => value !== null);
+    return (
+      values.length >= 3 &&
+      values.every((value) => value >= 0 && value <= 100) &&
+      !AMOUNT_HEADER.test(column.header)
+    );
+  });
+  return new Set(scores.length >= 3 ? scores.map((column) => column.index) : []);
 }
 
 /** Each cell of column `index` as the chart engine reads it. */
@@ -170,8 +218,12 @@ export function profileTable(
   sourceRows: readonly (readonly string[])[],
 ): TableProfile {
   const width = Math.max(headers.length, ...sourceRows.map((row) => row.length));
+  // Placeholders ("--", "N/A") are gaps, as the chart engine reads them.
   const allRows = sourceRows.map((row) =>
-    Array.from({ length: width }, (_, index) => (row[index] ?? '').trim()),
+    Array.from({ length: width }, (_, index) => {
+      const cell = (row[index] ?? '').trim();
+      return PLACEHOLDER_CELL.test(cell) ? '' : cell;
+    }),
   );
   const head = Array.from({ length: width }, (_, index) => (headers[index] ?? '').trim());
 
@@ -210,6 +262,19 @@ export function profileTable(
   );
   const shape: TableProfile['shape'] =
     rows.length > 60 || (rows.length >= 30 && repeatedCategory) ? 'records' : 'summary';
+
+  const scores =
+    shape === 'summary'
+      ? scorePanel(
+          draft.filter(
+            (column) =>
+              column.numericShare >= NUMERIC_SHARE &&
+              !column.unit &&
+              !cellUnit(column.cells) &&
+              !column.time,
+          ),
+        )
+      : new Set<number>();
 
   const columns = draft.map((column): ColumnProfile => {
     const { index, header, name, numbers, filled, distinct, cells } = column;
@@ -252,7 +317,12 @@ export function profileTable(
       filled,
       distinct,
       unit,
-      additive: role === 'measure' && unit !== '%' && !NON_ADDITIVE.test(header),
+      additive:
+        role === 'measure' &&
+        unit !== '%' &&
+        !RATE_UNIT.test(unit) &&
+        !NON_ADDITIVE.test(header) &&
+        !scores.has(index),
       time: role === 'time' ? column.time : null,
       code,
       levels:

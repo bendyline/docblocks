@@ -1251,6 +1251,92 @@ test('Diagram this… draws the selected text and inserts it after it, one undo 
   );
 });
 
+const TABLE_DOCUMENT = [
+  '# Model results',
+  '',
+  'Bigger models scored higher this round.',
+  '',
+  '## Scores',
+  '',
+  '| Model | Docbench | Review | Writing |',
+  '| --- | --: | --: | --: |',
+  '| Alpha 5 | 88.0 | 85 | 90 |',
+  '| Beta 2 Mini | 85.0 | 78 | 90 |',
+  '| Gamma 27B | 82.0 | 71 | 88 |',
+  '| Delta 4B | 75.7 | 56 | 86 |',
+  '| Echo X2 | 66.4 | 31 | 84 |',
+  '',
+  'Each model ran every task three times.',
+  '',
+  '## Notes',
+  '',
+  'Scores are out of 100.',
+  '',
+].join('\n');
+
+test('Analyze table… suggests charts and findings for a right-clicked table and inserts them, one undo step', async ({
+  launchApp,
+  workspaceDir,
+  gezelHome,
+}) => {
+  test.setTimeout(upstream ? 600_000 : 180_000);
+  await withConnectedEditor(
+    launchApp,
+    workspaceDir,
+    gezelHome,
+    {
+      ...(upstream ? { upstream } : {}),
+      document: TABLE_DOCUMENT,
+      readyText: 'Bigger models scored higher',
+    },
+    async ({ window, editor, file }) => {
+      // A right-click outside any table offers no analysis.
+      await editor
+        .locator('p', { hasText: 'Bigger models scored higher' })
+        .click({ button: 'right' });
+      const menu = window.getByRole('menu', { name: 'Editor actions' });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: 'Analyze table…' })).toHaveCount(0);
+      await window.keyboard.press('Escape');
+
+      await editor.locator('td', { hasText: 'Gamma 27B' }).click({ button: 'right' });
+      await menu.getByRole('menuitem', { name: 'Analyze table…' }).click();
+
+      const dialog = window.getByRole('dialog', { name: 'Analyze table' });
+      await expect(dialog).toContainText('The table in “Scores”, 5 rows and 4 columns.');
+      // The picked chart arrives ticked and previewed; the finding waits to be ticked.
+      await expect(
+        dialog.locator('.db-ai-chart-gallery .db-ai-diagram-preview').first(),
+      ).toBeVisible({
+        timeout: ANSWER_TIMEOUT_MS,
+      });
+      const finding = dialog.locator('.db-ai-finding').first();
+      await expect(finding).toBeVisible({ timeout: ANSWER_TIMEOUT_MS });
+      await expect(finding.locator('input')).not.toBeChecked();
+      await finding.click();
+      const insert = dialog.getByRole('button', { name: 'Insert 1 chart and 1 finding' });
+      await expect(insert).toBeEnabled();
+      await insert.click();
+      await expect(dialog).toBeHidden();
+
+      await expect.poll(() => readDocument(file)).toContain('data=#scores');
+      const text = readDocument(file);
+      expect(text).toContain('## Scores {#scores}');
+      // The finding goes right after the table; the chart at the end of its section.
+      const findingAt = text.indexOf('\n- The ');
+      expect(findingAt).toBeGreaterThan(text.indexOf('| Echo X2 |'));
+      expect(findingAt).toBeLessThan(text.indexOf('Each model ran every task'));
+      const chartAt = text.indexOf('data=#scores');
+      expect(chartAt).toBeGreaterThan(text.indexOf('Each model ran every task'));
+      expect(chartAt).toBeLessThan(text.indexOf('## Notes'));
+
+      await undo(window, editor);
+      await expect.poll(() => readDocument(file)).not.toContain('data=#scores');
+      expect(readDocument(file)).not.toContain('\n- The ');
+    },
+  );
+});
+
 test('A summary is saved beside the document; study cards are written into it, beside their section', async ({
   launchApp,
   workspaceDir,

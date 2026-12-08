@@ -115,7 +115,7 @@ This notice is included in the published npm tarball. Transitive packages instal
 | cors | 2.8.6 | MIT | https://github.com/expressjs/cors |
 | cose-base | 1.0.3 | MIT | https://github.com/iVis-at-Bilkent/cose-base |
 | cose-base | 2.2.0 | MIT | https://github.com/iVis-at-Bilkent/cose-base |
-| cross-spawn | 7.0.6 | MIT | git@github.com:moxystudio/node-cross-spawn |
+| cross-spawn | 7.1.2 | MIT | git@github.com:moxystudio/node-cross-spawn |
 | cytoscape | 3.35.0 | MIT | https://github.com/cytoscape/cytoscape.js |
 | cytoscape-cose-bilkent | 4.1.0 | MIT | https://github.com/cytoscape/cytoscape.js-cose-bilkent |
 | cytoscape-fcose | 2.2.0 | MIT | https://github.com/iVis-at-Bilkent/cytoscape.js-fcose |
@@ -13108,7 +13108,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: cross-spawn@7.0.6
+Components: cross-spawn@7.1.2
 Source files: node_modules/cross-spawn/LICENSE
 ==============================================================================
 The MIT License (MIT)
