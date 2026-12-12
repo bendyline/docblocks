@@ -447,6 +447,7 @@ import { useFormFactorAttributes } from '../layout/useFormFactorAttributes.js';
 import { useInterfaceFontAttribute } from '../layout/useInterfaceFontAttribute.js';
 import { useEdgeSwipe } from './useEdgeSwipe.js';
 import { useEditorFileDrop } from './useEditorFileDrop.js';
+import { useDeferredShortcut } from './useDeferredShortcut.js';
 import { useShellShortcuts, type ShellShortcutHandlers } from './useShellShortcuts.js';
 import { findShortcutLabel, isApplePlatform, shortcutLabel } from './keyboard-shortcuts.js';
 import type { QuickOpenItem, QuickOpenPin } from '../QuickOpen/quick-open-ranking.js';
@@ -8308,8 +8309,11 @@ export function DocBlocksShell({
     [activeWorkspaceId, handleSelect, notifyWorkspaceChanged, provider, showToast],
   );
 
+  // The single-pane toolbar's PDF button opens the export controls' preview.
+  // Those controls load lazily, so the button can be tapped before they mount.
+  const pdfShortcut = useDeferredShortcut(selectedFile);
+
   /** The welcome screen's paste-or-drop dialog. */
-  const pdfShortcut = useRef<(() => void) | null>(null);
   const [pasteDialogOpen, setPasteDialogOpen] = useState(false);
 
   const openWelcomePasteDialog = useCallback(() => {
@@ -9818,7 +9822,7 @@ export function DocBlocksShell({
                                       type="button"
                                       className="db-pdf-shortcut"
                                       aria-label="Preview PDF"
-                                      onClick={() => pdfShortcut.current?.()}
+                                      onClick={pdfShortcut.run}
                                     >
                                       PDF
                                     </button>
@@ -9909,7 +9913,7 @@ export function DocBlocksShell({
                                   )}
                                   <ExportToolbarControls
                                     pdfWorkerSrc={pdfWorkerSrc}
-                                    pdfShortcut={pdfShortcut}
+                                    pdfShortcut={pdfShortcut.attach}
                                     selectedFile={selectedFile}
                                     mediaContainer={mediaContainerRef.current}
                                     workspaceContainer={versionsContainer}

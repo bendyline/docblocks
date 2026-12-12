@@ -134,9 +134,9 @@ test.describe('DocBlocks offline (PWA)', () => {
     await expectControllingWorker(page, '/sw.js', 120_000);
 
     await page.goto('/desktop/');
-    await expect(page.locator('.hero-product')).toHaveText(
-      'Desktop app for Mac, Windows, and Linux',
-    );
+    // The hero line is shared with other product pages; the title is this one's.
+    await expect(page.locator('.hero-product')).toHaveText('Turn notes into next steps.');
+    await expect(page).toHaveTitle(/^DocBlocks Desktop\b/);
     await expect(page.locator('.db-shell')).toHaveCount(0);
   });
 
@@ -359,9 +359,8 @@ test.describe('DocBlocks offline (PWA)', () => {
 
     const desktopPage = await context.newPage();
     await desktopPage.goto('/desktop/');
-    await expect(desktopPage.locator('.hero-product')).toHaveText(
-      'Desktop app for Mac, Windows, and Linux',
-    );
+    await expect(desktopPage.locator('.hero-product')).toHaveText('Turn notes into next steps.');
+    await expect(desktopPage).toHaveTitle(/^DocBlocks Desktop\b/);
     await desktopPage.close();
 
     // Cold start while offline: navigation falls back to the precached
