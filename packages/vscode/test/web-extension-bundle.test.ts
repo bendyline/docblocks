@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { build } from 'esbuild';
 import path from 'node:path';
 import vm from 'node:vm';
-import { WEB_EXTENSION_CONDITIONS } from '../web-extension-build.js';
+import { WEB_EXTENSION_CONDITIONS, webExtensionSiblings } from '../web-extension-build.js';
 
 /**
  * vscode.dev runs the web extension in a Web Worker: web platform APIs, no DOM.
@@ -46,7 +46,31 @@ async function loadForWebWorker(): Promise<Record<string, unknown>> {
   return context.catalogModules as Record<string, unknown>;
 }
 
+/** Bundles the Setup pane as tsup builds it into one of the two extension hosts. */
+async function bundleSetupPane(host: 'desktop' | 'web'): Promise<string> {
+  const web = host === 'web';
+  const result = await build({
+    entryPoints: [path.resolve(__dirname, '../src/setupViewProvider.ts')],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: web ? 'browser' : 'node',
+    conditions: web ? WEB_EXTENSION_CONDITIONS : undefined,
+    plugins: web ? [webExtensionSiblings] : [],
+    external: ['vscode'],
+    logLevel: 'silent',
+  });
+  return result.outputFiles[0]?.text ?? '';
+}
+
 describe('web extension bundle', () => {
+  it('leaves process-spawning code out of the web build', async () => {
+    // The desktop host runs the Setup pane's `npm --version` check, which
+    // proves the pattern finds that code where it belongs.
+    expect(await bundleSetupPane('desktop')).to.match(/child_process/);
+    expect(await bundleSetupPane('web')).not.to.match(/child_process|execFile/);
+  });
+
   it('loads and renders catalogs in a worker without a DOM', async () => {
     const modules = await loadForWebWorker();
     const htmlToMarkdownDocSync = modules.htmlToMarkdownDocSync as (html: string) => unknown;

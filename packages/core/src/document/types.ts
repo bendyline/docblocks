@@ -8,6 +8,7 @@
 
 import type { DocumentLineageRecord } from './lineage.js';
 import type { DocumentRecoveryJournal } from './recovery-journal.js';
+import type { DocumentRecoveryOverflow } from './recovery-overflow.js';
 
 export type DocumentSaveReason =
   | 'autosave'
@@ -150,6 +151,13 @@ export interface DocumentSessionOptions {
   autoSaveRetryDelaysMs?: readonly number[];
   /** Optional synchronous crash-recovery journal owned by this session. */
   recoveryJournal?: DocumentRecoveryJournal | null;
+  /**
+   * Where drafts too large for the journal are kept instead (IndexedDB in a
+   * browser): written at most once a second while typing continues, so a
+   * crash can lose up to about a second of a large document. Without it, a
+   * draft the journal refuses has no crash recovery.
+   */
+  recoveryOverflow?: DocumentRecoveryOverflow | null;
   /**
    * Whether edits made here and elsewhere to different parts of a document
    * are combined automatically. Needs a target that can `park`. Default true.

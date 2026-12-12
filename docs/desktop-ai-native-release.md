@@ -1,7 +1,7 @@
 # Desktop AI native release handoff
 
 The MAS integration is prepared. DocBlocks now pins published Gezel inference
-`1.1.7`, which selects notarized native release `0.1.65`. The publication and
+`1.1.9`, which selects native release `0.1.66`. The publication and
 dependency update steps below describe the release process; signed MAS build
 and runtime qualification are still required. No prospective version or hash
 is trusted.
@@ -13,9 +13,9 @@ The Gezel checkout's native workflow already builds `gezel-apple-fm` using Xcode
 weak-links Foundation Models for older macOS and reports Apple Intelligence
 readiness. The first MAS release needs these published payloads:
 
-- `darwin-arm64`: `gezel-apple-fm` and the native support binaries/libraries. The
-  archive also carries UV for MLX; MAS packaging strips it with the other
-  engines it does not ship.
+- `darwin-arm64`: `gezel-apple-fm`, the `gezel-sd-server` image engine and the
+  native support binaries/libraries. The archive also carries UV for MLX; MAS
+  packaging strips it with the other engines it does not ship.
 - `darwin-arm64-metal`: llama.cpp server and its Metal libraries.
 - Complete archive hashes and `NATIVE_FILE_MANIFESTS.json`, generated from the
   signed native bytes, with macOS notarization completed.
@@ -88,13 +88,16 @@ Set `masDev.provisioningProfile` to the development profile when qualifying;
 - **Add model** downloads only model data. A GGUF model completes a streamed
   request through the bundled Metal engine. Startup, model selection and engine
   preparation never download executable code or Python packages.
+- Settings › AI lists image models. After one downloads into the container,
+  **Generate image** renders through the bundled `gezel-sd-server` inside the
+  sandbox, and Cancel stops the render.
 - Cancelling, disabling AI, and closing/reloading the renderer terminate owned
   streams. Missing engines, or engines from another release, fail the startup
   check visibly and ask the person to reinstall.
 - The resulting app passes codesign verification and its native executables have
   exactly `com.apple.security.app-sandbox` and `com.apple.security.inherit` enabled.
-- `Contents/Helpers` holds only `gezel-apple-fm` and `gezel-llama-server` (plus
-  ggml plugin links). UV only provisions Python for MLX, which store profiles
+- `Contents/Helpers` holds only `gezel-apple-fm`, `gezel-llama-server` and
+  `gezel-sd-server` (plus ggml plugin links). UV only provisions Python for MLX, which store profiles
   withhold and Gezel refuses to provision there; shipping it would put an
   unreachable package installer in the sandbox.
 

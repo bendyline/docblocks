@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import {
+  isDocumentMediaOrTimingPath,
   isDocumentMediaPath,
+  isMediaTimingPath,
   resolveDocumentRelativeMediaPath,
 } from '../src/filesystem/document-relative-media.js';
 
@@ -56,6 +58,19 @@ describe('document-relative media paths', () => {
     expect(isDocumentMediaPath('voice.mp3')).to.equal(true);
     expect(isDocumentMediaPath('data.json')).to.equal(false);
     expect(isDocumentMediaPath('png')).to.equal(false);
+  });
+  it('admits an audio or video file’s timing sidecar, and no other JSON', () => {
+    expect(isMediaTimingPath('notes_files/audio/take.webm.timing.json')).to.equal(true);
+    expect(isMediaTimingPath('voice.MP3.timing.json')).to.equal(true);
+    expect(isMediaTimingPath('clip.mp4.timing.json')).to.equal(true);
+    expect(isMediaTimingPath('photo.png.timing.json')).to.equal(false);
+    expect(isMediaTimingPath('notes.md.timing.json')).to.equal(false);
+    expect(isMediaTimingPath('.timing.json')).to.equal(false);
+    expect(isMediaTimingPath('take.webm.json')).to.equal(false);
+    expect(isMediaTimingPath('settings.json')).to.equal(false);
+    expect(isDocumentMediaOrTimingPath('a/B.JPG')).to.equal(true);
+    expect(isDocumentMediaOrTimingPath('take.webm.timing.json')).to.equal(true);
+    expect(isDocumentMediaOrTimingPath('data.json')).to.equal(false);
   });
 
   it('refuses a document folder that is not a canonical path', () => {

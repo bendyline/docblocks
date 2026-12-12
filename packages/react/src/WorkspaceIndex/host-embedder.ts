@@ -144,3 +144,21 @@ export function useHostSemanticSearch(enabled: boolean): HostSemanticSearch {
 
   return useMemo(() => ({ embedder, status, prepare }), [embedder, status, prepare]);
 }
+
+/**
+ * Load the host's embedding model as soon as a search by meaning is likely:
+ * the search pane or an AI panel has opened.
+ *
+ * The host unloads the model soon after background indexing, and a query
+ * waits only about a second for its embedding before the search goes ahead on
+ * words alone. Asking for one embedding now means the model is in memory by
+ * the time the person has typed a question, and a query keeps it there for
+ * the host's longer, searching wait.
+ */
+export function useWarmEmbedder(embedder: WorkspaceIndexEmbedder | null, likely: boolean): void {
+  useEffect(() => {
+    if (!embedder || !likely) return;
+    // Best effort: a model that will not load is reported by the search that needs it.
+    void embedder.embed('query', ['warm']).catch(() => undefined);
+  }, [embedder, likely]);
+}

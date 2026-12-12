@@ -21,6 +21,7 @@ import type {
   AiModelFit,
   AiModelInfo,
   AiModelInstallEvent,
+  AiModelToolTurns,
   AiPreferences,
   AiPreferencesPatch,
   AiProgress,
@@ -231,12 +232,27 @@ export function parseAiModelInfo(value: unknown): AiModelInfo | null {
     !hasKeysWithin(
       value,
       ['id', 'label', 'local', 'contextWindow', 'isDefault'],
-      ['availability', 'unavailableReason', 'docbench', 'system'],
+      [
+        'availability',
+        'unavailableReason',
+        'docbench',
+        'system',
+        'toolTurns',
+        'launchContextWindow',
+      ],
     )
   )
     return null;
   const docbench = docbenchField(value);
   if (!docbench) return null;
+  const toolTurns = value.toolTurns === undefined ? undefined : parseToolTurns(value.toolTurns);
+  if (toolTurns === null) return null;
+  if (
+    value.launchContextWindow !== undefined &&
+    (!isNonNegativeInteger(value.launchContextWindow, AI_WIRE_LIMITS.contextWindowCeiling) ||
+      value.launchContextWindow === 0)
+  )
+    return null;
   if (!isBoundedString(value.id, HOST_WIRE_LIMITS.identifierCharacters, 1)) return null;
   if (!isBoundedString(value.label, HOST_WIRE_LIMITS.labelCharacters, 1)) return null;
   if (typeof value.local !== 'boolean') return null;
@@ -282,6 +298,30 @@ export function parseAiModelInfo(value: unknown): AiModelInfo | null {
         }),
     ...docbench,
     ...(value.system === undefined ? {} : { system: value.system }),
+    ...(toolTurns === undefined ? {} : { toolTurns }),
+    ...(value.launchContextWindow === undefined
+      ? {}
+      : { launchContextWindow: value.launchContextWindow as number }),
+  };
+}
+
+function parseToolTurns(value: unknown): AiModelToolTurns | null {
+  if (!isRecord(value)) return null;
+  if (!hasExactKeys(value, ['supported', 'maxTools', 'transcript', 'reliability'])) return null;
+  if (typeof value.supported !== 'boolean' || !isNonNegativeInteger(value.maxTools, 1_024))
+    return null;
+  if (value.transcript !== 'wire' && value.transcript !== 'text') return null;
+  if (
+    value.reliability !== 'verified' &&
+    value.reliability !== 'failed' &&
+    value.reliability !== 'unverified'
+  )
+    return null;
+  return {
+    supported: value.supported,
+    maxTools: value.maxTools,
+    transcript: value.transcript,
+    reliability: value.reliability,
   };
 }
 

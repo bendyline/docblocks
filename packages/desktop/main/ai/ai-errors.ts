@@ -30,25 +30,23 @@ export class AiHostError extends Error {
 }
 
 const USER_MESSAGES: Record<AiErrorCode, string> = {
-  'provider-unavailable': 'Gezel is not running. Start Gezel, then try again.',
-  'approval-denied': 'The connection was declined in Gezel.',
-  'approval-timeout': 'Gezel did not receive an answer in time. Try connecting again.',
+  'provider-unavailable': 'AI is unavailable. Check AI settings and try again.',
+  'approval-denied': 'The AI connection was declined.',
+  'approval-timeout': 'AI did not receive an answer in time. Try connecting again.',
   'approval-expired': 'The connection request expired. Try connecting again.',
-  'approval-required': 'DocBlocks needs to be connected to Gezel again.',
-  'inference-disabled':
-    "Connected apps are switched off in Gezel. Turn them on in Gezel's settings to use AI in DocBlocks.",
-  'already-connected':
-    'Gezel already lists a connection for DocBlocks. Remove it under Connected Apps in Gezel, then connect again.',
-  'model-unavailable': 'The selected model is not available in Gezel.',
-  'model-download-failed': 'Gezel could not download the model.',
+  'approval-required': 'Reconnect your AI app in Settings.',
+  'inference-disabled': 'Turn on connected apps in your AI app to use it with DocBlocks.',
+  'already-connected': 'Remove DocBlocks from Connected Apps in your AI app, then connect again.',
+  'model-unavailable': 'The selected model is unavailable. Choose a different model.',
+  'model-download-failed': 'AI could not download the model.',
   'runtime-missing': 'AI support is not included in this build of DocBlocks.',
-  'workspace-not-registered': 'This workspace is not available to Gezel.',
-  unsupported: 'This version of Gezel cannot do that. Update Gezel, then try again.',
+  'workspace-not-registered': 'This workspace is unavailable to AI.',
+  unsupported: 'Update your AI app and try again.',
   'budget-exceeded': 'Too many AI requests are running. Wait for one to finish, then try again.',
-  'rate-limited': 'Gezel is busy. Try again in a moment.',
-  timeout: 'Gezel stopped responding.',
+  'rate-limited': 'AI is busy. Try again in a moment.',
+  timeout: 'AI stopped responding.',
   cancelled: 'The request was cancelled.',
-  unknown: 'AI Services (Gezel) could not complete this request.',
+  unknown: 'AI could not complete this request.',
 };
 
 /** Provider codes whose meaning is exact. Anything absent falls back to status. */
@@ -97,6 +95,12 @@ const PROVIDER_CODES: ReadonlyMap<string, AiErrorCode> = new Map([
   ['engine_crashed', 'unknown'],
   ['context_length_exceeded', 'budget-exceeded'],
   ['engine_not_ready', 'model-unavailable'],
+  // Tool turns. A reserved or oversized roster is this app's mistake, not the
+  // person's, so neither gets a sentence that asks them to do something.
+  ['tool_loop_not_supported', 'unsupported'],
+  ['tool_surface_too_large', 'budget-exceeded'],
+  ['turn_busy', 'rate-limited'],
+  ['stream_ended', 'provider-unavailable'],
 ]);
 
 /** Provider codes that say more than their category's sentence does. */
@@ -113,6 +117,16 @@ const PROVIDER_SENTENCES: ReadonlyMap<string, string> = new Map([
     'This is more text than the selected model can read at once. Select less text, or choose a model that can read more.',
   ],
   ['engine_not_ready', 'The on-device AI engine is still getting ready. Try again in a moment.'],
+  [
+    'tool_loop_not_supported',
+    'The selected model cannot read and work on your notes. Choose another model in Settings.',
+  ],
+  [
+    'tool_surface_too_large',
+    'The selected model has too little room to work on your notes. Choose a model that can read more.',
+  ],
+  ['turn_busy', 'This chat is still working on your last message.'],
+  ['stream_ended', 'The connection to the AI model was lost before it finished.'],
 ]);
 
 /** Module-resolution failures: the SDK is not present in this build. */
@@ -232,7 +246,7 @@ export function toAiError(error: unknown): AiError {
       'model-unavailable',
       // Retrieval never fails for want of the model, so only its download
       // lands here. People hear what the model does, never "reranker".
-      'Gezel could not download the model that finds relevant passages in your catalogs.',
+      'AI could not download the model that finds relevant passages in your catalogs.',
       error instanceof Error ? error.message : undefined,
     );
   }

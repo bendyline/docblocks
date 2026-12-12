@@ -18,6 +18,11 @@ export interface SemanticSearchSettingsControlsProps {
     onChange: (enabled: boolean) => void;
     /** The AI provider runs remotely, so passages would leave this device. */
     remote: boolean;
+    /**
+     * The chosen model can read notes for itself in Ask (a turn with tools), so
+     * the switch covers whole notes and does not depend on search by meaning.
+     */
+    reads?: boolean;
   };
 }
 
@@ -134,18 +139,21 @@ export function SemanticSearchSettingsControls({
             <input
               type="checkbox"
               checked={aiGrounding.enabled}
-              disabled={!enabled}
               onChange={(event) => aiGrounding.onChange(event.currentTarget.checked)}
             />
             Use this workspace in AI answers
           </label>
           <p className="db-settings-hint">
-            AI actions also draw on notes in the open workspace that are close in meaning, and cite
-            them.{' '}
+            {aiGrounding.reads
+              ? 'In Ask, your AI can search and read the notes in the open workspace and propose changes for you to accept. Other AI actions draw on notes that are close in meaning, and cite them. '
+              : 'AI actions also draw on notes in the open workspace that are close in meaning, and cite them. '}
             {aiGrounding.remote
-              ? 'Your AI provider runs remotely, so those passages are sent to it.'
+              ? aiGrounding.reads
+                ? 'Your AI provider runs remotely, so the notes it reads are sent to it.'
+                : 'Your AI provider runs remotely, so those passages are sent to it.'
               : 'Your AI runs on this device, so they stay here.'}{' '}
-            Set for each workspace.
+            This permission applies to this workspace. In Ask, choose Chat only, a single open note
+            or the whole workspace for each conversation.
           </p>
         </>
       )}

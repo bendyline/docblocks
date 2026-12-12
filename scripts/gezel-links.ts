@@ -53,6 +53,11 @@ export function linkGezel(root = repoRoot, source = path.resolve(root, '../gezel
     if (current) {
       fs.mkdirSync(path.dirname(backup), { recursive: true });
       fs.renameSync(installed, backup);
+    } else if (stat(backup)) {
+      // Saved by an earlier link, before npm moved the package out of this
+      // folder (it hoists to the root when versions agree). Unlinking would
+      // put that old copy back, in front of the version npm installs now.
+      fs.rmSync(backup, { recursive: true });
     }
     try {
       fs.symlinkSync(target, installed, process.platform === 'win32' ? 'junction' : 'dir');

@@ -54,6 +54,7 @@ import {
   setTaskProperties,
   type TaskGateway,
 } from '../Tasks/task-operations.js';
+import { voiceNoteFileStem, voiceNoteMarkdown } from '@bendyline/docblocks/voice-notes';
 import type { TaskItem } from '../Tasks/task-model.js';
 import { attachmentFileName, attachmentReference, type AttachmentFile } from './attachments.js';
 
@@ -71,6 +72,7 @@ export interface PageActionHost {
   readonly documentPaths: () => readonly string[];
   readonly today: () => LocalDate;
   readonly now: () => Date;
+  readonly recycle?: (path: string) => Promise<void>;
   readonly confirmDelete: (message: string) => Promise<boolean>;
   readonly report: (kind: 'success' | 'error', message: string) => void;
   /** Something changed at `path` (a folder or file), or anywhere with none. */
@@ -87,10 +89,33 @@ export interface PageActionHost {
 
 /** A task described field by field, as Ask proposes one. */
 export interface DescribedTask {
+  readonly linkedDocument?: string;
   readonly title: string;
   readonly due?: DueValue;
   readonly category?: string;
   readonly notes?: string;
+}
+
+/** A finished recording, ready to become a voice note. */
+export interface VoiceNoteAudio {
+  readonly data: Uint8Array;
+  /** With its dot: `.m4a`, `.webm`. */
+  readonly extension: string;
+  /** When recording began, which names the note. */
+  readonly recordedAt: Date;
+  /** The note's heading. */
+  readonly heading: string;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** `20261203-140512`, local time, for the recording's own file name. */
+function recordingStamp(at: Date): string {
+  return `${at.getFullYear()}${pad2(at.getMonth() + 1)}${pad2(at.getDate())}-${pad2(
+    at.getHours(),
+  )}${pad2(at.getMinutes())}${pad2(at.getSeconds())}`;
 }
 
 /** A Markdown list item: `- `, `* `, `+ ` or `1. ` after any indent. */
@@ -144,6 +169,8 @@ export function describeActionError(error: unknown): string {
         return "DocBlocks isn't allowed to change it.";
       case 'quota-exceeded':
         return 'There is no room left to save it.';
+      case 'unavailable':
+        return "It's stored online and couldn't be downloaded. Check that you're online, then try again.";
       default:
         return 'Something went wrong. Try again.';
     }
@@ -226,15 +253,23 @@ export interface PageActions {
   /** Add a task given field by field, to the default tasks folder. Returns its path. */
   addDescribedTask(task: DescribedTask): Promise<string | null>;
   /**
-   * Save typed text as a note in the Unfiled drawer, named `title` when given.
-   * Attachments are kept beside the note and referenced after the text; with
-   * them, the text may be empty. If one cannot be stored, nothing is saved.
+   * Save typed text as a note, named `title` when given, in `folder` or else
+   * the Unfiled drawer. Attachments are kept beside the note and referenced
+   * after the text; with them, the text may be empty. If one cannot be stored,
+   * nothing is saved. A taken name gets a number: nothing is replaced.
    */
   saveNote(
     text: string,
     title?: string,
     attachments?: readonly AttachmentFile[],
+    folder?: string,
   ): Promise<string | null>;
+  /**
+   * Save a recording as a new voice note in the Unfiled drawer: the audio in
+   * the note's companion folder, and a note that names it as its narration.
+   * All or nothing. Resolves the note's path, or null when nothing was saved.
+   */
+  saveVoiceNote(audio: VoiceNoteAudio): Promise<string | null>;
   /**
    * Change an existing document, keeping a version of it first where the host
    * keeps versions. `doing` completes "Couldn't …" when it fails. Null when
@@ -247,8 +282,11 @@ export interface PageActions {
   ): Promise<{ readonly versionKept: boolean } | null>;
   /** The Unfiled drawer's path, setting it up without a word if there is none. */
   ensureUnfiled(): Promise<string | null>;
-  /** Move a document (with what belongs to it) into `folder`. */
-  fileTo(path: string, folder: string): Promise<void>;
+  /**
+   * Move a document (with what belongs to it) into `folder`. Resolves with
+   * where it landed, or null when it did not move.
+   */
+  fileTo(path: string, folder: string): Promise<string | null>;
   /** Move a note into the default tasks folder, which makes it a task. */
   makeTask(path: string): Promise<void>;
   remove(path: string): Promise<void>;
@@ -643,11 +681,22 @@ export function createPageActions(host: PageActionHost): PageActions {
       if (!title) return null;
       try {
         const folder = await tasksFolderForNewTask();
+        const link = task.linkedDocument
+          ? '[Open source document](/' +
+            parseWorkspacePath(task.linkedDocument)
+              .split('/')
+              .map((segment) =>
+                encodeURIComponent(segment).replace(/\(/g, '%28').replace(/\)/g, '%29'),
+              )
+              .join('/') +
+            ')'
+          : '';
+        const body = [task.notes?.trim(), link].filter(Boolean).join('\n\n');
         const path = await createTask(host.gateway, folder, {
           title,
           ...(task.due ? { due: task.due } : {}),
           ...(task.category ? { category: task.category } : {}),
-          ...(task.notes ? { body: `${task.notes.trim()}\n` } : {}),
+          ...(body ? { body: `${body}\n` } : {}),
         });
         host.changed(path);
         return path;
@@ -678,12 +727,12 @@ export function createPageActions(host: PageActionHost): PageActions {
       }
     },
 
-    async saveNote(text, title, attachments = []) {
+    async saveNote(text, title, attachments = [], folder) {
       const body = text.trim();
       if (!body && attachments.length === 0) return null;
       let stored: Awaited<ReturnType<typeof storeAttachments>> | null = null;
       try {
-        const root = await setUpFolder('unfiled', true);
+        const root = folder ? parseWorkspacePath(folder) : await setUpFolder('unfiled', true);
         const name =
           title?.trim() ||
           noteTitleFor(body) ||
@@ -698,6 +747,32 @@ export function createPageActions(host: PageActionHost): PageActions {
       } catch (error: unknown) {
         if (stored) await discard(stored.written);
         failed('save that note', error);
+        return null;
+      }
+    },
+
+    async saveVoiceNote(audio) {
+      if (audio.data.byteLength === 0) return null;
+      let written: WorkspacePath | null = null;
+      try {
+        const root = await setUpFolder('unfiled', true);
+        const path = await freeFilePath(root, `${voiceNoteFileStem(audio.recordedAt)}.md`);
+        const companion = parseWorkspacePath(documentCompanionPath(path));
+        const folder = workspacePathJoin(companion, 'audio');
+        const fileName = await writeFreeFile(
+          folder,
+          `voice-note-${recordingStamp(audio.recordedAt)}${audio.extension}`,
+          audio.data,
+        );
+        written = workspacePathJoin(folder, fileName);
+        const src = `${workspacePathBasename(companion)}/audio/${fileName}`;
+        await host.gateway.create(path, voiceNoteMarkdown(audio.heading, src));
+        host.changed(path);
+        host.report('success', `Saved to ${displayFolder(root)}.`);
+        return path;
+      } catch (error: unknown) {
+        if (written) await discard([written]);
+        failed('save that voice note', error);
         return null;
       }
     },
@@ -722,8 +797,10 @@ export function createPageActions(host: PageActionHost): PageActions {
           'success',
           `Moved ${quoted(titleOfFileName(from))} to ${displayFolder(folder)}.`,
         );
+        return to;
       } catch (error: unknown) {
         failed(`move ${quoted(titleOfFileName(from))}`, error);
+        return null;
       }
     },
 
@@ -751,8 +828,20 @@ export function createPageActions(host: PageActionHost): PageActions {
     async remove(path) {
       const target = parseWorkspacePath(path);
       const name = workspacePathBasename(target);
-      if (!(await host.confirmDelete(`Delete ${quoted(name)}? This cannot be undone.`))) return;
+      if (
+        !(await host.confirmDelete(
+          host.recycle
+            ? 'Move ' + quoted(name) + ' to Recently deleted?'
+            : `Delete ${quoted(name)}? This cannot be undone.`,
+        ))
+      )
+        return;
       try {
+        if (host.recycle) {
+          await host.recycle(target);
+          host.changed(target);
+          return;
+        }
         await host.storage.remove(target, { missing: 'ignore' });
         const companion = target.replace(/\.[^./]+$/, '_files');
         if (companion !== target) {

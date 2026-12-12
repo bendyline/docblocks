@@ -126,7 +126,7 @@ async function pairWithGezel(window: Page, fake: FakeGezel): Promise<void> {
   const optIn = section.getByRole('checkbox', { name: 'Use AI features' });
   await expect(optIn).toBeVisible({ timeout: 60_000 });
   await optIn.check();
-  const connect = section.getByRole('button', { name: 'Connect Gezel app…' });
+  const connect = section.getByRole('button', { name: 'Connect to Gezel' });
   await expect(connect).toBeVisible({ timeout: 60_000 });
   // Nothing registers with the installed Gezel until the person asks.
   expect(fake.registrations).toBe(0);
@@ -656,6 +656,7 @@ test('Ask answers from notes, opens the note an answer cites, and saves the chat
 
       await openAiMenuItem(window, 'Ask AI…');
       const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
+      await panel.getByRole('combobox', { name: 'Ask sources' }).selectOption('workspace');
       await panel.getByRole('textbox', { name: 'Message' }).fill('What helped the insects?');
       await panel.getByRole('button', { name: 'Ask', exact: true }).click();
       await expect(panel.locator('.db-ai-ask-answer')).toContainText('Neem oil helped', {
@@ -751,6 +752,123 @@ test('Ask answers from notes, opens the note an answer cites, and saves the chat
         'aria-current',
         'page',
       );
+    },
+  );
+});
+
+test('Ask reads a note for itself and proposes an edit that Accept writes', async ({
+  launchApp,
+  workspaceDir,
+  gezelHome,
+}) => {
+  test.skip(Boolean(upstream), 'The turn is scripted.');
+  test.setTimeout(180_000);
+  const todo = path.join(workspaceDir, 'Gezel Todo.md');
+  const before = '# Gezel Todo\n\n- [ ] Format search results\n- [ ] Rename files\n';
+  fs.writeFileSync(todo, before, 'utf8');
+  await withConnectedEditor(
+    launchApp,
+    workspaceDir,
+    gezelHome,
+    {
+      turns: {
+        steps: [
+          { name: 'read_note', arguments: { path: 'Gezel Todo' } },
+          {
+            name: 'edit_note',
+            arguments: {
+              path: 'Gezel Todo',
+              edits: [
+                {
+                  find: '- [ ] Format search results',
+                  replace: '- [x] Format search results',
+                },
+              ],
+            },
+          },
+        ],
+        reply: 'I proposed ticking off the formatting item [1].',
+      },
+    },
+    async ({ window, fake }) => {
+      // The model finds notes through the workspace index, so wait for it to have read them.
+      await window.locator('.db-app-menu-btn').click();
+      await window.getByRole('menuitem', { name: 'Settings' }).click();
+      const settings = window.getByRole('dialog', { name: 'Settings' });
+      await settings.getByRole('tab', { name: 'Search', exact: true }).click();
+      await expect(settings.getByTestId('semantic-search-coverage')).toContainText('ready:', {
+        timeout: 60_000,
+      });
+      // With tool turns the switch covers whole notes, and says so.
+      await expect(
+        settings.getByRole('checkbox', { name: 'Use this workspace in AI answers' }),
+      ).toBeChecked();
+      await expect(settings).toContainText('propose changes for you to accept');
+      await window.keyboard.press('Escape');
+      await expect(settings).toBeHidden();
+
+      await openAiMenuItem(window, 'Ask AI…');
+      const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
+      await panel.getByRole('combobox', { name: 'Ask sources' }).selectOption('workspace');
+      await panel
+        .getByRole('textbox', { name: 'Message' })
+        .fill('Tick off formatting on my Gezel todo list');
+      await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+      await expect(panel.locator('.db-ai-ask-answer')).toContainText('I proposed ticking off', {
+        timeout: ANSWER_TIMEOUT_MS,
+      });
+
+      // The model looked for itself: a turn with DocBlocks' tools, no plain chat.
+      expect(fake.chats).toHaveLength(0);
+      expect(fake.turns).toHaveLength(1);
+      const sent = fake.turns[0]!;
+      expect(sent.authorization).toBe(`Bearer ${FAKE_GEZEL_TOKEN}`);
+      expect(sent.request.input).toBe('Tick off formatting on my Gezel todo list');
+      expect((sent.request.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(['read_note', 'search_notes', 'edit_note', 'create_note']),
+      );
+      // It was shown the note's own Markdown, checkboxes and all, with line numbers.
+      expect(sent.results[0]).toMatchObject({ name: 'read_note', isError: false });
+      expect(sent.results[0]!.content).toContain('3: - [ ] Format search results');
+      expect(sent.results[1]).toMatchObject({ name: 'edit_note', isError: false });
+      expect(sent.results[1]!.content).toContain('Nothing is changed until the person accepts');
+
+      // What it did is listed, and the edit is one card with a diff. Nothing is written yet.
+      await expect(panel.locator('.db-ai-ask-steps summary')).toHaveText('Read 1 note');
+      const card = panel.locator('.db-ai-proposal');
+      await expect(card).toHaveCount(1);
+      await expect(card.locator('.db-ai-proposal-what')).toHaveText('Change “Gezel Todo”');
+      await expect(card.locator('.db-ai-diff-row[data-kind="removed"]')).toContainText(
+        '- [ ] Format search results',
+      );
+      await expect(card.locator('.db-ai-diff-row[data-kind="added"]')).toContainText(
+        '- [x] Format search results',
+      );
+      expect(readDocument(todo)).toBe(before);
+      await test.info().attach('Ask proposes a change', {
+        body: await window.screenshot({ path: test.info().outputPath('ask-change.png') }),
+        contentType: 'image/png',
+      });
+
+      await card.getByRole('button', { name: 'Accept', exact: true }).click();
+      await expect(card).toHaveAttribute('data-state', 'accepted', { timeout: 30_000 });
+      await expect
+        .poll(() => readDocument(todo), { timeout: 30_000 })
+        .toBe(before.replace('[ ] Format', '[x] Format'));
+      // The earlier text is kept as a version beside the note.
+      await expect(card).toContainText('The earlier text is kept in Versions.');
+
+      // The saved chat records the answer and what was accepted.
+      const saved = path.join(
+        workspaceDir,
+        'Chats',
+        'Tick off formatting on my Gezel todo list.md',
+      );
+      await expect
+        .poll(() => (fs.existsSync(saved) ? fs.readFileSync(saved, 'utf8') : ''), {
+          timeout: 30_000,
+        })
+        .toContain('Accepted: changed [Gezel Todo](../Gezel%20Todo.md).');
     },
   );
 });
@@ -1131,6 +1249,92 @@ test('Diagram this… draws the selected text and inserts it after it, one undo 
 
       await undo(window, editor);
       await expect.poll(() => diagramCount(file)).toBe(0);
+    },
+  );
+});
+
+const TABLE_DOCUMENT = [
+  '# Model results',
+  '',
+  'Bigger models scored higher this round.',
+  '',
+  '## Scores',
+  '',
+  '| Model | Docbench | Review | Writing |',
+  '| --- | --: | --: | --: |',
+  '| Alpha 5 | 88.0 | 85 | 90 |',
+  '| Beta 2 Mini | 85.0 | 78 | 90 |',
+  '| Gamma 27B | 82.0 | 71 | 88 |',
+  '| Delta 4B | 75.7 | 56 | 86 |',
+  '| Echo X2 | 66.4 | 31 | 84 |',
+  '',
+  'Each model ran every task three times.',
+  '',
+  '## Notes',
+  '',
+  'Scores are out of 100.',
+  '',
+].join('\n');
+
+test('Analyze table… suggests charts and findings for a right-clicked table and inserts them, one undo step', async ({
+  launchApp,
+  workspaceDir,
+  gezelHome,
+}) => {
+  test.setTimeout(upstream ? 600_000 : 180_000);
+  await withConnectedEditor(
+    launchApp,
+    workspaceDir,
+    gezelHome,
+    {
+      ...(upstream ? { upstream } : {}),
+      document: TABLE_DOCUMENT,
+      readyText: 'Bigger models scored higher',
+    },
+    async ({ window, editor, file }) => {
+      // A right-click outside any table offers no analysis.
+      await editor
+        .locator('p', { hasText: 'Bigger models scored higher' })
+        .click({ button: 'right' });
+      const menu = window.getByRole('menu', { name: 'Editor actions' });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: 'Analyze table…' })).toHaveCount(0);
+      await window.keyboard.press('Escape');
+
+      await editor.locator('td', { hasText: 'Gamma 27B' }).click({ button: 'right' });
+      await menu.getByRole('menuitem', { name: 'Analyze table…' }).click();
+
+      const dialog = window.getByRole('dialog', { name: 'Analyze table' });
+      await expect(dialog).toContainText('The table in “Scores”, 5 rows and 4 columns.');
+      // The picked chart arrives ticked and previewed; the finding waits to be ticked.
+      await expect(
+        dialog.locator('.db-ai-chart-gallery .db-ai-diagram-preview').first(),
+      ).toBeVisible({
+        timeout: ANSWER_TIMEOUT_MS,
+      });
+      const finding = dialog.locator('.db-ai-finding').first();
+      await expect(finding).toBeVisible({ timeout: ANSWER_TIMEOUT_MS });
+      await expect(finding.locator('input')).not.toBeChecked();
+      await finding.click();
+      const insert = dialog.getByRole('button', { name: 'Insert 1 chart and 1 finding' });
+      await expect(insert).toBeEnabled();
+      await insert.click();
+      await expect(dialog).toBeHidden();
+
+      await expect.poll(() => readDocument(file)).toContain('data=#scores');
+      const text = readDocument(file);
+      expect(text).toContain('## Scores {#scores}');
+      // The finding goes right after the table; the chart at the end of its section.
+      const findingAt = text.indexOf('\n- The ');
+      expect(findingAt).toBeGreaterThan(text.indexOf('| Echo X2 |'));
+      expect(findingAt).toBeLessThan(text.indexOf('Each model ran every task'));
+      const chartAt = text.indexOf('data=#scores');
+      expect(chartAt).toBeGreaterThan(text.indexOf('Each model ran every task'));
+      expect(chartAt).toBeLessThan(text.indexOf('## Notes'));
+
+      await undo(window, editor);
+      await expect.poll(() => readDocument(file)).not.toContain('data=#scores');
+      expect(readDocument(file)).not.toContain('\n- The ');
     },
   );
 });

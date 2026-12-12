@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLatestCallback } from '../hooks/useLatestCallback.js';
 import { MoreIcon, PinIcon } from '../icons.js';
 import {
   pinnedDocumentDisplayPath,
@@ -52,19 +53,19 @@ function PinnedDocumentRow({
   const displayPath = pinnedDocumentDisplayPath(pinnedDocument);
   const hasActions = Boolean(onUnpin || onRename || onDelete);
 
-  const closeMenu = useCallback((returnFocus: boolean) => {
+  const closeMenu = useLatestCallback((returnFocus: boolean) => {
     setShowContext(false);
     keyboardMenuRef.current = false;
     if (returnFocus) selectRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const openMenuAt = useCallback((x: number, y: number, keyboard: boolean) => {
+  const openMenuAt = useLatestCallback((x: number, y: number, keyboard: boolean) => {
     keyboardMenuRef.current = keyboard;
     setContextPos({ x, y });
     setShowContext(true);
   }, []);
 
-  const handleContextMenu = useCallback(
+  const handleContextMenu = useLatestCallback(
     (event: React.MouseEvent) => {
       if (!hasActions) return;
       event.preventDefault();
@@ -74,7 +75,7 @@ function PinnedDocumentRow({
     [hasActions, openMenuAt],
   );
 
-  const handleMoreClick = useCallback(
+  const handleMoreClick = useLatestCallback(
     (event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -84,18 +85,18 @@ function PinnedDocumentRow({
     [openMenuAt],
   );
 
-  const openMenuByKeyboard = useCallback(() => {
+  const openMenuByKeyboard = useLatestCallback(() => {
     if (!hasActions) return;
     const rect = selectRef.current?.getBoundingClientRect();
     openMenuAt(rect ? rect.left + 16 : 0, rect ? rect.bottom : 0, true);
   }, [hasActions, openMenuAt]);
 
-  const menuItems = useCallback(
+  const menuItems = useLatestCallback(
     () => [...(contextRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])],
     [],
   );
 
-  const focusMenuItem = useCallback(
+  const focusMenuItem = useLatestCallback(
     (index: number) => {
       const items = menuItems();
       if (items.length === 0) return;
@@ -105,7 +106,7 @@ function PinnedDocumentRow({
     [menuItems],
   );
 
-  const handleMenuKeyDown = useCallback(
+  const handleMenuKeyDown = useLatestCallback(
     (event: React.KeyboardEvent) => {
       if (event.key === 'Escape' || event.key === 'Tab') {
         event.preventDefault();
@@ -139,7 +140,7 @@ function PinnedDocumentRow({
     [closeMenu, focusMenuItem, menuItems],
   );
 
-  const runAction = useCallback(
+  const runAction = useLatestCallback(
     async (action: PinnedDocumentAction | undefined, fallbackMessage: string) => {
       closeMenu(false);
       setActionError(null);

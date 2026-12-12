@@ -53,6 +53,7 @@ export interface WorkspaceSearchScope {
 }
 
 export interface WorkspaceSearchPanelProps {
+  readonly inline?: boolean;
   readonly index: WorkspaceIndex | null;
   readonly status: WorkspaceIndexStatus;
   readonly hidden: boolean;
@@ -236,6 +237,7 @@ function folderOf(path: string): string {
 }
 
 export function WorkspaceSearchPanel({
+  inline = false,
   index,
   status,
   hidden,
@@ -454,84 +456,88 @@ export function WorkspaceSearchPanel({
       data-search-scope={searchAll ? 'all' : 'workspace'}
       data-index-persistence={status.persistence ?? 'memory'}
     >
-      <div className="db-explorer-toolbar">
-        <span className="db-explorer-title">Search</span>
-        <div className="db-explorer-actions">
-          <button
-            type="button"
-            className="db-explorer-btn"
-            onClick={onShowFiles}
-            title="Show files"
-            aria-label="Show files"
-          >
-            <FilesIcon />
-          </button>
-        </div>
-      </div>
-      <div className="db-search-form" role="search">
-        <input
-          ref={inputRef}
-          className="db-search-input"
-          type="search"
-          aria-label={searchLabel}
-          placeholder={searchAll ? 'Search all workspaces' : 'Search'}
-          spellCheck={false}
-          value={text}
-          onChange={(event) => store.set(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown' && rows[0]) {
-              event.preventDefault();
-              focusRow(rows[0].key);
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="db-search-toggle"
-          aria-pressed={matchCase}
-          aria-label="Match case"
-          title="Match case"
-          disabled={mode === 'ranked'}
-          onClick={() => setMatchCase((value) => !value)}
-        >
-          Aa
-        </button>
-        <button
-          type="button"
-          className="db-search-toggle db-search-toggle--word"
-          aria-pressed={wholeWord}
-          aria-label="Match whole word"
-          title="Match whole word"
-          disabled={mode === 'ranked'}
-          onClick={() => setWholeWord((value) => !value)}
-        >
-          ab
-        </button>
-        {status.ranked === true && (
-          <button
-            type="button"
-            className="db-search-toggle db-search-toggle--ranked"
-            aria-pressed={mode === 'ranked'}
-            aria-label="Best matches"
-            title="Best matches: the passages that best fit your words, wherever they are"
-            onClick={() => setBestMatches((value) => !value)}
-          >
-            ≈
-          </button>
-        )}
-        {scope && scope.others.length > 0 && (
-          <button
-            type="button"
-            className="db-search-toggle db-search-toggle--scope"
-            aria-pressed={scope.all}
-            aria-label="All workspaces"
-            title="All workspaces: search every workspace on this device, not only the open one"
-            onClick={() => scope.onAllChange(!scope.all)}
-          >
-            <AllWorkspacesIcon />
-          </button>
-        )}
-      </div>
+      {!inline && (
+        <>
+          <div className="db-explorer-toolbar">
+            <span className="db-explorer-title">Search</span>
+            <div className="db-explorer-actions">
+              <button
+                type="button"
+                className="db-explorer-btn"
+                onClick={onShowFiles}
+                title="Show files"
+                aria-label="Show files"
+              >
+                <FilesIcon />
+              </button>
+            </div>
+          </div>
+          <div className="db-search-form" role="search">
+            <input
+              ref={inputRef}
+              className="db-search-input"
+              type="search"
+              aria-label={searchLabel}
+              placeholder={searchAll ? 'Search all workspaces' : 'Search'}
+              spellCheck={false}
+              value={text}
+              onChange={(event) => store.set(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown' && rows[0]) {
+                  event.preventDefault();
+                  focusRow(rows[0].key);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="db-search-toggle"
+              aria-pressed={matchCase}
+              aria-label="Match case"
+              title="Match case"
+              disabled={mode === 'ranked'}
+              onClick={() => setMatchCase((value) => !value)}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              className="db-search-toggle db-search-toggle--word"
+              aria-pressed={wholeWord}
+              aria-label="Match whole word"
+              title="Match whole word"
+              disabled={mode === 'ranked'}
+              onClick={() => setWholeWord((value) => !value)}
+            >
+              ab
+            </button>
+            {status.ranked === true && (
+              <button
+                type="button"
+                className="db-search-toggle db-search-toggle--ranked"
+                aria-pressed={mode === 'ranked'}
+                aria-label="Best matches"
+                title="Best matches: the passages that best fit your words, wherever they are"
+                onClick={() => setBestMatches((value) => !value)}
+              >
+                ≈
+              </button>
+            )}
+            {scope && scope.others.length > 0 && (
+              <button
+                type="button"
+                className="db-search-toggle db-search-toggle--scope"
+                aria-pressed={scope.all}
+                aria-label="All workspaces"
+                title="All workspaces: search every workspace on this device, not only the open one"
+                onClick={() => scope.onAllChange(!scope.all)}
+              >
+                <AllWorkspacesIcon />
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <p className="db-search-status" role="status">
         {searchAll
           ? allStatusText(sources, states, text, mode)
@@ -614,7 +620,14 @@ export function WorkspaceSearchPanel({
                 <span className="db-search-document-title">
                   <HighlightedText text={document.title} ranges={document.titleRanges} />
                 </span>
-                <span className="db-search-document-path">{folderOf(document.path)}</span>
+                <span className="db-search-document-path">
+                  {document.path
+                    .split('/')
+                    .pop()
+                    ?.replace(/\.[^.]+$/, '') === document.title
+                    ? folderOf(document.path)
+                    : document.path}
+                </span>
                 {document.matchCount > 0 && (
                   <span
                     className="db-search-count"

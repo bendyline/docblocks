@@ -17,7 +17,7 @@ export interface ShareDialogProps {
 }
 
 const MODES: ReadonlyArray<{ value: SharedDocumentMode | ''; label: string }> = [
-  { value: '', label: 'Write (no default)' },
+  { value: '', label: 'Read (default)' },
   { value: 'slideshow', label: 'Slideshow' },
   { value: 'video', label: 'Video' },
   { value: 'page', label: 'Page' },
@@ -214,7 +214,8 @@ export function ShareDialog({
           ))}
         </select>
         <span className="db-export-hint">
-          Without a default, the copied document opens in Write. Other choices open directly in Use.
+          Recipients can read this snapshot and save their own copy to edit. Later changes stay
+          separate.
         </span>
       </div>
 

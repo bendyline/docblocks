@@ -20,6 +20,24 @@ export function isDocumentMediaPath(path: string): boolean {
   return /^(?:image|audio|video)\//.test(guessMimeType(path));
 }
 
+/** Squisq's word-timing sidecar for a narration or clip: `<audio>.timing.json`. */
+export const MEDIA_TIMING_SUFFIX = '.timing.json';
+
+/**
+ * True for an audio or video file's timing sidecar (`take.webm.timing.json`).
+ * Narration is timed by it, so whatever may read a clip from beside a
+ * document may read its timings too; any other JSON stays out of reach.
+ */
+export function isMediaTimingPath(path: string): boolean {
+  if (!path.endsWith(MEDIA_TIMING_SUFFIX)) return false;
+  return /^(?:audio|video)\//.test(guessMimeType(path.slice(0, -MEDIA_TIMING_SUFFIX.length)));
+}
+
+/** A media file, or an audio or video file's timing sidecar. */
+export function isDocumentMediaOrTimingPath(path: string): boolean {
+  return isDocumentMediaPath(path) || isMediaTimingPath(path);
+}
+
 /**
  * Resolve a Markdown media reference against the folder that holds the
  * document. Returns the root-relative path, or null when the reference is not

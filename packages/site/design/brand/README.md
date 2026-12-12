@@ -20,9 +20,13 @@ parameter change, not hand-editing of paths or pixels.
 | `docblk.svg`            | The `DOC B.LK` lockup for docb.lk — the period is part of the address                  |
 | `og-paper.png`          | The OG card's paper, with the old wordmark removed from `../ogbase.png`                |
 
-The shipped wordmarks are written straight to their surfaces:
-`public/_res/siteimages/docblocks.svg` and `docblocks-dark.svg` for the site,
-marketing pages and mobile, and copies in `packages/desktop/renderer/`.
+The shipped art is written straight to its surfaces. The wordmarks,
+`public/_res/siteimages/docblocks.svg` and `docblocks-dark.svg`, head the
+product pages and feed the OG card. The app menu and the site's boot splash
+show only the app icon's D instead, to save width: `docblocks-mark.svg` and
+`docblocks-mark-dark.svg`, transparent and in the wordmarks' paints, in
+`public/_res/siteimages/` for the site and mobile, with copies in
+`packages/desktop/renderer/`.
 
 The wordmark is always one line, `DOCBLOCKS`. It is the trademark specimen,
 and the USPTO reads a stacked `DOC` / `BLOCKS` lockup as two words. For the

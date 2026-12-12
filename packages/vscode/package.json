@@ -1,7 +1,7 @@
 {
   "name": "docblocks-vscode",
   "displayName": "DocBlocks: Visual Markdown Editor",
-  "description": "Edit Markdown visually: rich writing, tables, charts, and diagrams, slideshow previews, and export to Word, PDF, and PowerPoint. Your files stay plain Markdown.",
+  "description": "Edit Markdown visually: rich writing, tables, charts, and diagrams, slideshow previews, and export to .docx, PDF, and .pptx. Your files stay plain Markdown.",
   "icon": "resources/extension-icon.png",
   "galleryBanner": {
     "color": "#231F18",
@@ -27,8 +27,7 @@
   },
   "categories": [
     "Visualization",
-    "Other",
-    "AI"
+    "Other"
   ],
   "keywords": [
     "markdown",
@@ -52,7 +51,6 @@
     "notes",
     "writing",
     "documentation",
-    "mcp",
     "cli"
   ],
   "main": "./dist/extension.js",
@@ -238,15 +236,16 @@
   "dependencies": {
     "@bendyline/docblocks": "*",
     "@bendyline/docblocks-react": "*",
-    "@bendyline/squisq": "2.14.7",
-    "@bendyline/squisq-editor-react": "2.14.7",
-    "@bendyline/squisq-formats": "2.8.30",
-    "@bendyline/squisq-react": "2.12.41",
+    "@bendyline/squisq": "2.14.10",
+    "@bendyline/squisq-editor-react": "2.14.10",
+    "@bendyline/squisq-formats": "2.8.33",
+    "@bendyline/squisq-react": "2.12.44",
     "@ironcalc/wasm": "0.8.4",
     "harper.js": "2.7.0",
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
+    "@bendyline/squisq-video-react": "2.5.47",
     "@types/vscode": "1.85.0",
     "@vitejs/plugin-react": "4.7.0",
     "@vscode/test-electron": "3.0.0",
@@ -257,6 +256,6 @@
     "react-dom": "18.3.1",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
-    "vite": "6.4.3"
+    "vite": "6.4.6"
   }
 }

@@ -14,7 +14,9 @@ import {
   isBoundedString,
   providerModelDocbench,
   providerModelIsSystem,
+  providerModelLaunchWindow,
   providerModelRanking,
+  providerModelToolTurns,
   sortModelDownloads,
 } from '@bendyline/docblocks/host';
 import type {
@@ -45,6 +47,10 @@ export interface ProviderModelEntry {
    */
   readonly fit?: unknown;
   readonly recommendation?: unknown;
+  /** Whether the provider can run a tool turn on this model. Unknown until read. */
+  readonly tool_loop?: unknown;
+  /** The window the model runs with on this machine, in tokens. */
+  readonly launch_context_window?: unknown;
   /**
    * The model's measured docbench result (DocBlocks' own work, 0–100), and
    * Gezel's ranking of the downloadable models by it among those that fit.
@@ -112,8 +118,7 @@ function labelFor(entry: ProviderModelEntry): string {
   return provider && model ? `${model} · ${provider}` : entry.id;
 }
 
-function contextWindowOf(entry: ProviderModelEntry): number | null {
-  const value = entry.context_window;
+function tokenWindow(value: unknown): number | null {
   return typeof value === 'number' &&
     Number.isInteger(value) &&
     value > 0 &&
@@ -122,12 +127,25 @@ function contextWindowOf(entry: ProviderModelEntry): number | null {
     : null;
 }
 
+function contextWindowOf(entry: ProviderModelEntry): number | null {
+  return tokenWindow(entry.context_window);
+}
+
 /**
  * Keep every entry that can cross the wire, in provider order, deduplicated
  * and capped. Exactly one entry is marked default when the list is non-empty:
  * the provider's fallback, or the first entry when it names none.
  */
-export function toAiModelList(entries: readonly ProviderModelEntry[]): AiModelInfo[] {
+export function toAiModelList(
+  entries: readonly ProviderModelEntry[],
+  options: {
+    /**
+     * False when this connection cannot run a tool turn, whatever the provider
+     * says its models can do. No model then offers one.
+     */
+    readonly toolTurns?: boolean;
+  } = {},
+): AiModelInfo[] {
   const seen = new Set<string>();
   const accepted: Array<{ entry: ProviderModelEntry; label: string }> = [];
   for (const entry of entries) {
@@ -156,6 +174,8 @@ export function toAiModelList(entries: readonly ProviderModelEntry[]): AiModelIn
       isDefault: index === defaultIndex,
       ...docbenchOf(entry),
       ...(providerModelIsSystem(entry) ? { system: true } : {}),
+      ...(options.toolTurns === false ? {} : providerModelToolTurns(entry)),
+      ...providerModelLaunchWindow(entry),
       ...(entry.availability === 'unavailable'
         ? {
             availability: 'unavailable' as const,

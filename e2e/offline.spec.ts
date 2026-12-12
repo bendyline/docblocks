@@ -334,10 +334,10 @@ test.describe('DocBlocks offline (PWA)', () => {
         /\/assets\/fa-solid-900-[\w-]+\.otf$/.test(new URL(url).pathname),
       ),
     ).toBeTruthy();
-    // Both wordmarks: the boot splash and app menu pick one by color scheme.
-    for (const wordmark of ['docblocks.svg', 'docblocks-dark.svg']) {
+    // Both hull-D marks: the boot splash and app menu pick one by color scheme.
+    for (const mark of ['docblocks-mark.svg', 'docblocks-mark-dark.svg']) {
       expect(
-        precachedUrls.some((url) => new URL(url).pathname === `/_res/siteimages/${wordmark}`),
+        precachedUrls.some((url) => new URL(url).pathname === `/_res/siteimages/${mark}`),
       ).toBeTruthy();
     }
 

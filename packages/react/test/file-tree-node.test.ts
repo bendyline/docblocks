@@ -188,7 +188,7 @@ describe('FileTreeNode destructive confirmation', () => {
       await act(async () => more!.click());
       await act(async () => clickContextItem('Delete'));
       expect(asked).to.deep.equal([
-        'Delete the document "draft.md"? Its 2 other versions to review will be deleted too. This cannot be undone.',
+        'Delete the document "draft.md"? Its 2 other versions to review will be deleted too. Any associated attachments will also be deleted. Back up the folder first if you need a copy. This cannot be undone.',
       ]);
     } finally {
       await act(async () => root.unmount());

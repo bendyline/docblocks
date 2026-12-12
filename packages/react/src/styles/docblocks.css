@@ -28,13 +28,15 @@
      Grotesk — the sans docblocks.com is set in — so the app and the site
      read as one product and the chrome renders identically on every OS.
      Settings > Appearance > Interface font > System swaps it for the
-     platform's own face (the block below). */
+     platform's own face (the block below).
+     It is the chrome's only face. Counts, dates and section labels set
+     themselves apart by size, weight and color, not by a monospace; mono is
+     kept for content the person reads as source, such as diffs, Markdown
+     and one-time codes. Hanken Grotesk's default figures are already
+     tabular, so counts do not jitter as they change. */
   --db-ui-font:
     'DocBlocks Fixed UI', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, sans-serif;
-  /* Metadata face: counts, timestamps, version strings, section labels. A
-     small mono sets what you read apart from what you act on. */
-  --db-meta-font: 'Inconsolata', ui-monospace, SFMono-Regular, Consolas, monospace;
   /* Squisq's chrome reads `--squisq-ux-font` with a `system-ui` fallback, the
      same bridge shape as the `--squisq-*` color tokens further down. Binding
      it carries the chrome face into the editor toolbar, menus and dialogs.
@@ -181,15 +183,13 @@
    surface already ships for the document theme of that name, redeclared over
    the full 100-900 range so the chrome's 400/500/600/650/700 weights render
    exactly. This block is the opt-out for anyone who wants DocBlocks to look
-   native: the platform UI face, and the platform mono for metadata, so the
-   chrome fetches nothing. Bound on the root, not only the shell, because
-   Squisq portals its menus onto <body>. */
+   native: the platform UI face, so the chrome fetches nothing. Bound on the
+   root, not only the shell, because Squisq portals its menus onto <body>. */
 :root[data-db-interface-font='system'],
 :root[data-db-interface-font='system'] .db-shell {
   --db-ui-font:
     system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
-  --db-meta-font: ui-monospace, SFMono-Regular, Consolas, monospace;
   --squisq-ux-font: var(--db-ui-font);
 }
 
@@ -437,12 +437,9 @@
 }
 
 .db-explorer-title {
-  font-family: var(--db-meta-font);
-  font-weight: 500;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--db-text-muted);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--db-text-secondary);
 }
 
 /* The heading is the workspace's name, which can be long: it gives way to the
@@ -1067,12 +1064,19 @@
   opacity: 0.65;
 }
 
-/* What a non-Markdown type means: written in Markdown, saved as that format. */
-.db-new-item-hint {
+/* What a non-Markdown type means: written in Markdown, saved as that format.
+   And which folder the new item goes in, when it is not the top. */
+.db-new-item-hint,
+.db-new-item-place {
   margin: 4px 8px 0;
   color: var(--db-text-muted);
   font-size: 12px;
   line-height: 1.35;
+}
+
+.db-new-item-place-name {
+  color: var(--db-text);
+  overflow-wrap: anywhere;
 }
 
 /* ── Tree ────────────────────────────────────────────────────── */
@@ -1265,7 +1269,6 @@
   margin-left: 8px;
   overflow: hidden;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -1723,21 +1726,20 @@
   background: var(--db-bg-hover);
 }
 
-/* The wordmark is one line (DOCBLOCKS, never a stacked DOC / BLOCKS: that is
-   the trademark). At 11px its letters match the old two-line mark's at 20px;
-   behind the macOS window buttons in a 320px sidebar, five places beside it
-   narrow to about 21px rather than overflow. The margin keeps the menu button
-   the height the 20px mark gave it. */
+/* The mark is the app icon's hull D alone, on a transparent ground: a quarter
+   of the width the one-line DOCBLOCKS wordmark took, which stays the
+   trademark on the product pages. The margin keeps the menu button the height
+   a 20px mark gives it. */
 .db-app-menu-logo {
-  height: 11px;
-  width: auto;
-  margin-block: 4.5px;
+  width: 18px;
+  height: 18px;
+  margin-block: 1px;
   display: block;
 }
 
-/* Hosts pass a light and a dark wordmark; the shell shows the one drawn for
-   its resolved appearance. The dark one has its own hull paint (white faces,
-   tan shade), which an inverted light logo can't reproduce. */
+/* Hosts pass a light and a dark mark; the shell shows the one drawn for its
+   resolved appearance. The dark one has its own hull paint (white face, tan
+   shade), which an inverted light mark can't reproduce. */
 .db-app-menu-logo--dark,
 .db-shell[data-theme='dark'] .db-app-menu-logo--light {
   display: none;
@@ -1745,12 +1747,6 @@
 
 .db-shell[data-theme='dark'] .db-app-menu-logo--dark {
   display: block;
-}
-
-/* A host with only one logo gets it inverted in dark mode — fine for a flat
-   black-on-transparent mark, the case this fallback exists for. */
-.db-shell[data-theme='dark'] .db-app-menu-logo--invert {
-  filter: invert(1) brightness(0.88) sepia(0.15);
 }
 
 .db-app-menu-caret {
@@ -2227,8 +2223,9 @@ body.db-resizing-sidebar * {
    text in the bar then sits the same everywhere. */
 .db-shell .squisq-status-bar {
   line-height: 16px;
-  font-family: var(--db-meta-font);
+  font-family: var(--db-ui-font);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .db-shell-sidebar-footer {
@@ -2430,8 +2427,15 @@ body.db-resizing-sidebar * {
    view options, Find) and the document actions (settings through Export) at
    its right; Squisq's formatting actions fill whatever width is left over and
    spill the remainder into its measured More menu, and on a phone the
-   document actions fold into their own Document actions menu. */
+   document actions fold into their own Document actions menu.
+
+   The toolbar is the containing block the menu buttons below hang their
+   dropdowns from. Squisq leaves it unpositioned, and without this the AI,
+   read-aloud and Export menus hung from the editor area instead and opened
+   below the bottom of the screen: on every tablet, and on a phone whenever
+   the document actions sat unfolded on the row. */
 .db-shell--mobile .squisq-toolbar {
+  position: relative;
   min-height: 88px;
   flex-wrap: wrap;
   align-content: stretch;
@@ -2898,11 +2902,8 @@ body.db-resizing-sidebar * {
 .db-workspace-empty-recent-title {
   margin: 0;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 /* Recent document cards: one per document, two lines. The title and when it
@@ -2977,7 +2978,6 @@ body.db-resizing-sidebar * {
 .db-recent-card-path {
   grid-area: path;
   color: var(--db-text-muted);
-  font-family: var(--db-meta-font);
   font-size: 12px;
 }
 
@@ -3291,15 +3291,14 @@ body.db-resizing-sidebar * {
 
 .db-about-version span {
   color: var(--db-text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
+/* Inherit, or the UA's monospace for <code> takes over. */
 .db-about-version code {
   color: var(--db-text);
-  font-family: var(--db-meta-font);
+  font-family: inherit;
   font-size: 14px;
   user-select: all;
 }
@@ -3429,12 +3428,9 @@ body.db-resizing-sidebar * {
 /* No UA inline padding: the legend lines up with the content beneath it. */
 .db-settings-legend {
   padding: 0;
-  font-family: var(--db-meta-font);
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--db-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--db-text);
   margin-bottom: 8px;
 }
 
@@ -3690,12 +3686,7 @@ body.db-resizing-sidebar * {
 
 .db-workspace-settings-dialog .db-settings-legend {
   margin-bottom: 12px;
-  font-family: inherit;
   font-size: 15px;
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--db-text);
 }
 
 .db-workspace-settings-dialog .db-workspace-settings-fields {
@@ -3823,9 +3814,7 @@ body.db-resizing-sidebar * {
 .db-font-picker-group {
   padding: 10px 10px 4px;
   color: var(--db-text-muted);
-  font: 600 10px/1.2 var(--db-ui-font);
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
+  font: 600 12px/1.2 var(--db-ui-font);
 }
 
 .db-font-picker-option {
@@ -4452,11 +4441,9 @@ body.db-resizing-sidebar * {
 
 .db-export-label {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--db-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  color: var(--db-text-secondary);
   margin-bottom: 4px;
 }
 
@@ -6915,6 +6902,128 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   container-type: inline-size;
 }
 
+.db-jobs {
+  margin: 16px 0;
+  color: var(--db-text);
+  container-type: inline-size;
+}
+.db-jobs-heading {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+.db-jobs-list {
+  display: grid;
+  gap: 6px;
+}
+.db-jobs-list button,
+.db-home-resume {
+  min-width: 0;
+  min-height: max(42px, var(--db-target-min));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  text-align: left;
+  gap: 2px 12px;
+  border: 1px solid var(--db-border);
+  background: var(--db-bg-raised);
+  border-radius: 8px;
+  color: inherit;
+  font: 14px/1.35 var(--db-ui-font);
+  padding: 9px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.db-jobs-list strong {
+  color: var(--db-accent);
+}
+.db-jobs-list span {
+  color: var(--db-text-secondary);
+  font-size: 13px;
+}
+.db-jobs-list button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.db-jobs-list button:enabled:hover,
+.db-home-resume:hover {
+  border-color: var(--db-accent);
+  background: var(--db-accent-soft-12);
+}
+.db-jobs-files {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.db-jobs-files button {
+  min-height: var(--db-target-min);
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 6px 0;
+  color: var(--db-accent);
+  font: 600 14px var(--db-ui-font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.db-home-resume {
+  margin-top: 12px;
+}
+.db-new-document-gallery .db-jobs {
+  margin-top: 0;
+}
+@container (min-width:540px) {
+  .db-jobs-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .db-jobs-list button {
+    display: block;
+  }
+  .db-jobs-list span {
+    display: block;
+    margin-top: 4px;
+  }
+}
+@container (max-width:380px) {
+  .db-jobs-list span {
+    display: none;
+  }
+}
+
+/* Leave the three examples and the manual routes within reach on a small phone. */
+[data-db-width='compact'] .db-mobile-first-run {
+  padding: calc(var(--db-safe-top) + 48px) calc(var(--db-safe-right) + 16px)
+    calc(var(--db-safe-bottom) + 12px) calc(var(--db-safe-left) + 16px);
+}
+[data-db-width='compact'] .db-mobile-first-run h1 {
+  font-size: 23px;
+}
+[data-db-width='compact'] .db-mobile-first-run-body > p:not(.db-mobile-first-run-eyebrow) {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+[data-db-width='compact'] .db-mobile-first-run .db-jobs {
+  margin: 10px 0 4px;
+}
+[data-db-width='compact'] .db-mobile-first-run-actions {
+  margin-top: 4px;
+  gap: 6px;
+}
+.db-mobile-first-run .db-jobs-list button,
+.db-welcome-gateway .db-jobs-list button {
+  border-color: var(--db-accent);
+}
+.db-mobile-first-run .db-jobs + .db-mobile-first-run-actions button:first-child,
+.db-welcome-gateway .db-jobs + .db-welcome-gateway-actions .db-welcome-gateway-primary {
+  color: var(--db-text);
+  border-color: var(--db-border-strong);
+  background: var(--db-bg);
+}
+.db-mobile-first-run .db-jobs + .db-mobile-first-run-actions button:first-child:hover,
+.db-welcome-gateway .db-jobs + .db-welcome-gateway-actions .db-welcome-gateway-primary:hover {
+  background: var(--db-bg-hover);
+}
 .db-welcome-gateway-body {
   display: grid;
   width: min(1040px, 100%);
@@ -7041,7 +7150,7 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   right: 12px;
 }
 
-/* One Markdown file becoming a PDF page, a slide and a video frame on a 9 s
+/* One short lesson becoming a PDF page, a slide and a video frame on a 9 s
    loop. The frames share one stage and take turns; each label lights with
    its frame. The page and slide colors are fixed: they depict output, which
    looks the same whatever theme the app is in. */
@@ -7064,23 +7173,20 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   display: block;
   margin-bottom: 10px;
   color: var(--db-text-muted);
-  font: 600 12px/1 var(--db-meta-font);
-  letter-spacing: 0.04em;
+  font: 600 12px/1 var(--db-ui-font);
 }
 
-.db-welcome-loop-source code {
-  display: block;
-  overflow: hidden;
-  color: var(--db-text-secondary);
-  font: 13px/1.65 var(--db-meta-font);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.db-welcome-loop-source p {
+  margin: 0;
+  font: 14px/1.55 var(--db-ui-font);
+  color: var(--db-text);
 }
-
-.db-welcome-loop-mark {
+.db-welcome-loop-source p + p {
+  margin-top: 12px;
+}
+.db-welcome-loop-source strong {
   color: var(--db-accent);
 }
-
 .db-welcome-loop-arrow {
   color: var(--db-accent);
   font-size: 24px;
@@ -7113,24 +7219,27 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 .db-welcome-loop-frame strong {
-  font-size: 17px;
+  font-size: 7.2cqi;
   line-height: 1.2;
 }
 
 .db-welcome-loop-frame span {
-  font-size: 11.5px;
+  font-size: 5cqi;
   line-height: 1.4;
 }
 
 .db-welcome-loop-frame em {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 6cqi;
   font-style: normal;
   font-weight: 700;
 }
 
 .db-welcome-loop-frame--page {
-  width: 74%;
+  opacity: 1;
+  box-sizing: border-box;
+  width: 90%;
+  padding: 6cqi;
   border: 1px solid #e3dccb;
   background: #fffdf8;
   color: #2b241c;
@@ -7219,10 +7328,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin: 0;
   padding: 0;
   color: var(--db-text-muted);
-  font: 600 12px/1 var(--db-meta-font);
-  letter-spacing: 0.08em;
+  font: 600 13px/1 var(--db-ui-font);
   list-style: none;
-  text-transform: uppercase;
 }
 
 .db-welcome-loop-labels li {
@@ -8279,12 +8386,61 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 .db-speech-transport-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 3.5em;
   padding: 0 6px;
   color: var(--db-text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* While the engine works (Preparing voice…, Generating…) an hourglass leads
+   the words and turns over now and then. */
+.db-speech-transport-label > svg {
+  flex: 0 0 auto;
+  animation: db-speech-hourglass 2.4s ease-in-out infinite;
+}
+
+@keyframes db-speech-hourglass {
+  0%,
+  75% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-speech-transport-label > svg {
+    animation: none;
+  }
+}
+
+/* On a phone or in a narrow window the transport shares its row with the
+   document actions, and "Preparing voice…" ran off the screen's edge. There
+   the hourglass stands in for the words, which stay in the live region for
+   screen readers. The segment count is short and keeps its text. */
+:root:is([data-db-width='compact'], [data-db-form-factor='phone'])
+  .db-speech-transport-label[data-busy] {
+  min-width: 0;
+}
+
+:root:is([data-db-width='compact'], [data-db-form-factor='phone'])
+  .db-speech-transport-label[data-busy]
+  > .db-speech-transport-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .db-ai-toolbar-status {
@@ -8953,6 +9109,60 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   flex: 1 1 auto;
 }
 
+.db-ask-access {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--db-border);
+  overflow-y: auto;
+  max-height: 42%;
+}
+.db-ask-access > button {
+  margin: 4px 6px 4px 0;
+}
+.db-ask-access label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+.db-ask-access select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.db-ask-access p {
+  margin: 4px 0;
+  color: var(--db-text-muted);
+}
+.db-ask-access .db-ai-ask-notice {
+  margin: 4px 0;
+}
+.db-ask-access select,
+.db-ai-proposal-preview input,
+.db-ai-proposal-preview textarea {
+  box-sizing: border-box;
+  min-height: var(--db-target-min);
+  color: var(--db-text);
+  background: var(--db-bg-raised);
+  border: 1px solid var(--db-input-border);
+  border-radius: 5px;
+  font: 400 var(--db-input-font-size)/1.4 var(--db-ui-font);
+  padding: 6px 8px;
+}
+.db-ai-proposal-preview input,
+.db-ai-proposal-preview textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  resize: vertical;
+}
+.db-ai-proposal-preview textarea {
+  field-sizing: content;
+  min-height: 5em;
+}
 .db-ai-ask-notice {
   margin: 12px 14px 0;
   padding: 10px 12px;
@@ -9117,17 +9327,30 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   font-size: 12px;
 }
 
-.db-ai-proposal-preview pre {
-  max-height: 160px;
-  margin: 4px 0 0;
-  overflow: auto;
-  font:
-    12px/1.45 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+.db-ask-draft-body {
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--db-border);
+  border-radius: 6px;
+  background: var(--db-bg-raised);
+  color: var(--db-text);
+  font: 14px/1.45 var(--db-ui-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.db-ask-draft-body strong {
+  display: block;
+  font-size: 1.1em;
+}
+.db-ask-draft-item {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0;
+}
+.db-ai-proposal-preview > .db-ai-note,
+.db-ai-proposal-preview > .db-ai-knowledge {
+  display: block;
+  margin: 6px 0;
 }
 
 .db-ai-proposal-actions {
@@ -9145,19 +9368,123 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin: 0;
 }
 
-.db-ai-ask-allow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px 0;
-  border-top: 1px solid var(--db-border);
-  background: var(--db-bg-raised);
+/* What the model did to answer: folded to one line once the answer is in. */
+.db-ai-ask-steps {
+  margin: 4px 0 8px;
   color: var(--db-text-muted);
   font-size: 12px;
 }
 
-.db-ai-ask-allow + .db-ai-ask-form {
-  border-top: 0;
+.db-ai-ask-steps > summary {
+  cursor: pointer;
+}
+
+.db-ai-ask-steps > summary > [role='status'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-ai-ask-steps > ol {
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+
+.db-ai-ask-steps > ol > li {
+  overflow-wrap: anywhere;
+}
+
+.db-ai-ask-steps > ol > li[data-kind='failed'] {
+  color: var(--db-git-deleted);
+}
+
+/* A proposed edit: lines out, lines in, and a little of what surrounds them. */
+.db-ai-change-count {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-ai-change-count > [data-kind='added'] {
+  color: var(--db-git-added);
+}
+
+.db-ai-change-count > [data-kind='removed'] {
+  color: var(--db-git-deleted);
+}
+
+.db-ai-diff {
+  max-height: 320px;
+  margin-top: 6px;
+  overflow: auto;
+  border: 1px solid var(--db-border);
+  border-radius: 4px;
+  background: var(--db-bg);
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.db-ai-diff-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  border-left: 3px solid transparent;
+}
+
+.db-ai-diff-sign {
+  flex: none;
+  width: 1ch;
+  color: var(--db-text-muted);
+  user-select: none;
+}
+
+.db-ai-diff-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Colour is never the only sign: each changed row also carries − or +, and says so to a screen reader. */
+.db-ai-diff-row[data-kind='removed'] {
+  border-left-color: var(--db-git-deleted);
+  background: color-mix(in srgb, var(--db-git-deleted) 10%, transparent);
+}
+
+.db-ai-diff-row[data-kind='added'] {
+  border-left-color: var(--db-git-added);
+  background: color-mix(in srgb, var(--db-git-added) 10%, transparent);
+}
+
+.db-ai-diff-row[data-kind='removed'] .db-ai-diff-sign {
+  color: var(--db-git-deleted);
+}
+
+.db-ai-diff-row[data-kind='added'] .db-ai-diff-sign {
+  color: var(--db-git-added);
+}
+
+.db-ai-diff-row mark {
+  border-radius: 2px;
+  color: inherit;
+}
+
+.db-ai-diff-row[data-kind='removed'] mark {
+  background: color-mix(in srgb, var(--db-git-deleted) 28%, transparent);
+}
+
+.db-ai-diff-row[data-kind='added'] mark {
+  background: color-mix(in srgb, var(--db-git-added) 28%, transparent);
+}
+
+.db-ai-diff-gap {
+  padding: 2px 8px;
+  color: var(--db-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  text-align: center;
 }
 
 .db-ai-ask-form {
@@ -9913,6 +10240,149 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 
 .db-ai-diagram-dialog .db-ai-diagram-preview {
   max-height: 420px;
+}
+
+/* Analyze table: charts, findings, and charts asked for in words, for one table. */
+.db-ai-table-analysis .db-ai-analysis-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--db-border);
+}
+
+.db-ai-analysis-section > * {
+  align-self: stretch;
+}
+
+.db-ai-analysis-section > .db-ai-link-button,
+.db-ai-analysis-section > .db-ai-secondary-action {
+  align-self: flex-start;
+}
+
+.db-ai-analysis-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.db-ai-analysis-section h3 {
+  margin: 0;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--db-text);
+}
+
+.db-ai-analysis-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--db-text-secondary);
+}
+
+.db-ai-chart-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-ai-chart-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.db-ai-chart-card > * {
+  max-width: 100%;
+}
+
+.db-ai-chart-card .db-ai-diagram-preview {
+  align-self: stretch;
+  max-height: 280px;
+  margin: 6px 0 0;
+}
+
+.db-ai-chart-card .db-ai-chart-choice-caption,
+.db-ai-chart-card .db-ai-note,
+.db-ai-chart-card .db-ai-link-button {
+  margin-left: 26px;
+}
+
+.db-ai-finding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-ai-finding {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: var(--db-target-min);
+  padding: 6px 10px;
+  border: 1px solid var(--db-border);
+  border-radius: 6px;
+  background: var(--db-bg);
+  color: var(--db-text);
+  cursor: pointer;
+}
+
+.db-ai-finding input {
+  margin-top: 3px;
+  flex: none;
+}
+
+.db-ai-analysis-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-ai-analysis-request {
+  align-self: flex-end;
+  max-width: 80%;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--db-bg-subtle);
+  color: var(--db-text);
+  white-space: pre-wrap;
+}
+
+.db-ai-analysis-ask {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.db-ai-analysis-ask textarea {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 52px;
+  padding: 9px 10px;
+  resize: vertical;
+  border: 1px solid var(--db-input-border);
+  border-radius: 5px;
+  outline: none;
+  background: var(--db-bg-subtle);
+  color: var(--db-text);
+  font: 400 var(--db-input-font-size) / 1.5 var(--db-ui-font);
+}
+
+.db-ai-analysis-ask textarea:focus-visible {
+  border-color: var(--db-accent);
+  box-shadow: 0 0 0 1px var(--db-accent);
 }
 
 /* ── AI image generation: the Generate image panel ── */
@@ -11667,11 +12137,8 @@ button.db-git-file-row:hover {
    group before it, with its documents and lines indented one step under it. */
 .db-search-workspace {
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .db-search-workspace:not(:first-child) {
@@ -11841,7 +12308,6 @@ button.db-git-file-row:hover {
   box-shadow: 0 0 0 1.5px var(--db-bg-subtle);
   background: var(--db-accent);
   color: var(--db-text-on-accent);
-  font-family: var(--db-meta-font);
   font-size: 8.5px;
   font-weight: 600;
   line-height: 12px;
@@ -11890,9 +12356,7 @@ button.db-git-file-row:hover {
 }
 
 .db-page-eyebrow {
-  font-family: var(--db-meta-font);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .db-page-title {
@@ -11990,19 +12454,14 @@ button.db-git-file-row:hover {
   gap: 8px;
   margin: 0;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .db-page-count {
   color: var(--db-text-muted);
-  font-family: var(--db-meta-font);
   font-size: 12px;
   font-weight: 400;
-  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -12575,7 +13034,6 @@ button.db-git-file-row:hover {
 }
 
 .db-task-meta-steps {
-  font-family: var(--db-meta-font);
   font-variant-numeric: tabular-nums;
 }
 
@@ -12622,7 +13080,7 @@ button.db-git-file-row:hover {
   padding: 0 6px;
   border: 1px solid var(--db-border-strong);
   border-radius: 4px;
-  font-family: var(--db-meta-font);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -13007,8 +13465,8 @@ button.db-git-file-row:hover {
   flex-shrink: 0;
   min-width: 7.5em;
   color: var(--db-text-secondary);
-  font-family: var(--db-meta-font);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .db-journal-excerpt {
@@ -13233,10 +13691,8 @@ button.db-git-file-row:hover {
 }
 
 .db-properties-label {
-  font-family: var(--db-meta-font);
   font-size: 12px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
 .db-properties-input {
@@ -13632,4 +14088,471 @@ canvas.db-auto-video-player {
   color: var(--db-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+/* ── Voice notes ────────────────────────────────────────────────────────
+   The recorder page (one big button, the clock and a level meter), the row
+   above a voice note, the floating chip while a recording runs off its page,
+   and the word being spoken while a narration plays. */
+
+.db-voice-recorder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 0 8px;
+  text-align: center;
+}
+
+.db-voice-record-button {
+  --db-voice-ring: var(--db-accent-soft-25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  inline-size: 132px;
+  block-size: 132px;
+  border: 2px solid var(--db-accent);
+  border-radius: 50%;
+  background: var(--db-accent);
+  color: var(--db-text-on-accent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 0 0 0 var(--db-voice-ring);
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 120ms ease;
+}
+
+.db-voice-record-button:hover:not(:disabled) {
+  background: var(--db-accent-hover);
+  border-color: var(--db-accent-hover);
+}
+
+.db-voice-record-button:focus-visible {
+  outline: 3px solid var(--db-focus);
+  outline-offset: 4px;
+}
+
+.db-voice-record-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Paused reads as "press to go on": the accent outline, not the fill. */
+.db-voice-recorder[data-phase='paused'] .db-voice-record-button {
+  background: var(--db-bg);
+  color: var(--db-accent-deep);
+}
+
+.db-voice-recorder[data-phase='recording'] .db-voice-record-button {
+  background: var(--db-danger);
+  border-color: var(--db-danger);
+  color: var(--db-text-on-danger);
+  animation: db-voice-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes db-voice-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--db-voice-ring);
+  }
+  50% {
+    box-shadow: 0 0 0 12px var(--db-voice-ring);
+  }
+}
+
+.db-voice-record-glyph {
+  display: inline-flex;
+  inline-size: 34px;
+  block-size: 34px;
+  align-items: center;
+  justify-content: center;
+}
+
+.db-voice-record-glyph svg {
+  inline-size: 34px;
+  block-size: 34px;
+}
+
+/* Two bars: drawn, not an icon, so it stays crisp at this size. */
+.db-voice-pause-glyph {
+  inline-size: 24px;
+  block-size: 28px;
+  border-inline: 8px solid currentColor;
+  box-sizing: border-box;
+}
+
+.db-voice-time {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.db-voice-clock {
+  min-inline-size: 4.5ch;
+  color: var(--db-text);
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.db-voice-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  block-size: 28px;
+}
+
+.db-voice-meter-bar {
+  inline-size: 4px;
+  block-size: 100%;
+  border-radius: 2px;
+  background: var(--db-accent);
+  transform-origin: center;
+  transition: transform 120ms linear;
+}
+
+.db-voice-status {
+  min-block-size: 1.4em;
+  margin: 0;
+  color: var(--db-text-secondary);
+}
+
+.db-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.db-voice-settings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  color: var(--db-text-secondary);
+  font-size: 13px;
+}
+
+.db-voice-setting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--db-target-min);
+}
+
+.db-voice-setting select {
+  max-inline-size: 260px;
+  font: inherit;
+  font-size: var(--db-input-font-size, 13px);
+}
+
+.db-voice-unsaved {
+  inline-size: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--db-border-strong);
+  border-radius: 6px;
+  background: var(--db-bg-subtle);
+  text-align: start;
+}
+
+.db-voice-unsaved p {
+  margin: 0 0 8px;
+}
+
+.db-voice-unsaved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.db-voice-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.db-voice-new-icon {
+  display: inline-flex;
+}
+
+/* The row above a voice note, styled as the properties row below it. */
+.db-voice-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--db-border-strong);
+  background: var(--db-bg-subtle);
+  color: var(--db-text-secondary);
+  font-size: 13px;
+}
+
+.db-voice-strip-icon {
+  display: inline-flex;
+  color: var(--db-accent-deep);
+}
+
+.db-voice-strip-status {
+  flex: 1 1 16em;
+  margin: 0;
+}
+
+.db-voice-strip-progress {
+  inline-size: 120px;
+}
+
+.db-voice-strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A recording running while its page is not showing. */
+.db-recording-chip {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: calc(16px + var(--db-safe-right));
+  inset-block-end: calc(44px + var(--db-safe-bottom) + var(--db-keyboard-inset, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--db-target-min);
+  padding: 4px 14px;
+  border: 1px solid var(--db-border-strong);
+  border-radius: 999px;
+  background: var(--db-bg-raised);
+  color: var(--db-text);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: 0 4px 14px var(--db-shadow);
+  cursor: pointer;
+}
+
+.db-recording-chip:focus-visible {
+  outline: 3px solid var(--db-focus);
+  outline-offset: 2px;
+}
+
+.db-recording-chip-dot {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  background: var(--db-text-muted);
+}
+
+.db-recording-chip[data-phase='recording'] .db-recording-chip-dot {
+  background: var(--db-danger);
+  animation: db-voice-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes db-voice-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.db-recording-chip-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--db-text-secondary);
+}
+
+/* Clean up notes. */
+.db-cleanup-ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.db-cleanup-changes {
+  max-block-size: 320px;
+  margin: 8px 0;
+  padding: 0 0 0 20px;
+  overflow: auto;
+}
+
+.db-cleanup-change {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--db-border);
+}
+
+.db-cleanup-change del {
+  color: var(--db-text-muted);
+}
+
+.db-cleanup-change ins {
+  text-decoration: none;
+  color: var(--db-text);
+}
+
+/* The word being spoken while a narration plays from "Play from here". */
+::highlight(db-narration-word) {
+  background-color: var(--db-accent-soft-25);
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-voice-recorder[data-phase='recording'] .db-voice-record-button,
+  .db-recording-chip[data-phase='recording'] .db-recording-chip-dot {
+    animation: none;
+  }
+
+  .db-voice-record-button,
+  .db-voice-meter-bar {
+    transition: none;
+  }
+}
+
+.db-copy-notice,
+.db-jot-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--db-text);
+  font-size: 13px;
+}
+.db-copy-notice {
+  padding: 6px 12px;
+  background: var(--db-bg);
+  border-bottom: 1px solid var(--db-border);
+}
+.db-jot-recovery {
+  font-size: 12px;
+  color: var(--db-text-muted);
+}
+
+.db-home-results {
+  padding: 10px 14px;
+  border: 1px solid var(--db-border);
+  border-radius: 8px;
+  background: var(--db-bg-raised);
+  margin-top: 6px;
+}
+.db-home-results .db-search-panel {
+  height: auto;
+  max-height: 40vh;
+}
+.db-home-results .db-search-results {
+  max-height: 32vh;
+  overflow: auto;
+}
+.db-home-results .db-search-document,
+.db-home-results .db-search-match {
+  min-height: var(--db-target-min);
+}
+.db-home-document-path {
+  display: block;
+  color: var(--db-text-muted);
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.db-jobs-files {
+  flex-wrap: wrap;
+}
+
+.db-export-identity {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.db-export-identity .db-page-link {
+  display: block;
+}
+.db-pdf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+.db-pdf-actions > button {
+  min-height: var(--db-target-min);
+}
+.db-pdf-preview {
+  margin: 6px 0;
+  background: var(--db-bg-subtle);
+  padding: 8px;
+  border-radius: 6px;
+}
+.db-pdf-preview > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.db-pdf-preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+  background: white;
+}
+.db-pdf-shortcut {
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  height: 44px;
+  color: var(--db-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.db-shell--mobile .squisq-toolbar:has(> .db-pdf-shortcut) .squisq-toolbar-view-tabs {
+  flex-basis: calc(
+    100% - 94px - var(--db-document-title-used, var(--db-document-title-width)) - 0.5px
+  );
+}
+.db-shell[data-db-width='compact'] .squisq-toolbar:has(> .db-pdf-shortcut) {
+  --db-document-title-width: clamp(4rem, 33cqi, 14rem);
+}
+.db-shell[data-db-pointer='coarse'] .squisq-toolbar-actions .squisq-toolbar-button {
+  min-width: 40px;
+  min-height: 40px;
+}
+.db-shell[data-db-pointer='coarse'] .ProseMirror li:has(> label input[type='checkbox']) > label {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.db-shell[data-db-pointer='coarse']
+  .ProseMirror
+  li:has(> label input[type='checkbox'])
+  > label
+  input[type='checkbox'] {
+  width: 21px;
+  height: 21px;
+}
+.db-shell[data-db-pointer='coarse'] .ProseMirror li:has(> label input[type='checkbox']) > div {
+  align-self: center;
+  min-width: 0;
+}
+
+.db-deleted-item {
+  padding: 12px 0;
+  border-top: 1px solid var(--db-border);
+  overflow-wrap: anywhere;
+}
+.db-deleted-item button {
+  margin-right: 16px;
+  min-height: var(--db-target-min);
 }

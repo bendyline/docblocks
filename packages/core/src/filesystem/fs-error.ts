@@ -15,6 +15,12 @@ export type FsErrorCode =
   | 'disposed'
   | 'closed'
   | 'aborted'
+  /**
+   * The storage behind the item could not supply it right now: a sync client
+   * could not download an online-only file (the client is not running, or the
+   * Mac is offline), or a network volume stopped answering. Worth retrying.
+   */
+  | 'unavailable'
   | 'io';
 
 export type FsOperation =
@@ -65,6 +71,7 @@ const FS_ERROR_CODES: ReadonlySet<string> = new Set<FsErrorCode>([
   'disposed',
   'closed',
   'aborted',
+  'unavailable',
   'io',
 ]);
 
@@ -101,7 +108,9 @@ export class FsError extends Error {
     this.operation = context.operation ?? null;
     this.path = context.path ?? null;
     this.destinationPath = context.destinationPath ?? null;
-    this.retryable = context.retryable ?? (code === 'io' || code === 'aborted' || code === 'busy');
+    this.retryable =
+      context.retryable ??
+      (code === 'io' || code === 'aborted' || code === 'busy' || code === 'unavailable');
   }
 
   public toJSON(): SerializedFsError {
@@ -168,6 +177,14 @@ export function mapNodeErrorCodeToFsErrorCode(code: string): FsErrorCode {
     case 'ENOTSUP':
     case 'EOPNOTSUPP':
       return 'not-supported';
+    // A local disk never times out. These come from storage that lives
+    // elsewhere: a cloud file provider or a network volume.
+    case 'ETIMEDOUT':
+    case 'ENETDOWN':
+    case 'ENETUNREACH':
+    case 'EHOSTDOWN':
+    case 'EHOSTUNREACH':
+      return 'unavailable';
     default:
       return 'io';
   }

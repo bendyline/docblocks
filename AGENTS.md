@@ -60,6 +60,7 @@ npm run test:e2e:burn-in    # repeat, in parallel, the site E2E tests changed si
 npm run test:e2e:desktop    # Playwright + Electron launcher
 npm run test:e2e:desktop:packaged # smoke the electron-builder unpacked artifact
 npm run test:e2e:vscode     # Playwright + VS Code for Web (port 3100)
+npm run test:perf:desktop   # desktop memory guards (heap growth, idle engines); not in the gate
 # Browser E2E suites fail on unexpected console.error / uncaught page errors.
 # Allow one with its reason in e2e/helpers/console-guard.ts, or per test with
 # the `allowRuntimeErrors` fixture. Import `test` from the suite's own helper
@@ -127,6 +128,14 @@ Browser renderers attach a bounded synchronous `DocumentRecoveryJournal` to
 the session. A draft is removed only after its revision is acknowledged; on
 reopen, it is restored automatically only when the durable content still
 matches the recorded baseline, otherwise it becomes an external conflict.
+The journal lives in localStorage and refuses a record over about 1 MB
+(text plus saved text, as UTF-16), so drafts of documents over about 250 KB
+go to `DocumentRecoveryOverflow` (IndexedDB) instead, under the same rules.
+That tier is written at most once a second while typing continues (first
+draft at once, and again when the page hides or unloads), so a crash can
+lose up to a second of a large document; smaller documents keep the
+journal's per-keystroke write. `packages/desktop/e2e/crash-recovery.spec.ts`
+kills the app mid-sentence to prove it.
 DBK conflicts stage the complete external bundle until the user chooses a
 branch: Keep mine preserves the complete local tree, while Reload external
 atomically replaces markdown and media together.
@@ -404,6 +413,25 @@ are load-bearing and each has a test:
   one `error`), streams are scoped to the renderer that started them, and a
   renderer that reloads or closes has its streams cancelled.
 
+**Tool turns.** `host.ai.runTurn` (`packages/core/src/host/ai-turns.ts`) runs
+one chat turn in which the provider runs every round of the model and each
+tool call comes back to the renderer that asked, over the `ai:turn:*`
+channels. A call carries `onCancel(listener)`, because an `AbortSignal`
+cannot cross the context bridge. What surrounds Gezel's `runTurn` call (the
+request, the events, the finish reasons, a failed turn's transcript) is
+`providerTurnRunner` in `packages/core/src/host/ai-provider-turns.ts`, shared by
+both hosts that run turns; each passes it the call itself, typed against the
+SDK it pins (`main/ai/gezel-turns.ts` on desktop, `src/ai/host.ts` on mobile),
+so a change to Gezel's turn contract fails that host's typecheck. A model offers
+tool turns only when the provider's listing says so (`tool_loop`, read by
+`providerModelToolTurns`): an installed Gezel older than the pinned SDK lists
+none, a phone lists it only for a llama.cpp model with an 8K+ window, and Ask
+stays a plain chat otherwise. A turn shares the chat budget and key space (on a
+phone, the one-conversation queue), ends exactly once, and its stall watchdog
+waits while a tool runs. `packages/desktop/test/gezel-ask-turn.test.ts` drives
+Ask's own tools through Gezel's real route on the pinned packages, so moving a
+pin re-checks the contract.
+
 The SDK is ESM-only and the main bundle is CJS, so it stays external in tsup
 and is reached by dynamic `import()`; it must be a desktop **dependency** (not a
 devDependency) or electron-builder leaves it out of app.asar. The grant lives in
@@ -529,6 +557,25 @@ suggested again (`chartCandidates`).
 real models on `packages/bench/fixtures/ai-charts`, written by
 `npm run generate:ai-chart-fixtures`.
 
+**Analyze table…** (right-click a table, AI on) runs the same pipeline on one
+table (`AiTableAnalysis.tsx`). The click is matched to the written table by its
+rendered cells in Write view, or by the caret in Source view (`table-target.ts`,
+`locateTableByCells` / `locateTableAtOffset`). Because the person asked about
+this table, candidates are `thorough`: bars of values that differ only a little
+and scatters of any two measures are offered, scored by what they show, and the
+menu holds at most three scatters (`chartMenu`'s `maxScatter`). The Insert
+diagram menu keeps the default rules the eval corpus is tuned to. Findings
+(`table-findings.ts`) cite column summaries (`K1`…) and chart facts (`C1`…).
+Every number one writes must be a cell of the table or one of those facts,
+with row labels and headers read past as names ("Qwen 3.8 27B"), or the
+finding is dropped. "Ask for a chart" (`chart-request.ts`) ranks the thorough
+candidates, plus a side-by-side chart of the measures the request names
+(`seriesCandidate`), by the columns and chart kind its words name. The model
+picks from that menu or answers none. Ticked charts go at the section's end;
+ticked findings go in as a list right after the table, in one undo step.
+Numbers in cells are read by Squisq's `parseCellNumber`, never by DocBlocks or
+the model, so a profile and the chart drawn from it always agree.
+
 The one exception is **Illustration** in Insert diagram (`illustration.ts`):
 the model writes the SVG itself, so it is offered only when the model's context
 window is at least 16K. The reply must parse as one Squisq SVG island; a
@@ -568,8 +615,9 @@ time, model — so the dialog can say when the document has changed since, and
 is written only after a run succeeds. Long documents are read in parts sized
 by `studyBudget` (`study-sections.ts`), one call at a time, and a multi-part
 summary is written from notes on each part. Every call carries `purpose:
-'study'`, never `write`: desktop lets only `write` reason, and a thinking model
-such as Gemma 4 spent a whole explicit cap reasoning and returned nothing.
+'study'`, never `write`: desktop lets only writing (and a review on a local
+engine) reason, and a thinking model such as Gemma 4 spent a whole explicit cap
+reasoning and returned nothing.
 Decks earlier versions saved there (`ai/quiz.md`, `ai/flashcards.md`) are left
 alone and never read.
 
@@ -609,6 +657,15 @@ Preferences live in `userData/speech/preferences.json`, not `settings.json`.
 Dictation's UI is Squisq's `speechInput` capability; read aloud lives in
 `packages/react/src/Speech/`. See [`docs/speech.md`](docs/speech.md) for
 packaging, store builds, and the e2e harness.
+
+Voice notes (`packages/react/src/VoiceNotes/`, `@bendyline/docblocks/voice-notes`)
+record a note into the Unfiled drawer with its audio as the document narration,
+transcribe it with that recognizer (`timestamps: true`, matched to the text by
+Squisq's `alignTranscript`), and play it back from any word. The recording is
+kept on the device as IndexedDB drafts until Done; the transcript is kept beside
+the audio so timings can be rebuilt after edits. Play-from-word reads Squisq's
+public `tiptapEditor` and highlights with the CSS Custom Highlight API: never
+mutate the editor from DocBlocks. See [`docs/voice-notes.md`](docs/voice-notes.md).
 
 ### The CLI has one current command contract
 
@@ -775,16 +832,24 @@ CLI (`docblocks workspace refresh`) supply only IO and a renderer.
   `IndexedDocument` means bumping `DOCUMENT_ANALYZER_REVISION`, not
   `LIVE_ENGINE_PAYLOAD_FORMAT`: older stored records are rebuilt from the
   engine's own text instead of wiping every stored index.
-- Page routes are `#<workspace>/:home`, `:tasks`, `:ask` and `:folder/<path>`.
+- Page routes are `#<workspace>/:home`, `:tasks`, `:ask`, `:voice-note` and `:folder/<path>`.
   The pages are one lazy chunk under `packages/react/src/Home/`.
 - Reminders cross the host seam as a whole set (`host.notifications.syncReminders`,
   `packages/core/src/host/notifications.ts`): the renderer decides what to
   remind about, the host keeps, re-arms and fires them.
-- What Ask suggests doing is structured output checked by
-  `parseProposedActions` (`packages/react/src/Ai/chat-actions.ts`), never
-  tool calls, and nothing is written until the person confirms each card.
-  Edits are offered only after "Allow edits to cited notes", only for cited
-  documents, and keep a version first (`Home/keep-version.ts`).
+- Ask's model never writes. With tool turns (`host.ai.runTurn`, tools in
+  `packages/react/src/Ai/ask-tools.ts`) its write tools only stage a change
+  (`ask-changes.ts`); nothing reaches a file until the person accepts that
+  change's card, an edit keeps a version first (`Home/keep-version.ts`) and is
+  merged with the note as it is now, and a change is written only to the
+  workspace it was proposed in. Do not add a tool that writes, deletes, or
+  acts without a card. Without tool turns, what Ask suggests is structured
+  output checked by `parseProposedActions` (`Ai/chat-actions.ts`): new tasks,
+  notes and journal lines only, each confirmed on its own card.
+- The model reads the workspace only where the person allows it ("Use this
+  workspace in AI answers"): no passages and no workspace tools otherwise.
+  Tool names must not collide with the provider's reserved ones; a test in
+  `packages/react/test/ask-tools.test.ts` holds the list.
 - Ask is a chat: every message reaches the model, and notes found by meaning
   are enrichment, never a gate. Each conversation is a Markdown file in a
   `chats` kind folder, appended per exchange (`core/src/folders/chats.ts`,
@@ -886,12 +951,12 @@ isolated iOS/Android `.tests` app and require an explicit arm64 device ID.
 - **Mocha, not Vitest.** The test runner is Mocha (`packages/*/test/**/*.test.ts`) with `tsx` as the loader and Chai for assertions. Don't introduce a second runner.
 - **There is no pixel-baseline suite.** Screenshot comparison was removed: baselines drifted with every intended UI change and never held across runner images. Cover layout numerically (computed geometry and colors, as `e2e/app.spec.ts` and `packages/desktop/e2e/titlebar-layout.spec.ts` do) and use `npm run ux:crawl` for human visual review.
 - **The desktop editor toolbar shifts after first paint.** It registers a Print control _after_ first paint, so everything left of it shifts when the control lands; the status bar's word, character and proofing-issue counters settle asynchronously on top of that. Both geometries are covered numerically by `packages/desktop/e2e/titlebar-layout.spec.ts`.
-- **The interface font is a user preference, not only a test lever.** Settings › Appearance › Interface font; the bundled `DocBlocks Fixed UI` face (Hanken Grotesk, the sans docblocks.com uses) by default, with `System` as the opt-out — under it the chrome fetches no font, and metadata (`--db-meta-font`, Inconsolata by default) falls back to the platform mono too. Only the opt-out is published, as `data-db-interface-font='system'` on the document root rather than the shell, because Squisq portals its menus onto `<body>`; surfaces that never mount the hook, such as the VS Code webview, get the bundled default from CSS alone. The face carries into Squisq's chrome through `--squisq-ux-font`, the same bridge shape as the `--squisq-*` colour tokens. The stored values kept their names (`fixed` / `system`) when the default flipped. Document typography is untouched either way: a theme's fonts are content the author chose.
-- **Playwright covers source and shipped surfaces.** Root (`playwright.config.ts`) drives the site, `packages/desktop/e2e/playwright.config.ts` launches source Electron, the packaged desktop config boots the electron-builder artifact, and `packages/vscode/e2e/playwright.config.ts` uses VS Code for Web on port 3100.
+- **The interface font is a user preference, not only a test lever.** Settings › Appearance › Interface font; the bundled `DocBlocks Fixed UI` face (Hanken Grotesk, the sans docblocks.com uses) by default, with `System` as the opt-out — under it the chrome fetches no font. `--db-ui-font` is the chrome's only face: there is no monospace metadata face, so counts, dates and section labels stand apart by size, weight and colour, and section labels are sentence case, never uppercase. Monospace is for content read as source (diffs, Markdown, path patterns, one-time codes). Only the opt-out is published, as `data-db-interface-font='system'` on the document root rather than the shell, because Squisq portals its menus onto `<body>`; surfaces that never mount the hook, such as the VS Code webview, get the bundled default from CSS alone. The face carries into Squisq's chrome through `--squisq-ux-font`, the same bridge shape as the `--squisq-*` colour tokens. The stored values kept their names (`fixed` / `system`) when the default flipped. Document typography is untouched either way: a theme's fonts are content the author chose.
+- **Playwright covers source and shipped surfaces.** Root (`playwright.config.ts`) drives the site, `packages/desktop/e2e/playwright.config.ts` launches source Electron, the packaged desktop config boots the electron-builder artifact, and `packages/vscode/e2e/playwright.config.ts` uses VS Code for Web on port 3100. `packages/desktop/e2e/playwright.perf.config.ts` runs the memory guards (`perf/*.perf.ts`, kept out of the desktop suite by name): heap growth across repeated document opens, which caught a file-explorer leak at 113 KB per open, and no proofing engine while proofing is off. Run it after memory work and before a release; its bounds are set from the measurements noted in the test.
 - **`packages/react` unit tests use happy-dom + a custom `renderHook` helper.** See `packages/react/test/helpers/renderHook.ts` — it's a ~50-line wrapper around React's `act` and `createRoot`, deliberately chosen over `@testing-library/react` to keep deps small. Mocha registers happy-dom globally via `packages/react/test/setup.ts` (loaded by root `.mocharc.yml`). Active-document persistence is tested through `DocumentSession`; do not reintroduce an independent autosave hook.
 - **Theme fonts are served from `packages/site/public/fonts/`** (48 woff2), not from `packages/react` — that package bundles no fonts at all. Squisq's `fontStacks` expect the host page to supply the `@font-face`s; regenerate upstream via squisq's `download-fonts.ps1`. The desktop renderer (`packages/desktop/renderer/public/fonts/`) and the VS Code webview (`packages/vscode/webview/src/fonts/`, generated by `npm run generate:webview-fonts`) carry the same families — a family missing from one surface renders in a fallback face there and nowhere else, silently, so `npm run check:site-fonts` fails on any disagreement with Squisq's `AVAILABLE_FONT_STACKS`. Verify any addition is actually referenced before adding.
 - **Document exports draw diagrams as pictures.** Word, EPUB, PDF and PowerPoint cannot render Mermaid or Squisq diagrams, so `runExport` (`packages/react/src/Export/run-export.ts`) first runs Squisq's `rasterizeDiagrams` with the browser renderer from `@bendyline/squisq-react/diagram-pictures`: Mermaid, ASCII diagram/timeline/tree fences, and drawing/layout/diagram blocks become PNG images (PowerPoint keeps drawings and timelines as native shapes and pictures only Mermaid). SVG islands (`svg` fences) and attached `.svg` images are the exception: Word and PowerPoint embed them as vector art and take their pictures only as the PNG fallback stored beside it (`svgIslandFallbacks` / `diagramImages`), while PDF, which has no vector picture, gets the PNG in their place. The renderer paints plain SVG to a canvas — Mermaid with SVG-text labels, never `<foreignObject>`, which some browsers refuse to read back — and uses system fonts, since a picture cannot load web fonts. A diagram that cannot be drawn stays as source; the export never fails on it. Tests pass a stand-in `diagramRenderer` because happy-dom has no canvas. The CLI and MCP converters run in Node without a renderer and still export diagram source.
-- **Proofing ships the engine, it never downloads one.** Grammar and spellcheck are Squisq's `proofing` capability backed by harper.js (Apache-2.0, no CDN fallback). `scripts/vite-harper-wasm.ts` publishes **both** binaries — the engine derives `harper_wasm_slim_bg.wasm` from the full one's URL and loads the pair — plus the license, under `harper/` on the site, in `app.asar`, and in the VSIX. Each surface passes a module-scope provider from `@bendyline/docblocks-react/proofing` (a factory would be disposed on every document switch and pay the cold WASM setup again). `script-src` needs `'wasm-unsafe-eval'` or compilation is refused and the status sticks on "Proofing…"; the VS Code webview also needs `connect-src`, because the fetch happens inside a blob worker under `default-src 'none'`. That webview reads the engine URL from a `<meta>` tag the host stamps with `asWebviewUri` — a bundle-relative URL resolves against whichever chunk it landed in. Dismissed findings and the app-wide dictionary are **host-persisted, never written into the document** — a file through git carries neither. Site and desktop keep both in browser-local storage (ignores keyed by workspace + path, like `last-state`); the VS Code webview has no durable storage, so `proofStateBridge.ts` puts the dictionary in `globalState` (a personal vocabulary spans workspaces) and ignores in `workspaceState` (their keys are workspace-relative paths). Neither VS Code message names a document: the panel owns one, so the host derives the key from its own URI. Wiring `onDictionaryWord` is what makes Squisq offer "Add to dictionary" at all (`hasAppDictionary`), and the dictionary must be in hand _before_ the provider is built — seeding words afterwards calls `addWords`, which forces the engine to load. Which squiggles appear is a user preference in Settings — "Show inline spell checking" / "Show inline grammar checking", the latter English-only — carried to Squisq as `proofingSpellingEnabled` / `proofingGrammarEnabled`. They are app-level, so they live outside the per-doc `squisq-proofing` frontmatter stack: `packages/react/src/preferences/proofing.ts` (localStorage) on site and desktop, `docblocks.inlineSpellChecking` / `docblocks.inlineGrammarChecking` in VS Code. Turning **both** off is what turns the feature off — the engine is never fetched — so a host that wants no checking at all can simply leave both unchecked rather than dropping the capability.
+- **Proofing ships the engine, it never downloads one.** Grammar and spellcheck are Squisq's `proofing` capability backed by harper.js (Apache-2.0, no CDN fallback). `scripts/vite-harper-wasm.ts` publishes **both** binaries — the engine derives `harper_wasm_slim_bg.wasm` from the full one's URL and loads the pair — plus the license, under `harper/` on the site, in `app.asar`, and in the VSIX. Each surface passes a module-scope provider from `@bendyline/docblocks-react/proofing` (a factory would be disposed on every document switch and pay the cold WASM setup again). That provider does not keep the engine for the whole session: it holds about 300 MB once it has checked a document, so `packages/react/src/Proofing/idle-proofing-provider.ts` disposes it after two minutes without a proofing call and builds a new one on the next, replaying the accepted words, the dialect and the open document's ignored findings. `script-src` needs `'wasm-unsafe-eval'` or compilation is refused and the status sticks on "Proofing…"; the VS Code webview also needs `connect-src`, because the fetch happens inside a blob worker under `default-src 'none'`. That webview reads the engine URL from a `<meta>` tag the host stamps with `asWebviewUri` — a bundle-relative URL resolves against whichever chunk it landed in. Dismissed findings and the app-wide dictionary are **host-persisted, never written into the document** — a file through git carries neither. Site and desktop keep both in browser-local storage (ignores keyed by workspace + path, like `last-state`); the VS Code webview has no durable storage, so `proofStateBridge.ts` puts the dictionary in `globalState` (a personal vocabulary spans workspaces) and ignores in `workspaceState` (their keys are workspace-relative paths). Neither VS Code message names a document: the panel owns one, so the host derives the key from its own URI. Wiring `onDictionaryWord` is what makes Squisq offer "Add to dictionary" at all (`hasAppDictionary`), and the dictionary must be in hand _before_ the provider is built — seeding words afterwards calls `addWords`, which forces the engine to load. Which squiggles appear is a user preference in Settings — "Show inline spell checking" / "Show inline grammar checking", the latter English-only — carried to Squisq as `proofingSpellingEnabled` / `proofingGrammarEnabled`. They are app-level, so they live outside the per-doc `squisq-proofing` frontmatter stack: `packages/react/src/preferences/proofing.ts` (localStorage) on site and desktop, `docblocks.inlineSpellChecking` / `docblocks.inlineGrammarChecking` in VS Code. Turning **both** off is what turns the feature off — the engine is never fetched — so a host that wants no checking at all can simply leave both unchecked rather than dropping the capability.
 - **Linking Squisq silently invalidates Vite's dependency cache.** Vite trusts `node_modules/.vite/deps` while the root lockfile and config hash are unchanged, and `link:squisq` / `unlink:squisq` / `npm install` change neither — yet they move where nested deps resolve (the registry `@bendyline/squisq-formats` carries its own `@xmldom/xmldom`; the linked one uses `..\squisq\node_modules`), so the next re-optimization fails with ENOENT and the renderer never loads. `scripts/vite-squisq-dep-cache.ts` stamps each surface's cache with the link state (plus the sibling lockfile) and clears it on change. Every Vite config that runs a dev server must keep calling `squisqAwareViteCacheDir` and pinning `cacheDir` to its result.
 - **Late dependency discovery reloads the dev app.** Vite pre-bundles a dev server's npm dependencies from a startup scan that stops at the excluded `@bendyline/squisq*` packages and at worker imports; anything found later re-optimizes and reloads every open page (the desktop renderer "restarts" on first document, first PDF export, first Parquet import). `scripts/vite-squisq-scan-entries.ts` hands the scan every built Squisq module plus the app's own entries, so the site and desktop configs set `optimizeDeps.entries` from `squisqAwareScanEntries`. A new `?worker` module belongs in that surface's `appEntries`; a dependency Vite reports as `new dependencies optimized` after startup means the scan is missing an entry, not that `optimizeDeps.include` needs another line.
 

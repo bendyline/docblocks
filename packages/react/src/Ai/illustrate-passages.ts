@@ -427,11 +427,15 @@ export function idsIn(markdown: string): Set<string> {
   return new Set([...markdown.matchAll(/\{#([A-Za-z0-9][\w-]*)/gu)].map((match) => match[1] ?? ''));
 }
 
-export interface PendingInsertion {
+/** What `planInsertions` needs of an item: where it goes, and its Markdown. */
+export type InsertableBlock = Pick<CompiledDiagram, 'placement' | 'render'>;
+
+export interface PendingInsertion<Block extends InsertableBlock = CompiledDiagram> {
   /** Caller's key for this item, echoed back in `stale` / `unplaceable`. */
   readonly key: string;
   readonly passage: Passage;
-  readonly compiled: CompiledDiagram;
+  /** What goes in, and where: a diagram, a chart, or any block that renders itself. */
+  readonly compiled: Block;
 }
 
 export interface InsertionPlan {
@@ -446,12 +450,15 @@ export interface InsertionPlan {
 }
 
 /** Plan the edits that put every placeable item into `source` at once. */
-export function planInsertions(source: string, items: readonly PendingInsertion[]): InsertionPlan {
+export function planInsertions(
+  source: string,
+  items: readonly PendingInsertion<InsertableBlock>[],
+): InsertionPlan {
   const stale: string[] = [];
   const unplaceable: string[] = [];
   const groups = new Map<
     string,
-    { offset: number; members: { item: PendingInsertion; depth: number }[] }
+    { offset: number; members: { item: PendingInsertion<InsertableBlock>; depth: number }[] }
   >();
   for (const item of items) {
     const located = locatePassage(source, item.passage);

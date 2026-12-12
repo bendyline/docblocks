@@ -28,8 +28,9 @@ adapter calls the functions the editor calls:
 
 - requests are built by the same builders, and sent with the same body the
   desktop sends (`buildChatCompletionBody` in `@bendyline/docblocks/host`):
-  reasoning off except for writing, structured output only when a schema is
-  given, a local draft's cap at the context window;
+  reasoning off except for writing and a review on a local engine (since
+  0.5.1), structured output only when a schema is given, a local draft's cap
+  at the context window;
 - replies are read by the same readers, with the same repairs and retries;
 - the review loop is the panel's own (`reviewDocument` and
   `readReviewReply` in `packages/react/src/Ai/review-run.ts`, which the
@@ -49,7 +50,7 @@ registers happy-dom before loading them (`packages/bench/src/dom.ts`).
 | Diagrams and illustrations (20%) | `diagram-plan` (rules only), `diagram-draw`, `illustration-svg`, `design-brief`; `chart-plan` (rules only: charts of a table or data file, picked from DocBlocks' menu and worded) and `chart-wording` (since 0.4.0)                       | Rubrics; vision on the rendered SVG; chart titles and captions judged beside their facts  |
 | Presentations (10%)              | `presentation-slides`                                                                                                                                                                                                                      | Rubric on the worded slides beside their passages                                         |
 | Study aids (15%)                 | `study-summary`; `study-quiz` and `study-flashcards`, study cards made section by section through Squisq's protocol and written into the document (since 0.3.0)                                                                            | Rubric with the facts a good aid covers; cards judged against their own section           |
-| Narration cleanup (5%)           | `narration-cleanup`, including a transcript that quotes an instruction                                                                                                                                                                     | Rubric with a reference edit                                                              |
+| Narration cleanup (5%)           | `narration-cleanup`, including a transcript that quotes an instruction; `notes-cleanup` (since 0.5.0: Clean up notes on spoken Markdown notes, structure kept)                                                                             | Rubric with a reference edit                                                              |
 
 **Review depth.** Seeded problems carry a `level`: _low_ is mechanical (a
 typo, punctuation, a number's format), _medium_ is a sentence (wordiness,

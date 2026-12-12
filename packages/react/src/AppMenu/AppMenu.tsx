@@ -32,11 +32,11 @@ export type { AccentColor, ThemePreference } from '../preferences/theme.js';
 export type { AppSettingsSection } from '../Settings/AppSettingsDialog.js';
 
 export interface AppMenuProps {
-  /** Optional logo image URL to display instead of the text label. */
+  /** Optional square brand mark to display instead of the text label. */
   logoUrl?: string;
   /**
-   * The logo drawn for dark appearances. Without it, the light logo is
-   * inverted in dark mode, which suits only a flat black-on-transparent mark.
+   * The mark drawn for dark appearances. Without it, the light mark is shown
+   * as-is in both, which suits only a mark that carries its own background.
    */
   logoDarkUrl?: string;
   /** Current theme preference. */
@@ -77,6 +77,7 @@ export interface AppMenuProps {
   onDownloadAllWorkspaces?: () => void | Promise<void>;
   /** Restore a ZIP backup into new browser workspaces. */
   onRestoreBackup?: () => void;
+  onRecentlyDeleted?: (() => void) | undefined;
   /** Opens the keyboard-shortcut sheet. When omitted, the menu item is hidden. */
   onShowKeyboardShortcuts?: () => void;
   /**
@@ -159,6 +160,7 @@ export function AppMenu({
   searchIndex,
   onDownloadAllWorkspaces,
   onRestoreBackup,
+  onRecentlyDeleted,
   onShowKeyboardShortcuts,
   onKeepBrowserData,
   onInstallApp,
@@ -244,17 +246,17 @@ export function AppMenu({
               <img
                 src={logoUrl}
                 alt="DocBlocks"
-                className={`db-app-menu-logo ${logoDarkUrl ? 'db-app-menu-logo--light' : 'db-app-menu-logo--invert'}`}
-                width={839}
-                height={121}
+                className={`db-app-menu-logo${logoDarkUrl ? ' db-app-menu-logo--light' : ''}`}
+                width={18}
+                height={18}
               />
               {logoDarkUrl && (
                 <img
                   src={logoDarkUrl}
                   alt="DocBlocks"
                   className="db-app-menu-logo db-app-menu-logo--dark"
-                  width={839}
-                  height={121}
+                  width={18}
+                  height={18}
                 />
               )}
             </>
@@ -306,6 +308,16 @@ export function AppMenu({
                 onClick={() => handleAction(() => void onDownloadAllWorkspaces())}
               >
                 Back up all workspaces
+              </button>
+            )}
+            {onRecentlyDeleted && (
+              <button
+                className="db-app-menu-item"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => handleAction(onRecentlyDeleted)}
+              >
+                Recently deleted
               </button>
             )}
             {onRestoreBackup && (
@@ -446,17 +458,6 @@ export function AppMenu({
             </a>
             .
           </p>
-          {/* The browser build ships no AI features, so only native apps
-              credit the platform they run on. */}
-          {surface !== 'web' && (
-            <p>
-              AI features are built on the open{' '}
-              <a href="https://gezel.com/platform" target="_blank" rel="noopener noreferrer">
-                Gezel platform
-              </a>
-              .
-            </p>
-          )}
           {/* Only the browser build points at the desktop apps; desktop and
               mobile users are already running a native app. */}
           {surface === 'web' && (

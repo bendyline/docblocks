@@ -13,15 +13,15 @@ export function App() {
     <>
       <DocBlocksShell
         theme="auto"
-        logoUrl="/_res/siteimages/docblocks.svg"
-        logoDarkUrl="/_res/siteimages/docblocks-dark.svg"
+        logoUrl="/_res/siteimages/docblocks-mark.svg"
+        logoDarkUrl="/_res/siteimages/docblocks-mark-dark.svg"
         issueReportVersion={`${__DOCBLOCKS_VERSION__} web`}
         appBuildDate={__DOCBLOCKS_BUILD_DATE__}
         calcEngineFactory={SITE_CALC_ENGINE_FACTORY}
         pdfWorkerSrc={pdfWorkerUrl}
         proofing={SITE_PROOFING_PROVIDER}
         homeDocumentPath="/Welcome.md"
-        homeDocumentTitle="DocBlocks — Local-First Markdown Editor"
+        homeDocumentTitle="DocBlocks — Notes, plans and checklists"
         updateAvailable={pwa.updateAvailable}
         onApplyUpdate={applyPwaUpdate}
         offlineReady={pwa.offlineReady}

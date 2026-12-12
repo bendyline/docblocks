@@ -21,13 +21,13 @@
   },
   "overrides": {
     "@rollup/plugin-terser": {
-      "serialize-javascript": "7.1.2"
+      "serialize-javascript": "7.1.4"
     },
     "minimatch@3.1.5": {
       "brace-expansion": "1.1.21"
     },
     "mocha": {
-      "serialize-javascript": "7.0.5"
+      "serialize-javascript": "7.1.4"
     },
     "onnxruntime-web": "$onnxruntime-web",
     "sharp": "$sharp",
@@ -121,6 +121,7 @@
     "test:e2e:vscode:desktop": "npm run test:e2e:desktop-host -w docblocks-vscode",
     "test:e2e:browsers": "playwright test --config playwright.cross-browser.config.ts",
     "test:e2e:desktop": "npm run test:e2e -w docblocks-desktop",
+    "test:perf:desktop": "npm run test:perf -w docblocks-desktop",
     "test:e2e:desktop:packaged": "npm run test:e2e:packaged -w docblocks-desktop",
     "site": "tsx scripts/build-linked-squisq.ts && npm run build:core && npm run build:react && npm run dev -w docblocks-site",
     "site:new": "tsx scripts/build-linked-squisq.ts && npm run build:core && npm run build:react && tsx scripts/run-new-profile.ts site",
@@ -156,10 +157,10 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.3",
-    "@bendyline/squisq": "2.14.7",
-    "@bendyline/squisq-cli": "2.9.45",
-    "@bendyline/squisq-formats": "2.8.30",
-    "@bendyline/squisq-video": "2.4.34",
+    "@bendyline/squisq": "2.14.10",
+    "@bendyline/squisq-cli": "2.9.48",
+    "@bendyline/squisq-formats": "2.8.33",
+    "@bendyline/squisq-video": "2.4.37",
     "@commitlint/cli": "19.8.1",
     "@commitlint/config-conventional": "19.8.1",
     "@eslint/js": "9.39.4",
@@ -173,7 +174,7 @@
     "c8": "11.0.0",
     "chai": "6.2.2",
     "conventional-changelog-conventionalcommits": "8.0.0",
-    "electron": "43.5.0",
+    "electron": "43.8.13",
     "eslint": "9.39.4",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-react-hooks": "5.2.0",
@@ -187,14 +188,14 @@
     "npm": "11.19.1",
     "onnxruntime-web": "file:./vendor/transformers-compat/onnxruntime-web",
     "prettier": "3.8.1",
-    "rimraf": "5.0.10",
+    "rimraf": "6.1.4",
     "semantic-release": "25.0.3",
     "semver": "7.8.0",
     "sharp": "file:./vendor/transformers-compat/sharp",
     "tsup": "8.5.1",
     "tsx": "4.21.0",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.57.1",
-    "vite": "6.4.3"
+    "typescript-eslint": "8.74.0",
+    "vite": "6.4.6"
   }
 }

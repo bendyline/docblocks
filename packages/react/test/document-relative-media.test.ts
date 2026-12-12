@@ -140,6 +140,35 @@ describe('document-relative media reader', () => {
     }
   });
 
+  it('reads a narration’s timing sidecar from beside the file through the sidecar container', async () => {
+    const { provider, asked } = await openLooseFile('transient-external-file-r5', {
+      'report_files/audio/take.webm': [3],
+      'report_files/audio/take.webm.timing.json': [4],
+      'report_files/settings.json': [5],
+    });
+    try {
+      // The document's sidecar container, which audio mapping and narration
+      // timings are read through, accepts both spellings of a sidecar path.
+      const sidecar = createMediaContainer(
+        provider,
+        'report_files',
+        looseFileMediaReader(provider.id),
+        {
+          documentMediaPrefix: 'report_files',
+        },
+      );
+      expect(
+        bytes(await sidecar.readFile('report_files/audio/take.webm.timing.json')),
+      ).to.deep.equal([4]);
+      expect(bytes(await sidecar.readFile('audio/take.webm.timing.json'))).to.deep.equal([4]);
+      expect(bytes(await sidecar.readFile('report_files/audio/take.webm'))).to.deep.equal([3]);
+      expect(await sidecar.readFile('settings.json')).to.equal(null);
+      expect(asked).to.not.include('report_files/settings.json');
+    } finally {
+      await unregisterTransientWorkspace(provider.id);
+    }
+  });
+
   it('treats a refused host read as absence', async () => {
     const provider = new MemoryFileSystemProvider('refusing', 'report.md');
     const container = createMediaContainer(provider, '', async () => {

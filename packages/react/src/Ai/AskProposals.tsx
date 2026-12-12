@@ -1,11 +1,12 @@
 /**
- * What Ask offers to do after an answer, and the confirmation for each.
+ * What Ask offers to do after a plain chat answer, and the confirmation for
+ * each.
  *
  * "Suggest tasks and notes" asks the model for actions as structured data
  * (see `chat-actions.ts`). Each one is shown as a card; nothing is written
- * until the person chooses Do it. Edits to existing documents are offered only
- * after "Allow edits to cited notes" is ticked for the conversation, only for
- * documents the answer cited, and each needs its own click.
+ * until the person chooses Do it. This is the path for a host or model that
+ * cannot run a turn with tools. Where it can, the model proposes changes
+ * during the answer, edits to existing notes included (`AskChanges.tsx`).
  *
  * Proposals belong to the conversation, not to this component; see
  * `ask-proposals.ts`.
@@ -14,89 +15,48 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 
+import { AskDraft, type DraftReview } from './AskDraft.js';
+import { validDraft, type DraftRevision } from './ask-draft.js';
+import { askProblem } from './ask-access.js';
 import { chatOnce, TRY_AGAIN } from './chat-once.js';
 import {
   actionsRequest,
   describeAction,
-  isEdit,
   parseProposedActions,
   type AppliedAction,
 } from './chat-actions.js';
-import {
-  citedTargets,
-  proposalStoreFor,
-  type AskActions,
-  type ProposalEntry,
-} from './ask-proposals.js';
+import { proposalStoreFor, type AskActions, type ProposalEntry } from './ask-proposals.js';
 import { stripCitationMarkers } from './knowledge-citations.js';
 import type { AskTurn, WorkspaceAskSession } from './workspace-ask.js';
 
-/** The conversation's proposals and its "allow edits" choice. */
-function useAskProposals(session: WorkspaceAskSession) {
-  const store = proposalStoreFor(session);
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  return { store, snapshot };
-}
-
-export function AllowEditsToggle({ session }: { session: WorkspaceAskSession }) {
-  const { store, snapshot } = useAskProposals(session);
-  return (
-    <label className="db-ai-ask-allow">
-      <input
-        type="checkbox"
-        checked={snapshot.allowEdits}
-        onChange={(event) => store.setAllowEdits(event.currentTarget.checked)}
-      />
-      Allow edits to cited notes
-    </label>
-  );
-}
-
 function Card({
   entry,
-  editsAllowed,
+  review,
+  revise,
   onRun,
   onSkip,
   onOpen,
 }: {
   entry: ProposalEntry;
-  /** Off: an edit card waits, and says how to allow it. */
-  editsAllowed: boolean;
+  review: DraftReview;
+  revise: DraftRevision;
   onRun: () => void;
   onSkip: () => void;
   onOpen: (() => void) | null;
 }) {
   const { action } = entry;
-  const waiting = isEdit(action) && !editsAllowed;
-  const preview =
-    action.kind === 'create-note' || action.kind === 'append-to-document'
-      ? action.markdown
-      : action.kind === 'create-task'
-        ? (action.notes ?? null)
-        : null;
   return (
-    <li
-      className={`db-ai-proposal${isEdit(action) ? ' db-ai-proposal--edit' : ''}`}
-      data-state={entry.state}
-    >
+    <li className="db-ai-proposal" data-state={entry.state}>
       <p className="db-ai-proposal-what">{describeAction(action)}</p>
-      {preview && (
-        <details className="db-ai-proposal-preview">
-          <summary>{action.kind === 'append-to-document' ? 'What will be added' : 'Text'}</summary>
-          <pre>{preview}</pre>
-        </details>
+      {(entry.state === 'offered' || entry.state === 'failed') && (
+        <AskDraft draft={action} review={review} revise={revise} />
       )}
       <div className="db-ai-proposal-actions">
-        {(entry.state === 'offered' || entry.state === 'failed') && waiting && (
-          <span className="db-ai-note">Tick “Allow edits to cited notes” to make this change.</span>
-        )}
         {entry.state === 'offered' && (
           <>
-            {!waiting && (
-              <button type="button" onClick={onRun}>
-                {isEdit(action) ? 'Make this change' : 'Do it'}
-              </button>
-            )}
+            <button type="button" disabled={!validDraft(action)} onClick={onRun}>
+              Do it
+            </button>
             <button type="button" onClick={onSkip}>
               Skip
             </button>
@@ -111,11 +71,7 @@ function Card({
         {entry.state === 'done' && (
           <>
             <span className="db-ai-note" role="status">
-              {!isEdit(action)
-                ? 'Done.'
-                : entry.versionKept
-                  ? 'Changed. The earlier text is kept in Versions.'
-                  : 'Changed.'}
+              Done.
             </span>
             {onOpen && (
               <button type="button" onClick={onOpen}>
@@ -128,11 +84,12 @@ function Card({
         {entry.state === 'failed' && (
           <>
             <span className="db-ai-note">Not done.</span>
-            {!waiting && (
-              <button type="button" onClick={onRun}>
-                Try again
-              </button>
-            )}
+            <button type="button" disabled={!validDraft(action)} onClick={onRun}>
+              Try again
+            </button>
+            <button type="button" onClick={onSkip}>
+              Skip
+            </button>
           </>
         )}
       </div>
@@ -142,6 +99,7 @@ function Card({
 
 /** "Suggest tasks and notes" for one answer, and the cards it brings back. */
 export function TurnProposalsBlock({
+  canSuggest = true,
   turn,
   session,
   ai,
@@ -150,39 +108,44 @@ export function TurnProposalsBlock({
 }: {
   turn: AskTurn;
   session: WorkspaceAskSession;
-  ai: Pick<DocBlocksHostAiAPI, 'chat'>;
+  canSuggest?: boolean;
+  ai: Pick<DocBlocksHostAiAPI, 'chat' | 'checkFacts'>;
   facts: (() => string | null) | undefined;
   actions: AskActions;
 }) {
-  const { store, snapshot } = useAskProposals(session);
+  const store = proposalStoreFor(session);
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [doingAll, setDoingAll] = useState(false);
   const proposals = snapshot.turns.get(turn.id) ?? null;
-  const allowEdits = snapshot.allowEdits;
 
   const suggest = async () => {
+    if (!canSuggest || store.getSnapshot().turns.get(turn.id)?.status === 'thinking') return;
     const controller = new AbortController();
     store.set(turn.id, { status: 'thinking', controller });
-    const targets = allowEdits ? citedTargets(turn, actions.catalogId) : [];
     const outcome = await chatOnce(
       ai,
       actionsRequest({
         question: turn.question,
         answer: stripCitationMarkers(turn.answer),
         facts: facts?.() ?? null,
-        allowEdits,
-        targets,
       }),
       controller.signal,
-    );
+    ).catch(() => null);
+    const current = store.getSnapshot().turns.get(turn.id);
+    if (current?.status !== 'thinking' || current.controller !== controller) return;
+    if (!outcome) {
+      store.set(turn.id, { status: 'error', message: askProblem('unknown') });
+      return;
+    }
     if (outcome.kind === 'cancelled') {
       store.set(turn.id, null);
       return;
     }
     if (outcome.kind === 'error') {
-      store.set(turn.id, { status: 'error', message: outcome.error.message });
+      store.set(turn.id, { status: 'error', message: askProblem(outcome.error.code) });
       return;
     }
-    const proposed = parseProposedActions(outcome.text, { allowEdits, targets });
+    const proposed = parseProposedActions(outcome.text);
     if (proposed.length === 0) {
       // An empty list is a real answer; text that held no list at all is a failed reply.
       store.set(
@@ -195,12 +158,7 @@ export function TurnProposalsBlock({
     }
     store.set(turn.id, {
       status: 'ready',
-      entries: proposed.map((action) => ({
-        action,
-        state: 'offered',
-        path: null,
-        versionKept: false,
-      })),
+      entries: proposed.map((action) => ({ action, state: 'offered', path: null })),
     });
   };
 
@@ -217,15 +175,15 @@ export function TurnProposalsBlock({
     store.updateEntry(turn.id, index, {
       state: applied ? 'done' : 'failed',
       path: applied?.path ?? null,
-      versionKept: applied?.versionKept === true,
     });
   };
 
+  if (!canSuggest && proposals?.status !== 'ready') return null;
   if (!proposals) {
     return (
       <div className="db-ai-proposals">
         <button type="button" onClick={() => void suggest()}>
-          {allowEdits ? 'Suggest tasks, notes and edits' : 'Suggest tasks and notes'}
+          Suggest tasks and notes
         </button>
       </div>
     );
@@ -256,15 +214,19 @@ export function TurnProposalsBlock({
     );
   }
 
-  const creations = proposals.entries
+  const offered = proposals.entries
     .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => entry.state === 'offered' && !isEdit(entry.action));
+    .filter(({ entry }) => entry.state === 'offered');
   const doAll = async () => {
     setDoingAll(true);
     // One at a time: tasks set up a folder the first time, and journal lines
     // append in order. Each card is claimed as it comes up, so one skipped or
     // done by hand meanwhile is passed over.
-    for (const { index } of creations) await run(index);
+    for (const { entry, index } of offered) {
+      const latest = store.getSnapshot().turns.get(turn.id);
+      if (latest?.status === 'ready' && latest.entries[index] === entry && validDraft(entry.action))
+        await run(index);
+    }
     setDoingAll(false);
   };
 
@@ -275,16 +237,33 @@ export function TurnProposalsBlock({
           <Card
             key={index}
             entry={entry}
-            editsAllowed={allowEdits}
+            review={{ ai, turn }}
+            revise={(text, field) => {
+              const action = entry.action;
+              store.updateEntry(turn.id, index, {
+                action:
+                  action.kind === 'create-note'
+                    ? field === 'title'
+                      ? { ...action, title: text }
+                      : { ...action, markdown: text }
+                    : action.kind === 'create-task'
+                      ? { ...action, [field ?? 'title']: text }
+                      : { ...action, text },
+              });
+            }}
             onRun={() => void run(index)}
             onSkip={() => store.updateEntry(turn.id, index, { state: 'skipped' })}
             onOpen={entry.path ? () => actions.open(entry.path!) : null}
           />
         ))}
       </ul>
-      {creations.length > 1 && (
-        <button type="button" disabled={doingAll} onClick={() => void doAll()}>
-          Do all {creations.length}
+      {offered.length > 1 && (
+        <button
+          type="button"
+          disabled={doingAll || offered.some(({ entry }) => !validDraft(entry.action))}
+          onClick={() => void doAll()}
+        >
+          Do all {offered.length}
         </button>
       )}
     </div>

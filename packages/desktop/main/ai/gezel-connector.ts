@@ -33,6 +33,7 @@ import {
   updateGezelKnowledge,
   withGezelKnowledge,
 } from './gezel-knowledge.js';
+import { gezelTurnRunner } from './gezel-turns.js';
 
 type GezelSdkModule = typeof import('@bendyline/gezel-app-sdk');
 type GezelHostSdkModule = typeof import('@bendyline/gezel-app-sdk/host');
@@ -73,7 +74,7 @@ export interface GezelConnectorOptions {
  * brings its own runtime and keeps its catalogs.
  */
 export const HOSTED_KNOWLEDGE_UNAVAILABLE =
-  'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They work when DocBlocks is connected to the Gezel app.';
+  'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They require a connected AI app.';
 
 /** Whether the hosted service could load its query embedder; unresolvable means no. */
 export function knowledgeRuntimeInstalled(
@@ -228,6 +229,18 @@ function adaptConnection(
   connection: DesktopEmbeddingConnection,
   knowledgeUnavailable: string | null,
 ): AiProviderConnection {
+  const turns = gezelTurnRunner(connection.app);
+  // The hosted service loads whatever it is asked for; only a listed, ready
+  // model is one DocBlocks offered.
+  const assertHostedModelReady = async (id: string, signal: AbortSignal) => {
+    if (connection.mode !== 'hosted') return;
+    const model = await connection.models.inspect(id, { signal });
+    if (!model || model.availability !== 'available')
+      throw new AiHostError(
+        'model-unavailable',
+        model?.unavailable_reason ?? 'That model is not available in DocBlocks.',
+      );
+  };
   return {
     mode: connection.mode,
     ...(connection.images ? { images: adaptImages(connection.images) } : {}),
@@ -253,15 +266,12 @@ function adaptConnection(
       onProgress({ phase: 'ready', message: 'Model is ready.', percent: 100 });
     },
     async streamChat(request, signal) {
-      if (connection.mode === 'hosted') {
-        const model = await connection.models.inspect(request.model, { signal });
-        if (!model || model.availability !== 'available')
-          throw new AiHostError(
-            'model-unavailable',
-            model?.unavailable_reason ?? 'That model is not available in DocBlocks.',
-          );
-      }
+      await assertHostedModelReady(request.model, signal);
       return streamFrom(connection.app, request, signal, knowledgeUnavailable === null);
+    },
+    async runTurn(request, hooks, signal) {
+      await assertHostedModelReady(request.model, signal);
+      return turns(request, hooks, signal);
     },
     revoke: () => connection.revoke(),
     close: () => connection.close(),
@@ -296,10 +306,7 @@ export class GezelConnector implements AiConnector {
   async connect(options: AiConnectOptions): Promise<AiProviderConnection> {
     const sdk = await this.hostModule();
     if (typeof sdk.connectDesktopEmbedding !== 'function')
-      throw new AiHostError(
-        'runtime-missing',
-        'This build needs the Gezel embedding SDK. Update DocBlocks and its Gezel runtime together.',
-      );
+      throw new AiHostError('runtime-missing', 'Update DocBlocks and its AI runtime together.');
     const { credentials, endpoint, home, hostNative } = this.options;
     const connection = await sdk.connectDesktopEmbedding(
       {
@@ -307,8 +314,9 @@ export class GezelConnector implements AiConnector {
         appName: GEZEL_APP_NAME,
         knowledge: true,
         // Never part of the first consent: a standalone Gezel grants images
-        // later, from Settings. The Mac App Store build ships no image engine.
-        images: hostNative?.macAppStore !== true,
+        // later, from Settings. Hosted inference, the Mac App Store build's
+        // only kind, renders with the bundled sd.cpp engine and needs no grant.
+        images: true,
         approvalTimeoutSec: 300,
         hostWhenRefused: true,
         ...(this.options.standalone === false ? { adoptUserDaemon: false } : {}),

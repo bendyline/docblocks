@@ -17,7 +17,7 @@ export function imageModelFacts(model: AiImageModel): string[] {
         : 'Workstation',
     );
   }
-  if (model.shared) facts.push('Shared with Gezel, no download needed');
+  if (model.shared) facts.push('Available locally, no download needed');
   if (model.fit && model.fit.verdict !== 'fits' && model.fit.reason) facts.push(model.fit.reason);
   return facts;
 }

@@ -278,7 +278,7 @@ export function AiImagePanel({ ai, onClose }: AiImagePanelProps) {
         <div className="db-ai-review-empty" role="status">
           {access?.kind === 'awaiting-approval' && access.verificationCode ? (
             <>
-              In Gezel, approve DocBlocks and enter this code:
+              In the connected app, approve DocBlocks with this code
               <span className="db-ai-image-code">{access.verificationCode}</span>
             </>
           ) : (

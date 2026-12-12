@@ -247,7 +247,7 @@ export function DocumentTitleField({
         size={1}
         className="db-document-title-input"
         aria-label="Rename document"
-        title={fileName}
+        title={readOnly ? fileName : 'Rename file · ' + fileName}
         value={value}
         readOnly={readOnly || busy}
         aria-busy={busy || undefined}

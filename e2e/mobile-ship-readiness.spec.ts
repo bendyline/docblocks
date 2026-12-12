@@ -109,7 +109,7 @@ test.describe('mobile web-editor ship readiness', () => {
     const tour = welcome.getByRole('button', { name: 'Tour the welcome document' });
     await expect(tour).toBeVisible();
     // Both choices are on screen without scrolling -- the drawer card was not.
-    await expect(welcome.getByRole('button', { name: 'Create a document' })).toBeInViewport({
+    await expect(welcome.getByRole('button', { name: 'More templates' })).toBeInViewport({
       ratio: 1,
     });
     await expect(tour).toBeInViewport({ ratio: 1 });

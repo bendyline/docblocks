@@ -1,32 +1,25 @@
 /**
- * What Ask can offer to do after an answer: create tasks, notes and journal
- * lines, and, only once the person allows edits for the conversation, change
- * the properties of documents the answer cited or add to them.
+ * What Ask can offer to do after a plain chat answer: create tasks, notes and
+ * journal lines. This is the path for a host or model that cannot run a turn
+ * with tools; where it can, the model proposes its changes itself, edits to
+ * existing notes included (`ask-tools.ts`, `ask-changes.ts`).
  *
  * The model proposes; nothing happens until the person confirms. Proposals
  * come back as structured output (a JSON value matching a schema), which
- * every DocBlocks host can carry, rather than as tool calls, which not every
- * engine supports. Each proposal is checked here before it is shown: unknown
- * kinds, documents the answer did not cite, and anything malformed are
- * dropped.
+ * every DocBlocks host can carry. Each proposal is checked here before it is
+ * shown: unknown kinds and anything malformed are dropped. Nothing here
+ * changes an existing document.
  */
 
 import type { AiChatRequest, AiResponseFormat } from '@bendyline/docblocks/host';
-import { applyDocumentProperties, normalizeDue } from '@bendyline/docblocks/properties';
+import { normalizeDue } from '@bendyline/docblocks/properties';
 import type { PageActions } from '../Home/page-actions.js';
 
 export const ACTION_LIMITS = {
   maxActions: 12,
   maxTitle: 160,
   maxText: 4_000,
-  maxTags: 8,
 } as const;
-
-/** A document an edit may target: one the answer cited. */
-export interface ActionTarget {
-  readonly path: string;
-  readonly title: string;
-}
 
 export type ProposedAction =
   | {
@@ -37,29 +30,9 @@ export type ProposedAction =
       readonly notes?: string;
     }
   | { readonly kind: 'create-note'; readonly title: string; readonly markdown: string }
-  | { readonly kind: 'add-journal-entry'; readonly text: string }
-  | {
-      readonly kind: 'set-properties';
-      readonly path: string;
-      readonly title: string;
-      readonly due?: string | null;
-      readonly category?: string | null;
-      readonly tags?: readonly string[];
-    }
-  | {
-      readonly kind: 'append-to-document';
-      readonly path: string;
-      readonly title: string;
-      readonly markdown: string;
-    };
+  | { readonly kind: 'add-journal-entry'; readonly text: string };
 
-const ACTION_KINDS = [
-  'create_task',
-  'create_note',
-  'add_journal_entry',
-  'set_properties',
-  'append_to_document',
-] as const;
+const ACTION_KINDS = ['create_task', 'create_note', 'add_journal_entry'] as const;
 
 /**
  * One flat object per action, optional fields by kind: grammar-constrained
@@ -85,10 +58,8 @@ export const ACTIONS_RESPONSE_FORMAT: AiResponseFormat = {
             title: { type: 'string' },
             due: { type: 'string', description: 'YYYY-MM-DD, or YYYY-MM-DDTHH:mm' },
             category: { type: 'string' },
-            tags: { type: 'array', items: { type: 'string' } },
             text: { type: 'string' },
             markdown: { type: 'string' },
-            path: { type: 'string' },
           },
         },
       },
@@ -103,37 +74,20 @@ export const ACTIONS_SYSTEM_PROMPT =
   'add_journal_entry (text, one line). Use the dates in the task facts to resolve words such as ' +
   '"tomorrow". Never invent details the conversation does not contain.';
 
-export const ACTIONS_EDIT_PROMPT =
-  'The person allows edits in this conversation. You may also propose set_properties (path, and ' +
-  'any of due, category, tags) and append_to_document (path and markdown to add at the end), but ' +
-  'only for the documents listed as editable, by their exact path.';
-
 export function actionsRequest(input: {
   readonly question: string;
   readonly answer: string;
   readonly facts: string | null;
-  readonly allowEdits: boolean;
-  readonly targets: readonly ActionTarget[];
 }): AiChatRequest {
-  const system = [ACTIONS_SYSTEM_PROMPT, ...(input.allowEdits ? [ACTIONS_EDIT_PROMPT] : [])].join(
-    '\n\n',
-  );
   const parts = [
     `Question: ${input.question}`,
     `Answer: ${input.answer}`,
     ...(input.facts ? [`Task facts:\n${input.facts}`] : []),
-    ...(input.allowEdits && input.targets.length > 0
-      ? [
-          `Editable documents:\n${input.targets
-            .map((target) => `- ${target.path} (${target.title})`)
-            .join('\n')}`,
-        ]
-      : []),
     'Reply with the actions as JSON.',
   ];
   return {
     messages: [
-      { role: 'system', content: system },
+      { role: 'system', content: ACTIONS_SYSTEM_PROMPT },
       { role: 'user', content: parts.join('\n\n') },
     ],
     purpose: 'chat',
@@ -169,15 +123,11 @@ function jsonOf(reply: string): unknown {
 }
 
 /** The actions a reply proposes that can be offered, in order. */
-export function parseProposedActions(
-  reply: string,
-  options: { readonly allowEdits: boolean; readonly targets: readonly ActionTarget[] },
-): ProposedAction[] {
+export function parseProposedActions(reply: string): ProposedAction[] {
   const value = jsonOf(reply);
   if (typeof value !== 'object' || value === null) return [];
   const actions = (value as { actions?: unknown }).actions;
   if (!Array.isArray(actions)) return [];
-  const targets = new Map(options.targets.map((target) => [target.path, target]));
   const proposed: ProposedAction[] = [];
   const seen = new Set<string>();
   for (const raw of actions) {
@@ -212,46 +162,6 @@ export function parseProposedActions(
         if (line) action = { kind: 'add-journal-entry', text: line };
         break;
       }
-      case 'set_properties':
-      case 'append_to_document': {
-        if (!options.allowEdits || typeof entry.path !== 'string') break;
-        const target = targets.get(entry.path.replace(/^\/+/, ''));
-        if (!target) break;
-        if (entry.type === 'append_to_document') {
-          const markdown = block(entry.markdown ?? entry.text);
-          if (markdown) {
-            action = {
-              kind: 'append-to-document',
-              path: target.path,
-              title: target.title,
-              markdown,
-            };
-          }
-          break;
-        }
-        // An empty or malformed field is no change, never a deletion: small
-        // models fill every field of the schema. Clearing a property is left
-        // to the properties row.
-        const due = normalizeDue(entry.due) ?? undefined;
-        const category = text(entry.category, 64) ?? undefined;
-        const tagList = Array.isArray(entry.tags)
-          ? entry.tags
-              .map((tag) => text(tag, 64))
-              .filter((tag): tag is string => tag !== null && !tag.includes(','))
-              .slice(0, ACTION_LIMITS.maxTags)
-          : [];
-        const tags = tagList.length > 0 ? tagList : undefined;
-        if (due === undefined && category === undefined && tags === undefined) break;
-        action = {
-          kind: 'set-properties',
-          path: target.path,
-          title: target.title,
-          ...(due !== undefined ? { due } : {}),
-          ...(category !== undefined ? { category } : {}),
-          ...(tags !== undefined ? { tags } : {}),
-        };
-        break;
-      }
     }
     if (!action) continue;
     const key = JSON.stringify(action);
@@ -273,53 +183,22 @@ export function describeAction(action: ProposedAction): string {
       return `New note “${action.title}” in Unfiled`;
     case 'add-journal-entry':
       return `Add to today’s journal: “${action.text}”`;
-    case 'set-properties': {
-      const changes = [
-        action.due !== undefined ? (action.due ? `due ${action.due}` : 'no due date') : null,
-        action.category !== undefined
-          ? action.category
-            ? `category ${action.category}`
-            : 'no category'
-          : null,
-        action.tags !== undefined ? `tags ${action.tags.join(', ') || 'none'}` : null,
-      ].filter(Boolean);
-      return `Change “${action.title}”: ${changes.join(', ')}`;
-    }
-    case 'append-to-document':
-      return `Add to the end of “${action.title}”`;
   }
 }
 
-export function isEdit(action: ProposedAction): boolean {
-  return action.kind === 'set-properties' || action.kind === 'append-to-document';
-}
+export type ProposalRunner = Pick<PageActions, 'addDescribedTask' | 'saveNote' | 'appendToJournal'>;
 
-export type ProposalRunner = Pick<
-  PageActions,
-  'addDescribedTask' | 'saveNote' | 'appendToJournal' | 'editDocument'
->;
-
-/** Add `markdown` at the end of `source`, as its own paragraph. */
-export function appendMarkdown(source: string, markdown: string): string {
-  const body = markdown.trim();
-  if (!source.trim()) return `${body}\n`;
-  return `${source.replace(/\s*$/, '')}\n\n${body}\n`;
-}
-
-/** An action that was carried out, and the document it created or changed when there is one to open. */
+/** An action that was carried out, and the document it created when there is one to open. */
 export interface AppliedAction {
   readonly path: string | null;
-  /** For an edit: whether the document's earlier text was kept as a version. */
-  readonly versionKept?: boolean;
 }
 
 const at = (path: string | null): AppliedAction | null => (path ? { path } : null);
 
 /**
  * Carry out one confirmed action. Creating never replaces anything: a taken
- * name gets a number. An edit keeps a version of the document first and is
- * written only if the document has not changed since it was read. Null when
- * it did not happen (the runner has already said why).
+ * name gets a number. Null when it did not happen (the runner has already
+ * said why).
  */
 export async function applyProposedAction(
   action: ProposedAction,
@@ -339,26 +218,5 @@ export async function applyProposedAction(
       return at(await runner.saveNote(action.markdown, action.title));
     case 'add-journal-entry':
       return (await runner.appendToJournal(action.text)) ? { path: null } : null;
-    case 'set-properties': {
-      const patch = {
-        ...(action.due !== undefined ? { due: action.due } : {}),
-        ...(action.category !== undefined ? { category: action.category } : {}),
-        ...(action.tags !== undefined ? { tags: action.tags.length ? action.tags : null } : {}),
-      };
-      const changed = await runner.editDocument(
-        action.path,
-        (source) => applyDocumentProperties(source, patch),
-        `change “${action.title}”`,
-      );
-      return changed ? { path: action.path, versionKept: changed.versionKept } : null;
-    }
-    case 'append-to-document': {
-      const changed = await runner.editDocument(
-        action.path,
-        (source) => appendMarkdown(source, action.markdown),
-        `add to “${action.title}”`,
-      );
-      return changed ? { path: action.path, versionKept: changed.versionKept } : null;
-    }
   }
 }

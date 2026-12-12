@@ -15,6 +15,16 @@ export function aiError(value: unknown): AiError {
   // Gezel words this for any app; DocBlocks keeps the partial draft, so say what to do next.
   if (memoryStop(value))
     return { code: 'provider-unavailable', message: MEMORY_STOP_MESSAGE, detail: value.message };
+  if (
+    value instanceof Error &&
+    /FoundationModels|GenerationError|NSCocoaErrorDomain/i.test(value.message)
+  )
+    return {
+      code: 'provider-unavailable',
+      message:
+        'Local AI couldn’t finish. Try a shorter request or choose another model in AI settings.',
+      detail: value.message.slice(0, 1000),
+    };
   const message =
     value instanceof Error
       ? value.message.length <= 2000

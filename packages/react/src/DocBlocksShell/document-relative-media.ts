@@ -1,6 +1,6 @@
 import {
   FileSystemContentContainer,
-  isDocumentMediaPath,
+  isDocumentMediaOrTimingPath,
   resolveDocumentRelativeMediaPath,
   tryParseWorkspacePath,
   type FileSystemProvider,
@@ -30,36 +30,50 @@ export function looseFileMediaReader(workspaceId: string): LooseFileMediaReader 
  * A loose OS-opened document's media container. Its session workspace holds
  * only the document, and its root stands for the file's folder, so media the
  * session does not hold -- the `_files` sidecar included -- is read from beside
- * the file on disk. Read-only: writes still land in the session workspace.
+ * the file on disk, as is a clip's `.timing.json` (narration is timed by it).
+ * Read-only: writes still land in the session workspace.
  */
 class LooseFileMediaContainer extends FileSystemContentContainer {
   constructor(
     provider: FileSystemProvider,
-    private readonly directory: string,
+    directory: string,
     private readonly readBeside: LooseFileMediaReader,
+    options: { documentMediaPrefix?: string } = {},
   ) {
-    super(provider, directory);
+    super(provider, directory, options);
   }
 
   override async readFile(path: string): Promise<ArrayBuffer | null> {
     const data = await super.readFile(path);
     if (data) return data;
-    const beside = tryParseWorkspacePath(this.directory ? `${this.directory}/${path}` : path);
-    if (!beside || !isDocumentMediaPath(beside)) return null;
+    // The same root-relative path the session was asked for, so a sidecar
+    // alias (`notes_files/audio/take.webm`) finds the same file on disk.
+    let full: string;
+    try {
+      full = this.resolve(path);
+    } catch {
+      return null;
+    }
+    const beside = tryParseWorkspacePath(full);
+    if (!beside || !isDocumentMediaOrTimingPath(beside)) return null;
     // Best effort, like the document-relative fallback: a refusal is absence.
     return this.readBeside(beside).catch(() => null);
   }
 }
 
-/** The container media resolves through, scoped to `directory` of the workspace. */
+/**
+ * The container media resolves through, scoped to `directory` of the
+ * workspace. `options` are `FileSystemContentContainer`'s.
+ */
 export function createMediaContainer(
   provider: FileSystemProvider,
   directory: string,
   readBesideLooseFile: LooseFileMediaReader | null,
+  options: { documentMediaPrefix?: string } = {},
 ): FileSystemContentContainer {
   return readBesideLooseFile
-    ? new LooseFileMediaContainer(provider, directory, readBesideLooseFile)
-    : new FileSystemContentContainer(provider, directory);
+    ? new LooseFileMediaContainer(provider, directory, readBesideLooseFile, options)
+    : new FileSystemContentContainer(provider, directory, options);
 }
 
 /**

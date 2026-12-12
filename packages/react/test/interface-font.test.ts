@@ -107,5 +107,32 @@ describe('interface font preference', () => {
         'system-ui should appear only inside the --db-ui-font declarations',
       ).to.equal(tokenDeclarations);
     });
+
+    it('keeps monospace for content read as source, never for chrome', () => {
+      // Labels, counts and dates once had a mono face of their own. The chrome
+      // now uses one face and sets those apart by size, weight and colour, so
+      // a monospace belongs only on text the person reads as source. A new
+      // entry here should be content (code, a diff, a one-time code), not a
+      // label.
+      const rules = stylesheet.replace(/\/\*[\s\S]*?\*\//gu, '');
+      const monospaceSelectors = [...rules.matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+        .filter((match) => /monospace|Inconsolata/u.test(match[2]!))
+        .map((match) => match[1]!.trim().replace(/\s+/gu, ' '))
+        .sort();
+      expect(monospaceSelectors).to.deep.equal(
+        [
+          '.db-ai-ask-answer code',
+          '.db-ai-diagram-source',
+          '.db-ai-diff',
+          '.db-ai-field .db-ai-draft-output',
+          '.db-ai-image-code',
+          '.db-ai-selection-preview blockquote, .db-ai-review-excerpt blockquote',
+          '.db-conflict-preview',
+          '.db-settings-ai-code',
+          '.db-settings-textarea',
+          '.db-share-link',
+        ].sort(),
+      );
+    });
   });
 });

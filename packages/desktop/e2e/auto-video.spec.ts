@@ -73,7 +73,7 @@ async function connectAi(window: Page, approve: () => void) {
   await settings.getByRole('tab', { name: 'AI', exact: true }).click();
   const section = settings.getByRole('group', { name: 'AI assistance' });
   await section.getByRole('checkbox', { name: 'Use AI features' }).check();
-  await section.getByRole('button', { name: 'Connect Gezel app…' }).click();
+  await section.getByRole('button', { name: 'Connect to Gezel' }).click();
   await expect(section.locator('.db-settings-ai-code')).toHaveText(FAKE_GEZEL_CODE);
   approve();
   await expect.poll(() => host(window), { timeout: 60_000 }).toBe('ready');

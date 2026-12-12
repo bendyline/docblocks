@@ -8,7 +8,6 @@
 import {
   Fragment,
   forwardRef,
-  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -17,6 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  fsErrorFromUnknown,
   isFileSystemMoveStateError,
   parseWorkspacePath,
   type FileSystemProvider,
@@ -24,6 +24,7 @@ import {
   type FileSystemEntryMoveOptions,
 } from '@bendyline/docblocks/filesystem';
 import type { FolderKind, KindFolder } from '@bendyline/docblocks/folders';
+import { useLatestCallback } from '../hooks/useLatestCallback.js';
 import { useFileTree, type FileTreeReadIssue } from './useFileTree.js';
 import { readIssueText } from './read-issue-text.js';
 import {
@@ -81,6 +82,7 @@ const INTERNAL_DRAG_TYPE = 'application/x-docblocks-entry';
 /** Ties the new-item input to its error message for assistive tech. */
 const NEW_ITEM_ERROR_ID = 'db-new-item-error';
 const NEW_ITEM_HINT_ID = 'db-new-item-hint';
+const NEW_ITEM_PLACE_ID = 'db-new-item-place';
 
 export type FileTreeChange =
   | { type: 'create'; path: string; kind?: 'file' | 'directory' }
@@ -159,6 +161,21 @@ function canMoveTo(entry: FileSystemEntry, directoryPath: string): boolean {
 
 function isInternalDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes(INTERNAL_DRAG_TYPE);
+}
+
+/**
+ * Why a new item could not take its name, saying where the clash is. The
+ * provider's own "Directory already exists." left people looking for it at
+ * the top of the tree when the form had put it in a collapsed folder.
+ */
+function alreadyExistsMessage(path: string, kind: 'file' | 'directory'): string {
+  const canonical = normalisePath(path);
+  const name = canonical.slice(canonical.lastIndexOf('/') + 1);
+  const shown = kind === 'file' ? displayFileName(name) : name;
+  const folder = parentPath(canonical);
+  return folder
+    ? `“${shown}” already exists in ${folder}.`
+    : `“${shown}” already exists at the top of this workspace.`;
 }
 
 /**
@@ -252,6 +269,9 @@ export interface FileExplorerProps {
    * Hosts with their own dialog pass it here; otherwise the tree falls back to
    * a native prompt rather than deleting unasked.
    */
+  recoverable?: boolean;
+  /** Shared snapshots expose only navigation until the reader saves a copy. */
+  readOnly?: boolean;
   confirmDelete?: (message: string) => boolean | Promise<boolean>;
   /** Persisted workspaces that can receive the current transient workspace. */
   moveDestinations?: readonly WorkspaceMoveDestination[];
@@ -317,6 +337,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     onTreeChange,
     onImportFiles,
     confirmDelete,
+    recoverable = false,
+    readOnly = false,
     moveDestinations = [],
     onMoveToWorkspace,
     outsideInRender,
@@ -335,7 +357,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // The host's ways out of a read problem. One at a time: each may ask the
   // browser or open a picker, and the listing is read again only after.
   const [issueActionPending, setIssueActionPending] = useState(false);
-  const renderIssueActions = useCallback(
+  // Every callback here is made with useLatestCallback, not useCallback: this
+  // component has enough of them to keep every render it has had (see the hook).
+  const renderIssueActions = useLatestCallback(
     (issue: FileTreeReadIssue): ReactNode =>
       (issueActions?.(issue) ?? []).map((action) => (
         <Fragment key={action.label}>
@@ -371,7 +395,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   const [newFileFormat, setNewFileFormat] = useState<NewFileFormat>(defaultNewFileFormat);
   const [uncontrolledSortMode, setUncontrolledSortMode] = useState<FileExplorerSortMode>('name');
   const selectedSortMode = sortMode ?? uncontrolledSortMode;
-  const selectSortMode = useCallback(
+  const selectSortMode = useLatestCallback(
     (mode: FileExplorerSortMode) => {
       if (sortMode === undefined) setUncontrolledSortMode(mode);
       onSortModeChange?.(mode);
@@ -405,7 +429,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     if (activeFilePath) reveal(activeFilePath, 'file');
   }, [activeFilePath, provider, reveal]);
 
-  const hasSupported = useCallback((dt: DataTransfer): boolean => {
+  const hasSupported = useLatestCallback((dt: DataTransfer): boolean => {
     for (const item of Array.from(dt.items)) {
       if (item.kind !== 'file') continue;
       const file = item.getAsFile();
@@ -417,7 +441,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     return Array.from(dt.files).some(isSupportedImportFile);
   }, []);
 
-  const handleDragEnter = useCallback(
+  const handleDragEnter = useLatestCallback(
     (e: React.DragEvent) => {
       if (isInternalDrag(e.dataTransfer)) return;
       e.preventDefault();
@@ -427,13 +451,13 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [hasSupported, dragCounter],
   );
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
+  const handleDragOver = useLatestCallback((e: React.DragEvent) => {
     if (isInternalDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   }, []);
 
-  const handleDragLeave = useCallback(
+  const handleDragLeave = useLatestCallback(
     (e: React.DragEvent) => {
       if (isInternalDrag(e.dataTransfer)) return;
       e.preventDefault();
@@ -449,7 +473,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // The visible way in for files the drop target also accepts. Dropping onto
   // the file list was the only one, and nothing on screen said so.
   const importInputRef = useRef<HTMLInputElement>(null);
-  const handleImportPicked = useCallback(
+  const handleImportPicked = useLatestCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       const files = Array.from(event.currentTarget.files ?? []);
       // Clear it so choosing the same file again still fires change.
@@ -459,7 +483,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [onImportFiles],
   );
 
-  const handleDrop = useCallback(
+  const handleDrop = useLatestCallback(
     (e: React.DragEvent) => {
       if (isInternalDrag(e.dataTransfer)) return;
       e.preventDefault();
@@ -474,7 +498,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [onImportFiles],
   );
 
-  const handleSelect = useCallback(
+  const handleSelect = useLatestCallback(
     (path: string) => {
       // Determine kind from entries (root + children)
       const findKind = (p: string): 'file' | 'directory' => {
@@ -495,7 +519,15 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [tree, onSelect, childEntries],
   );
 
-  const handleNewItemSubmit = useCallback(async () => {
+  /**
+   * Where the new-item form puts what it creates: the selected folder, or the
+   * top of the workspace. A folder stays selected after it is collapsed, so
+   * the form says which (`NEW_ITEM_PLACE_ID`) rather than leave it implied.
+   */
+  const newItemFolder =
+    tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '';
+
+  const handleNewItemSubmit = useLatestCallback(async () => {
     if (newItemCreationPendingRef.current) return;
     if (!newItemName.trim()) {
       setNewItemType(null);
@@ -504,9 +536,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     }
     const name = newItemName.trim();
     const itemType = newItemType;
-    // Scope to currently selected folder (or root)
-    const prefix =
-      tree.selectedKind === 'directory' && tree.selectedPath ? `${tree.selectedPath}/` : '';
+    const prefix = newItemFolder ? `${newItemFolder}/` : '';
     let createdPath = `${prefix}${name}`;
     setNewItemError(null);
     newItemCreationPendingRef.current = true;
@@ -545,12 +575,22 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
         handleSelect(createdPath);
       } else if (itemType === 'directory') {
         await tree.createDirectory(createdPath);
+        // Show it where it landed: inside a collapsed folder it was out of
+        // sight, and New Folder looked as if it had done nothing.
+        reveal(createdPath, 'directory');
       }
     } catch (error: unknown) {
       // `createFile`/`createDirectory` use mode:'create', which rejects
       // with already-exists on a duplicate name. The form used to swallow
       // this and sit there looking idle. Keep the typed name so the user
       // can correct it rather than retype from scratch.
+      if (itemType && fsErrorFromUnknown(error).code === 'already-exists') {
+        setNewItemError(alreadyExistsMessage(createdPath, itemType));
+        // Open the folders down to the one already there. The selection
+        // stays, so a corrected name is still created in the same folder.
+        reveal(createdPath, itemType, { select: false });
+        return;
+      }
       setNewItemError(error instanceof Error ? error.message : 'Unable to create this item.');
       return;
     } finally {
@@ -562,8 +602,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     onTreeChange?.({ type: 'create', path: createdPath });
   }, [
     newFileFormat,
+    newItemFolder,
     newItemName,
     newItemType,
+    reveal,
     onCreateDocument,
     onNewFileFormatUsed,
     onTreeChange,
@@ -573,7 +615,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     handleSelect,
   ]);
 
-  const handleMoveToWorkspace = useCallback(async () => {
+  const handleMoveToWorkspace = useLatestCallback(async () => {
     if (!onMoveToWorkspace || !moveDestinationId || movingToWorkspace) return;
     setMovingToWorkspace(true);
     setMoveWorkspaceError(null);
@@ -581,14 +623,14 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       await onMoveToWorkspace(moveDestinationId);
     } catch (error: unknown) {
       setMoveWorkspaceError(
-        error instanceof Error ? error.message : 'The temporary document could not be moved.',
+        error instanceof Error ? error.message : 'The temporary document could not be copied.',
       );
     } finally {
       setMovingToWorkspace(false);
     }
   }, [moveDestinationId, movingToWorkspace, onMoveToWorkspace]);
 
-  const runTreeMutation = useCallback(
+  const runTreeMutation = useLatestCallback(
     async (
       change: FileTreeChange,
       mutate: (options?: FileSystemEntryMoveOptions) => Promise<void>,
@@ -600,7 +642,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [onTreeMutation, onTreeChange],
   );
 
-  const handleDelete = useCallback(
+  const handleDelete = useLatestCallback(
     async (path: string, kind: 'file' | 'directory') => {
       const change: FileTreeChange = { type: 'delete', path, kind };
       await runTreeMutation(change, () => tree.deleteEntry(path));
@@ -608,7 +650,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [tree, runTreeMutation],
   );
 
-  const renameEntry = useCallback(
+  const renameEntry = useLatestCallback(
     async (oldPath: string, newPath: string, kind: 'file' | 'directory') => {
       const change: FileTreeChange = { type: 'move', oldPath, newPath, kind };
       try {
@@ -626,7 +668,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [tree, runTreeMutation, onTreeChange],
   );
 
-  const handleRename = useCallback(
+  const handleRename = useLatestCallback(
     async (oldPath: string, newPath: string, kind: 'file' | 'directory') => {
       setMoveError(null);
       try {
@@ -644,7 +686,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     refreshTree,
   ]);
 
-  const handleMove = useCallback(
+  const handleMove = useLatestCallback(
     async (entry: FileSystemEntry, directoryPath: string) => {
       if (!canMoveTo(entry, directoryPath)) return;
       const newPath = pathInDirectory(entry, directoryPath);
@@ -656,20 +698,23 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [handleRename, tree],
   );
 
-  const handleInternalDragStart = useCallback((e: React.DragEvent, entry: FileSystemEntry) => {
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData(INTERNAL_DRAG_TYPE, entry.path);
-    e.dataTransfer.setData('text/plain', entry.path);
-    setDraggedEntry(entry);
-    setMoveError(null);
-  }, []);
+  const handleInternalDragStart = useLatestCallback(
+    (e: React.DragEvent, entry: FileSystemEntry) => {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData(INTERNAL_DRAG_TYPE, entry.path);
+      e.dataTransfer.setData('text/plain', entry.path);
+      setDraggedEntry(entry);
+      setMoveError(null);
+    },
+    [],
+  );
 
-  const handleInternalDragEnd = useCallback(() => {
+  const handleInternalDragEnd = useLatestCallback(() => {
     setDraggedEntry(null);
     setDropTarget(null);
   }, []);
 
-  const handleEntryDragOver = useCallback(
+  const handleEntryDragOver = useLatestCallback(
     (e: React.DragEvent, entry: FileSystemEntry) => {
       if (!isInternalDrag(e.dataTransfer)) return;
       e.stopPropagation();
@@ -686,7 +731,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [draggedEntry],
   );
 
-  const handleEntryDrop = useCallback(
+  const handleEntryDrop = useLatestCallback(
     (e: React.DragEvent, entry: FileSystemEntry) => {
       if (!isInternalDrag(e.dataTransfer)) return;
       e.preventDefault();
@@ -699,7 +744,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [draggedEntry, handleMove],
   );
 
-  const handleRootDragOver = useCallback(
+  const handleRootDragOver = useLatestCallback(
     (e: React.DragEvent) => {
       if (!isInternalDrag(e.dataTransfer) || !draggedEntry) return;
       e.preventDefault();
@@ -711,7 +756,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [draggedEntry],
   );
 
-  const handleRootDrop = useCallback(
+  const handleRootDrop = useLatestCallback(
     (e: React.DragEvent) => {
       if (!isInternalDrag(e.dataTransfer)) return;
       e.preventDefault();
@@ -728,7 +773,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [tree.entries, childEntries],
   );
   const versionCounts = useConflictCopyCounts(provider, listings);
-  const versionsWaiting = useCallback(
+  const versionsWaiting = useLatestCallback(
     (entry: FileSystemEntry): number => {
       if (entry.kind !== 'file') return 0;
       const path = normalisePath(entry.path);
@@ -758,7 +803,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     const active = activeFilePath ? normalisePath(activeFilePath) : null;
     return workspaceVersions.filter((item) => item.path !== active);
   }, [activeFilePath, workspaceVersions]);
-  const openNextToReview = useCallback(() => {
+  const openNextToReview = useLatestCallback(() => {
     const next = versionsElsewhere[0];
     if (!next) return;
     // Match the slash style of the paths this tree already holds.
@@ -768,7 +813,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     onSelect?.(path, 'file');
   }, [onSelect, reveal, tree.entries, versionsElsewhere]);
 
-  const badgeFor = useCallback(
+  const badgeFor = useLatestCallback(
     (entry: FileSystemEntry): FileTreeNodeBadge | undefined => {
       // Unreviewed versions outrank a git status: they hold text nobody has seen merged.
       const waiting = versionsWaiting(entry);
@@ -788,7 +833,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [git, versionsWaiting],
   );
 
-  const gitActionsFor = useCallback(
+  const gitActionsFor = useLatestCallback(
     (entry: FileSystemEntry): FileTreeNodeGitActions | undefined => {
       if (!git?.repo || entry.kind !== 'file') return undefined;
       const path = entry.path.startsWith('/') ? entry.path : `/${entry.path}`;
@@ -812,14 +857,14 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [kindFolders],
   );
 
-  const orderedVisibleEntries = useCallback(
+  const orderedVisibleEntries = useLatestCallback(
     (entries: readonly FileSystemEntry[]) =>
       sortFileEntries(filterVisibleFileEntries(entries, hiddenPaths), selectedSortMode),
     [hiddenPaths, selectedSortMode],
   );
 
   /** A folder the tree's listing or the host knows to be empty, and neither has seen anything in. */
-  const isEmptyFolder = useCallback(
+  const isEmptyFolder = useLatestCallback(
     (dirPath: string) => {
       const listing = getEquivalentPathValue(childEntries, dirPath);
       return folderLooksEmpty(
@@ -862,7 +907,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
 
   /** Move DOM focus to a row. It already exists, so this is safe to call
       synchronously from the keydown that decided to move. */
-  const focusRow = useCallback((path: string) => {
+  const focusRow = useLatestCallback((path: string) => {
     const rows = treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]');
     for (const row of rows ?? []) {
       if (row.dataset.path === path) {
@@ -872,7 +917,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     }
   }, []);
 
-  const handleTreeKeyDown = useCallback(
+  const handleTreeKeyDown = useLatestCallback(
     (e: React.KeyboardEvent) => {
       // React portals bubble through the component tree, so the row menu's
       // keys would arrive here too. Only real rows navigate.
@@ -903,7 +948,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     [visibleRows, activeRowPath, focusRow, tree],
   );
 
-  const renderEntries = useCallback(
+  const renderEntries = useLatestCallback(
     (entries: readonly FileSystemEntry[], depth: number): React.ReactNode => {
       const visible = orderedVisibleEntries(entries);
       return visible.map((entry, index) => {
@@ -928,6 +973,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             }
             empty={entry.kind === 'directory' && isEmptyFolder(entry.path)}
             badge={badgeFor(entry)}
+            recoverable={recoverable}
+            readOnly={readOnly}
             deleteWarning={
               versionsWaiting(entry) > 0
                 ? `Its ${describeVersionCount(versionsWaiting(entry))} will be deleted too.`
@@ -980,6 +1027,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       tree,
       handleSelect,
       confirmDelete,
+      recoverable,
+      readOnly,
       handleDelete,
       handleRename,
       childEntries,
@@ -1027,37 +1076,38 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       foldOrder: 2,
     });
   }
-  toolbarActions.push(
-    {
-      id: 'new-folder',
-      label: 'New Folder',
-      icon: <NewFolderIcon />,
-      disabled: newItemCreationPending,
-      onSelect: () => {
-        setNewItemError(null);
-        setNewItemType('directory');
+  if (!readOnly)
+    toolbarActions.push(
+      {
+        id: 'new-folder',
+        label: 'New Folder',
+        icon: <NewFolderIcon />,
+        disabled: newItemCreationPending,
+        onSelect: () => {
+          setNewItemError(null);
+          setNewItemType('directory');
+        },
+        foldOrder: 4,
       },
-      foldOrder: 4,
-    },
-    {
-      id: 'new-file',
-      label: 'New File',
-      icon: <NewFileIcon />,
-      disabled: newItemCreationPending,
-      onSelect: () => {
-        if (onRequestNewDocument) {
-          onRequestNewDocument(
-            tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '',
-          );
-          return;
-        }
-        setNewItemError(null);
-        setNewFileFormat(defaultNewFileFormat);
-        setNewItemType('file');
+      {
+        id: 'new-file',
+        label: 'New File',
+        icon: <NewFileIcon />,
+        disabled: newItemCreationPending,
+        onSelect: () => {
+          if (onRequestNewDocument) {
+            onRequestNewDocument(
+              tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '',
+            );
+            return;
+          }
+          setNewItemError(null);
+          setNewFileFormat(defaultNewFileFormat);
+          setNewItemType('file');
+        },
+        foldOrder: 5,
       },
-      foldOrder: 5,
-    },
-  );
+    );
   if (onImportFiles) {
     toolbarActions.push({
       id: 'import',
@@ -1160,19 +1210,19 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
                 setMovePanelOpen(true);
               }}
             >
-              Move this into a workspace
+              Copy this into a workspace
             </button>
           ) : (
             <form
               className="db-transient-move-form"
-              aria-label="Move this into a workspace"
+              aria-label="Copy this into a workspace"
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleMoveToWorkspace();
               }}
             >
               <label className="db-transient-move-label" htmlFor="db-transient-move-destination">
-                Move this document into
+                Copy this document into
               </label>
               <select
                 id="db-transient-move-destination"
@@ -1215,7 +1265,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
                   className="db-transient-move-submit"
                   disabled={movingToWorkspace || !moveDestinationId}
                 >
-                  {movingToWorkspace ? 'Moving…' : 'Move'}
+                  {movingToWorkspace ? 'Copying…' : 'Copy'}
                 </button>
               </div>
             </form>
@@ -1240,7 +1290,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               value={newItemName}
               aria-label={newItemType === 'file' ? 'New file name' : 'New folder name'}
               aria-invalid={newItemError !== null}
-              aria-describedby={newItemError ? NEW_ITEM_ERROR_ID : undefined}
+              aria-describedby={
+                [newItemFolder ? NEW_ITEM_PLACE_ID : null, newItemError ? NEW_ITEM_ERROR_ID : null]
+                  .filter((id) => id !== null)
+                  .join(' ') || undefined
+              }
               disabled={newItemCreationPending}
               onChange={(e) => {
                 setNewItemName(e.target.value);
@@ -1283,6 +1337,12 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               </button>
             )}
           </form>
+          {newItemFolder && (
+            <p id={NEW_ITEM_PLACE_ID} className="db-new-item-place">
+              {newItemType === 'file' ? 'New file goes in ' : 'New folder goes in '}
+              <span className="db-new-item-place-name">{normalisePath(newItemFolder)}</span>
+            </p>
+          )}
           {newItemType === 'file' && newFileFormatHint(newFileFormat) && (
             <p id={NEW_ITEM_HINT_ID} className="db-new-item-hint">
               {newFileFormatHint(newFileFormat)}

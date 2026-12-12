@@ -35,8 +35,10 @@ import { useConfirmDialog } from '../components/useConfirmDialog.js';
 import { useMenuKeyboard } from '../components/useMenuKeyboard.js';
 import { useDocumentActionMenu } from '../components/useDocumentActionMenu.js';
 import { unavailableSentence, useAiStatus, useLiveAiStatus } from './ai-status.js';
-import { AiDiagramDialog } from './AiDiagrams.js';
-import { hasChartableData } from './chart-sources.js';
+import { AiDiagramDialog, DiagramPreview } from './AiDiagrams.js';
+import { AiTableAnalysisDialog } from './AiTableAnalysis.js';
+import { hasChartableData, type LocatedTable } from './chart-sources.js';
+import { contextMenuOnTable, locateContextMenuTable } from './table-target.js';
 import { AiGenerationStatus, type AiGenerationState } from './AiGenerationStatus.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
 import { factCheckRequest, factsNeedReview, useAiKnowledge, useFactCheck } from './ai-knowledge.js';
@@ -74,6 +76,12 @@ import { STUDY_AID_KINDS, STUDY_AID_LABELS, type StudyAidKind } from './study-ai
 // The study viewers and pipeline load only when one of their dialogs opens.
 const AiStudyDialog = lazy(() =>
   import('./AiStudyDialog.js').then((module) => ({ default: module.AiStudyDialog })),
+);
+// And Clean up notes, with the Markdown parser its passes check against.
+const CleanUpNotesDialog = lazy(() =>
+  import('../Speech/CleanUpNotesDialog.js').then((module) => ({
+    default: module.CleanUpNotesDialog,
+  })),
 );
 // So does Auto-create presentation video, with the video encoder it renders with.
 const AutoVideoDialog = lazy(() =>
@@ -147,6 +155,7 @@ export function AiToolbarControl({
     layoutMode,
     markdownSource,
     mediaProvider,
+    monacoEditor,
     replaceSelection,
     selectionVersion,
     setActiveView,
@@ -163,8 +172,10 @@ export function AiToolbarControl({
   const [draftMode, setDraftMode] = useState<AiDraftMode | null>(null);
   const [capturedSelection, setCapturedSelection] = useState<EditorSelectionInfo | null>(null);
   const [diagramSelection, setDiagramSelection] = useState<EditorSelectionInfo | null>(null);
+  const [analyzedTable, setAnalyzedTable] = useState<LocatedTable | null>(null);
   const [studyKind, setStudyKind] = useState<StudyAidKind | null>(null);
   const [autoVideoOpen, setAutoVideoOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const speechStatus = useSpeechStatus(autoVideo?.speech);
   const rootRef = useRef<HTMLDivElement>(null);
   const {
@@ -218,6 +229,8 @@ export function AiToolbarControl({
   useEffect(() => setStudyKind(null), [workspaceContainer]);
   // The same holds for Auto-create presentation video: closing it stops the run.
   useEffect(() => setAutoVideoOpen(false), [workspaceContainer]);
+  // And for Analyze table: its table belongs to the document it opened on.
+  useEffect(() => setAnalyzedTable(null), [workspaceContainer]);
 
   const ready = status?.kind === 'ready' && status.model !== null;
   const needsModel = status?.kind === 'ready' && status.model === null;
@@ -261,6 +274,18 @@ export function AiToolbarControl({
           },
         ]
       : [];
+  if (editorMode === 'markdown' && ready && !readOnly) {
+    contextMenuItems.push({
+      id: 'docblocks-ai-analyze-table',
+      label: 'Analyze table…',
+      group: 'ai',
+      when: (context) => contextMenuOnTable(context, monacoEditor),
+      disabled: (context) => !context.editable,
+      onSelect: (context) => {
+        setAnalyzedTable(locateContextMenuTable(context, documentRef.current, monacoEditor));
+      },
+    });
+  }
   if (imagesOffered) {
     contextMenuItems.push({
       id: 'docblocks-ai-image',
@@ -388,6 +413,19 @@ export function AiToolbarControl({
         onClick={() => openDraft('rewrite')}
       >
         Rewrite selection…
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="db-toolbar-menu-item"
+        disabled={readOnly || markdownSource.trim().length === 0}
+        onClick={() => {
+          closeMenu(false);
+          setCleanupOpen(true);
+        }}
+      >
+        Clean up notes…
       </button>
       {canAskWorkspace && (
         <button
@@ -581,6 +619,17 @@ export function AiToolbarControl({
           dataContainer={workspaceContainer}
         />
       )}
+      {analyzedTable && (
+        <AiTableAnalysisDialog
+          ai={ai}
+          target={analyzedTable}
+          documentSource={markdownSource}
+          getDocumentSource={getDocumentSource}
+          applySourceEdits={applySourceEdits}
+          Preview={DiagramPreview}
+          onClose={() => setAnalyzedTable(null)}
+        />
+      )}
       {studyKind && workspaceContainer && (
         <Suspense fallback={null}>
           <AiStudyDialog
@@ -604,6 +653,11 @@ export function AiToolbarControl({
             {...(autoVideo.ffmpegWasm ? { ffmpegWasm: autoVideo.ffmpegWasm } : {})}
             onClose={() => setAutoVideoOpen(false)}
           />
+        </Suspense>
+      )}
+      {cleanupOpen && (
+        <Suspense fallback={null}>
+          <CleanUpNotesDialog ai={ai} onClose={() => setCleanupOpen(false)} />
         </Suspense>
       )}
     </>

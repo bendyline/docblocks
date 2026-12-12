@@ -117,7 +117,7 @@ const docblocksPwa = (): Plugin[] =>
       name: 'DocBlocks',
       short_name: 'DocBlocks',
       description:
-        'A local-first markdown document editor that runs entirely in your browser. Your files stay on your device.',
+        'Turn notes into plans, handouts and checklists in your browser. Share a PDF or present slides.',
       id: '/',
       start_url: '/',
       scope: '/',
@@ -308,6 +308,10 @@ export default defineConfig({
       {
         find: /^@bendyline\/docblocks\/folders$/,
         replacement: path.resolve(__dirname, '../core/src/folders/index.ts'),
+      },
+      {
+        find: /^@bendyline\/docblocks\/voice-notes$/,
+        replacement: path.resolve(__dirname, '../core/src/voice-notes/index.ts'),
       },
       {
         find: '@bendyline/docblocks/host',

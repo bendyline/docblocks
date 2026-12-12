@@ -28,8 +28,16 @@ import {
   parseAiChatKnowledge,
   parseAiChatProgress,
   parseAiKnowledgeState,
+  providerTurnPartialTranscript,
 } from '@bendyline/docblocks/host';
-import type { AiDeviceFit, AiKnowledgeState, AiKnowledgeAction } from '@bendyline/docblocks/host';
+import type {
+  AiDeviceFit,
+  AiKnowledgeState,
+  AiKnowledgeAction,
+  ProviderTurnEvent,
+  ProviderTurnRequest,
+  ProviderTurnRunner,
+} from '@bendyline/docblocks/host';
 import { createAiDeviceProbe } from './ai-device.js';
 import type {
   AiChatEvent,
@@ -49,6 +57,10 @@ import type {
   AiResponseFormat,
   AiResult,
   AiStatus,
+  AiTurnEvent,
+  AiTurnRequest,
+  AiTurnToolCallPayload,
+  AiTurnToolResult,
   AiUnavailableReason,
 } from '@bendyline/docblocks/host';
 
@@ -144,10 +156,21 @@ export interface AiProviderConnection {
     request: ProviderChatRequest,
     signal: AbortSignal,
   ): Promise<AsyncIterable<ProviderChatChunk>>;
+  /**
+   * Run one chat turn to its end, handing each tool call back through the
+   * hooks. Absent when the provider cannot. Stopped through `signal`, it
+   * still resolves, with what the turn had done.
+   */
+  readonly runTurn?: ProviderTurnRunner;
   /** Withdraw this app's grant at the provider and forget the stored credential. */
   revoke(): Promise<void>;
   close(): Promise<void>;
 }
+
+/** Whether models reached through `connection` may be offered tool turns. */
+const turnsOf = (connection: AiProviderConnection) => ({
+  toolTurns: connection.runTurn !== undefined,
+});
 
 export interface AiConnector {
   readonly providerName: string;
@@ -183,6 +206,12 @@ export interface AiServiceOptions {
 }
 
 export type AiChatEmitter = (event: AiChatEvent) => void;
+export type AiTurnEmitter = (event: AiTurnEvent) => void;
+/** Runs one tool call for a turn, wherever the tools live (the renderer). */
+export type AiTurnToolCaller = (
+  call: AiTurnToolCallPayload,
+  signal: AbortSignal,
+) => Promise<AiTurnToolResult>;
 export type AiModelInstallEmitter = (event: AiModelInstallEvent) => void;
 
 type ChatEnding = 'caller' | 'timeout' | 'teardown' | 'length';
@@ -255,7 +284,7 @@ function knowledgeUnsupported(connection: AiProviderConnection): AiHostError {
   );
 }
 
-function emitDeltas(text: string, emit: AiChatEmitter): void {
+function emitDeltas(text: string, emit: (event: { kind: 'delta'; text: string }) => void): void {
   const limit = AI_WIRE_LIMITS.deltaCharacters;
   let offset = 0;
   while (offset < text.length) {
@@ -525,7 +554,7 @@ export class AiService {
     const connection = this.connection;
     if (!connection) return fail(this.notConnectedError());
     try {
-      const models = toAiModelList(await connection.listModels());
+      const models = toAiModelList(await connection.listModels(), turnsOf(connection));
       if (this.connection === connection) {
         this.models = models;
         this.publishReady();
@@ -604,7 +633,7 @@ export class AiService {
         if (controller.signal.aborted)
           throw new AiHostError('cancelled', 'The download was cancelled.');
         const entries = await connection.listModels();
-        const models = toAiModelList(entries);
+        const models = toAiModelList(entries, turnsOf(connection));
         const model = models.find((candidate) => candidate.id === modelId);
         if (!model) {
           throw new AiHostError(
@@ -657,7 +686,7 @@ export class AiService {
         kind: 'error',
         error: aiError(
           'model-unavailable',
-          'Gezel has no models available. Add one in Settings, then try again.',
+          'No AI models are available. Add one in Settings, then try again.',
         ),
       });
       return;
@@ -685,6 +714,63 @@ export class AiService {
       this.chats.delete(streamKey);
       this.publishActivity();
     });
+  }
+
+  /**
+   * Start a tool turn. Returns at once; `emit` receives the turn's events and
+   * then exactly one terminal event, and `callTool` is asked to run each tool
+   * the model calls. Turns share the chat budget and key space: one model
+   * serves both, and a renderer's teardown stops both.
+   */
+  startTurn(
+    streamKey: string,
+    request: AiTurnRequest,
+    emit: AiTurnEmitter,
+    callTool: AiTurnToolCaller,
+  ): void {
+    const connection = this.connection;
+    if (!connection || this.status.kind !== 'ready') {
+      emit({ kind: 'error', error: this.notConnectedError() });
+      return;
+    }
+    const runTurn = connection.runTurn;
+    if (!runTurn) {
+      emit({ kind: 'error', error: aiError('unsupported') });
+      return;
+    }
+    if (this.chats.has(streamKey)) {
+      emit({ kind: 'error', error: aiError('unknown', 'That request is already running.') });
+      return;
+    }
+    if (this.chats.size >= this.maxConcurrentChats) {
+      emit({ kind: 'error', error: aiError('budget-exceeded') });
+      return;
+    }
+    const model = request.model ?? selectModel(this.models, this.preferences.model)?.id;
+    if (!model) {
+      emit({
+        kind: 'error',
+        error: aiError(
+          'model-unavailable',
+          'No AI models are available. Add one in Settings, then try again.',
+        ),
+      });
+      return;
+    }
+    const chat: ActiveChat = { controller: new AbortController(), ending: null };
+    this.chats.set(streamKey, chat);
+    this.publishActivity();
+    void this.runTurn(connection, runTurn, chat, { ...request, model }, emit, callTool).finally(
+      () => {
+        this.chats.delete(streamKey);
+        this.publishActivity();
+      },
+    );
+  }
+
+  /** Stop a turn. It still ends with `done`, carrying what it had done. */
+  cancelTurn(streamKey: string): void {
+    this.cancelChat(streamKey);
   }
 
   /** Stop a stream. It still ends with a `done` event carrying the partial text. */
@@ -765,7 +851,7 @@ export class AiService {
     // optional; without one, their Gezel has to be there and running.
     if (!detection.installed && !detection.canHost) {
       this.setStatus(unavailable('not-installed'));
-      return fail(aiError('provider-unavailable', 'Gezel is not installed on this computer.'));
+      return fail(aiError('provider-unavailable', 'The connected AI app is unavailable.'));
     }
     if (!detection.running && !detection.canHost) {
       this.setStatus(unavailable('not-running'));
@@ -795,7 +881,7 @@ export class AiService {
 
     let models: AiModelInfo[] = [];
     try {
-      models = toAiModelList(await connection.listModels());
+      models = toAiModelList(await connection.listModels(), turnsOf(connection));
     } catch (error) {
       const failure = toAiError(error);
       if (failure.code === 'approval-required' || failure.code === 'provider-unavailable') {
@@ -815,10 +901,7 @@ export class AiService {
     if (connection.mode === 'hosted' && models.length === 0 && !connection.installModel) {
       await connection.close().catch(() => undefined);
       return this.failAttempt(
-        new AiHostError(
-          'model-unavailable',
-          'No on-device model was found in your Gezel folder. Install one in Gezel, then try again.',
-        ),
+        new AiHostError('model-unavailable', 'Add a local model in AI settings, then try again.'),
         epoch,
       );
     }
@@ -980,9 +1063,9 @@ export class AiService {
         // After the text is counted, so the first words switch to the stall limit.
         armIdle();
       }
-      if (chat.ending === 'timeout') throw new AiHostError('timeout', 'Gezel stopped responding.');
+      if (chat.ending === 'timeout') throw new AiHostError('timeout', 'AI stopped responding.');
       if (chat.ending === 'teardown') {
-        throw new AiHostError('cancelled', 'The connection to Gezel was closed.');
+        throw new AiHostError('cancelled', 'The AI connection was closed.');
       }
       if (chat.ending === 'caller') finishReason = 'cancelled';
       if (chat.ending === 'length') finishReason = 'length';
@@ -999,7 +1082,7 @@ export class AiService {
       if (chat.ending === 'teardown') {
         emit({
           kind: 'error',
-          error: aiError('cancelled', 'The connection to Gezel was closed.'),
+          error: aiError('cancelled', 'The AI connection was closed.'),
         });
         return;
       }
@@ -1012,6 +1095,116 @@ export class AiService {
       clearTimeout(idle);
       // Release the HTTP stream whatever ended it; aborting a finished request
       // is a no-op.
+      chat.controller.abort();
+    }
+  }
+
+  // ── tool turns ──────────────────────────────────────────────────────
+
+  private async runTurn(
+    connection: AiProviderConnection,
+    runTurn: ProviderTurnRunner,
+    chat: ActiveChat,
+    request: ProviderTurnRequest,
+    emit: AiTurnEmitter,
+    callTool: AiTurnToolCaller,
+  ): Promise<void> {
+    let sawText = false;
+    let toolsRunning = 0;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    // The stall limits watch the model. While a tool runs the model is waiting
+    // on this app, and the provider's own deadline for the call applies.
+    const armIdle = () => {
+      clearTimeout(idle);
+      if (toolsRunning > 0) return;
+      idle = setTimeout(
+        () => {
+          chat.ending ??= 'timeout';
+          chat.controller.abort();
+        },
+        sawText ? this.streamIdleTimeoutMs : this.firstTextTimeoutMs,
+      );
+      idle.unref?.();
+    };
+    const onEvent = (event: ProviderTurnEvent) => {
+      if (chat.ending) return;
+      if (event.kind === 'delta') {
+        const text = event.text.replaceAll('\0', '');
+        if (text) {
+          sawText = true;
+          emitDeltas(text, emit);
+        }
+      } else {
+        emit(event);
+      }
+      armIdle();
+    };
+    const onToolCall: AiTurnToolCaller = async (call, signal) => {
+      toolsRunning += 1;
+      clearTimeout(idle);
+      try {
+        return await callTool(call, signal);
+      } finally {
+        toolsRunning -= 1;
+        armIdle();
+      }
+    };
+
+    armIdle();
+    try {
+      const completion = await runTurn(request, { onEvent, onToolCall }, chat.controller.signal);
+      if (chat.ending === 'timeout') {
+        emit({ kind: 'error', error: aiError('timeout'), append: completion.append });
+        return;
+      }
+      if (chat.ending === 'teardown') {
+        emit({
+          kind: 'error',
+          error: aiError('cancelled', 'The AI connection was closed.'),
+          append: completion.append,
+        });
+        return;
+      }
+      emit({
+        kind: 'done',
+        completion:
+          chat.ending === 'caller' ? { ...completion, finishReason: 'cancelled' } : completion,
+      });
+    } catch (error) {
+      const append = providerTurnPartialTranscript(error);
+      const partial = append ? { append } : {};
+      if (chat.ending === 'caller') {
+        emit({
+          kind: 'done',
+          completion: {
+            text: '',
+            model: request.model,
+            finishReason: 'cancelled',
+            usage: null,
+            append: append ?? [],
+            complete: false,
+          },
+        });
+        return;
+      }
+      if (chat.ending === 'timeout') {
+        emit({ kind: 'error', error: aiError('timeout'), ...partial });
+        return;
+      }
+      if (chat.ending === 'teardown') {
+        emit({
+          kind: 'error',
+          error: aiError('cancelled', 'The AI connection was closed.'),
+          ...partial,
+        });
+        return;
+      }
+      const failure = toAiError(error);
+      console.warn(`[ai] turn failed (${failure.code}): ${failure.detail ?? failure.message}`);
+      emit({ kind: 'error', error: failure, ...partial });
+      this.handleProviderFailure(connection, failure);
+    } finally {
+      clearTimeout(idle);
       chat.controller.abort();
     }
   }

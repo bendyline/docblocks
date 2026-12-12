@@ -9,6 +9,11 @@ import {
   parseAiChatRequest,
   parseAiPreferences,
   parseAiPreferencesPatch,
+  parseAiTurnRequest,
+  parseAiTurnToolResult,
+  providerModelToolTurns,
+  providerTurnPartialTranscript,
+  providerTurnRunner,
   type AiChatCompletion,
   type AiChatEvent,
   type AiDeviceFit,
@@ -16,7 +21,12 @@ import {
   type AiPreferences,
   type AiResult,
   type AiStatus,
+  type AiTurnCompletion,
+  type AiTurnEvent,
+  type AiTurnToolCallPayload,
+  type AiTurnToolResult,
   type DocBlocksHostAiAPI,
+  type ProviderTurnEvent,
 } from '@bendyline/docblocks/host';
 import {
   abortableDelay,
@@ -162,6 +172,11 @@ export function createMobileAi(options: MobileAiOptions) {
   });
   // Gezel starts disabled; setting saved opt-in performs no native work.
   void embedding.setEnabled(preferences.enabled);
+  // Tool turns, as the desktop runs them: Gezel's phone runtime runs every
+  // round of the model in the app's engine and hands each tool call back.
+  const runProviderTurn = providerTurnRunner((input, turnOptions) =>
+    embedding.runTurn(input, turnOptions),
+  );
   const ready = () => {
     if (preferences.enabled && !suspended && embedding.state === 'ready')
       update({
@@ -645,6 +660,158 @@ export function createMobileAi(options: MobileAiOptions) {
         }
       })();
       return { done, cancel: () => controller.abort() };
+    },
+    runTurn(raw, handlers) {
+      const controller = new AbortController();
+      // Why the turn was stopped, when this host stopped it.
+      let ending: 'caller' | 'timeout' | null = null;
+      let modelId = '';
+      const emit = (event: AiTurnEvent) => notify(handlers.onEvent, event);
+      const queued = () =>
+        emit({
+          kind: 'progress',
+          progress: { phase: 'queued', percent: null, outputTokens: null, tokensPerSecond: null },
+        });
+      operations.add(controller);
+      const done = (async (): Promise<AiResult<AiTurnCompletion>> => {
+        let idle: ReturnType<typeof setTimeout> | undefined;
+        let toolsRunning = 0;
+        // Once text streamed or a tool ran, asking again would repeat it.
+        let began = false;
+        // A stall limit on the model, as for a chat. While a tool runs the
+        // model is waiting on this app, and Gezel's deadline for the call applies.
+        const arm = () => {
+          clearTimeout(idle);
+          if (toolsRunning > 0 || controller.signal.aborted) return;
+          idle = setTimeout(() => {
+            ending ??= 'timeout';
+            controller.abort();
+          }, options.requestTimeoutMs ?? 180_000);
+        };
+        try {
+          const request = parseAiTurnRequest(raw);
+          if (!request)
+            throw new MobileAiError('budget-exceeded', 'This AI request is invalid or too large.');
+          // One conversation at a time, chats and turns alike: the phone has one engine.
+          await reserveChat(controller, queued);
+          await refresh();
+          checkCancelled(controller.signal);
+          const wanted =
+            request.model ??
+            preferences.model ??
+            choices.find((model) => model.isDefault)?.id ??
+            '';
+          const model = descriptors.find(
+            (entry) => entry.id === wanted || entry.aliases?.includes(wanted),
+          );
+          if (!model || model.availability !== 'available')
+            throw new MobileAiError(
+              'model-unavailable',
+              model?.unavailable_reason ??
+                'Choose an available on-device model in Settings → AI assistance.',
+            );
+          if (providerModelToolTurns(model).toolTurns?.supported !== true)
+            throw new MobileAiError(
+              'unsupported',
+              'This model cannot look through your notes on this device. Choose another in Settings → AI assistance.',
+            );
+          modelId = model.id;
+          const onEvent = (event: ProviderTurnEvent) => {
+            if (controller.signal.aborted) return;
+            if (event.kind === 'delta') {
+              const text = event.text.replace(/\0/g, '');
+              if (!text) return;
+              began = true;
+              emit({ kind: 'delta', text });
+            } else {
+              emit(event);
+            }
+            arm();
+          };
+          const onToolCall = async (
+            call: AiTurnToolCallPayload,
+            signal: AbortSignal,
+          ): Promise<AiTurnToolResult> => {
+            began = true;
+            toolsRunning += 1;
+            clearTimeout(idle);
+            try {
+              const result = parseAiTurnToolResult(
+                await handlers.onToolCall({
+                  ...call,
+                  onCancel: (listener) => {
+                    if (signal.aborted) listener();
+                    else signal.addEventListener('abort', listener, { once: true });
+                  },
+                }),
+              );
+              if (!result)
+                throw new Error('The tool gave a result that cannot be sent to the model.');
+              return result;
+            } finally {
+              toolsRunning -= 1;
+              arm();
+            }
+          };
+          arm();
+          let completion: AiTurnCompletion;
+          for (let busy = 0; ; busy++) {
+            try {
+              completion = await runProviderTurn(
+                { ...request, model: model.id },
+                { onEvent, onToolCall },
+                controller.signal,
+              );
+              break;
+            } catch (error) {
+              // Native refuses while a download starts or resumes; nothing
+              // has happened yet, so wait and ask again.
+              const delay = (options.busyRetryDelaysMs ?? busyRetryDelaysMs)[busy];
+              if (began || controller.signal.aborted || delay === undefined || !nativeBusy(error))
+                throw error;
+              queued();
+              await pause(delay, controller.signal);
+              arm();
+            }
+          }
+          if (ending === 'timeout') {
+            const problem = aiError(tookTooLong());
+            emit({ kind: 'error', error: problem, append: completion.append });
+            return { ok: false, error: problem };
+          }
+          const value: AiTurnCompletion =
+            ending === 'caller' ? { ...completion, finishReason: 'cancelled' } : completion;
+          emit({ kind: 'done', completion: value });
+          return { ok: true, value };
+        } catch (error) {
+          const append = providerTurnPartialTranscript(error);
+          if (controller.signal.aborted && ending !== 'timeout') {
+            const value: AiTurnCompletion = {
+              text: '',
+              model: modelId,
+              finishReason: 'cancelled',
+              usage: null,
+              append: append ?? [],
+              complete: false,
+            };
+            emit({ kind: 'done', completion: value });
+            return { ok: true, value };
+          }
+          const problem = aiError(ending === 'timeout' ? tookTooLong() : error);
+          emit({ kind: 'error', error: problem, ...(append ? { append } : {}) });
+          return { ok: false, error: problem };
+        } finally {
+          clearTimeout(idle);
+          release(controller);
+        }
+      })();
+      return {
+        done,
+        cancel: () => {
+          ending ??= 'caller';
+          controller.abort();
+        },
+      };
     },
   };
   return {

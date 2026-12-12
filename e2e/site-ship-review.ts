@@ -204,7 +204,7 @@ async function createDocument(
   text: string,
   mobile = false,
 ): Promise<void> {
-  if (mobile) await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+  if (mobile) await page.getByRole('button', { name: 'More templates', exact: true }).click();
   const editor = await createNamedDocument(page, name, { openGallery: mobile });
   await page.keyboard.insertText(text);
   await expect(editor).toContainText(text);
@@ -1005,7 +1005,7 @@ try {
         await step(`first-task-${theme}`, page, async () => {
           await page.goto(base);
           await ready(page);
-          await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+          await page.getByRole('button', { name: 'More templates', exact: true }).click();
           await createNamedDocument(page, 'First task', { openGallery: true });
           const editor = page.locator('.ProseMirror');
           await expect(editor.locator('h1')).toHaveText('First task');

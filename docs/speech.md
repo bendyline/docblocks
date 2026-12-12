@@ -1,8 +1,11 @@
 # Speech: dictation and narration
 
-DocBlocks desktop can take dictation into a document and read a document
-aloud. Both run on the user's computer; audio and text never leave it. Speech
-is **desktop only** — the site and the VS Code webview do not offer it.
+DocBlocks desktop and the phone apps can take dictation into a document and
+read a document aloud. Both run on the device; audio and text never leave it.
+The site and the VS Code webview do not offer speech. This page describes the
+desktop engines; the phone apps run Gezel's on-device engines through
+`packages/mobile/src/speech/`. Voice notes, which record a note and transcribe
+it with the same recognizer, are described in [voice-notes.md](voice-notes.md).
 
 The engines are the ones Gezel uses, but DocBlocks runs them itself rather than
 asking a Gezel daemon:

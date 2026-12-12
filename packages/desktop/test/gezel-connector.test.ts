@@ -378,6 +378,27 @@ describe('Gezel connector against the app SDK', () => {
     });
   }
 
+  it('lets a review on a local engine keep its thinking through the real SDK', async () => {
+    const daemon = new FakeDaemon();
+    daemon.validToken = 'kept-token';
+    const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
+      interactive: false,
+    });
+    const stream = await connection.streamChat(
+      {
+        model: 'llama-cpp:reviewer',
+        messages: [{ role: 'user', content: 'Review this.' }],
+        purpose: 'review',
+        maxTokens: 8192,
+      },
+      new AbortController().signal,
+    );
+    for await (const chunk of stream) expect(chunk).to.have.property('text');
+    const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
+    expect(request?.body).to.not.have.property('reasoning_effort');
+    expect(request?.body).to.have.property('max_tokens', 8192);
+  });
+
   for (const model of ['mlx:writer', 'llama-cpp:writer', 'ollama:writer', 'ds4:writer']) {
     it(`uses model capacity instead of a fixed writing cap for ${model}`, async () => {
       const daemon = new FakeDaemon();
@@ -857,7 +878,7 @@ describe('Gezel connector with the real embedding SDK', () => {
     expect(fixture.verifications).to.deep.equal([]);
   });
 
-  it('asks the SDK for image generation except on the Mac App Store, and adapts it', async () => {
+  it('asks the SDK for image generation in every desktop build, and adapts it', async () => {
     const asked: unknown[] = [];
     const generated: unknown[] = [];
     const images = {
@@ -920,8 +941,9 @@ describe('Gezel connector with the real embedding SDK', () => {
       });
     const desktop = await connectorFor(false).connect({ interactive: false });
     const store = await connectorFor(true).connect({ interactive: false });
-    expect(asked).to.deep.equal([true, false]);
-    expect(store.images).to.equal(undefined);
+    // The Mac App Store build bundles sd.cpp too.
+    expect(asked).to.deep.equal([true, true]);
+    expect(store.images).not.to.equal(undefined);
     const signal = new AbortController().signal;
     expect(await desktop.images!.styles!.models(signal)).to.deep.equal([
       { id: 'watercolor', base_models: ['sd-cpp:x'] },
