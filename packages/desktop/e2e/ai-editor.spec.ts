@@ -126,7 +126,7 @@ async function pairWithGezel(window: Page, fake: FakeGezel): Promise<void> {
   const optIn = section.getByRole('checkbox', { name: 'Use AI features' });
   await expect(optIn).toBeVisible({ timeout: 60_000 });
   await optIn.check();
-  const connect = section.getByRole('button', { name: 'Connect Gezel app…' });
+  const connect = section.getByRole('button', { name: 'Connect to Gezel' });
   await expect(connect).toBeVisible({ timeout: 60_000 });
   // Nothing registers with the installed Gezel until the person asks.
   expect(fake.registrations).toBe(0);
@@ -656,6 +656,7 @@ test('Ask answers from notes, opens the note an answer cites, and saves the chat
 
       await openAiMenuItem(window, 'Ask AI…');
       const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
+      await panel.getByRole('combobox', { name: 'Ask sources' }).selectOption('workspace');
       await panel.getByRole('textbox', { name: 'Message' }).fill('What helped the insects?');
       await panel.getByRole('button', { name: 'Ask', exact: true }).click();
       await expect(panel.locator('.db-ai-ask-answer')).toContainText('Neem oil helped', {
@@ -808,6 +809,7 @@ test('Ask reads a note for itself and proposes an edit that Accept writes', asyn
 
       await openAiMenuItem(window, 'Ask AI…');
       const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
+      await panel.getByRole('combobox', { name: 'Ask sources' }).selectOption('workspace');
       await panel
         .getByRole('textbox', { name: 'Message' })
         .fill('Tick off formatting on my Gezel todo list');

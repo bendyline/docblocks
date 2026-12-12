@@ -535,7 +535,7 @@ describe('desktop AI service: connection', () => {
     expect(status.kind).to.equal('error');
     if (status.kind === 'error') {
       expect(status.retryable).to.equal(true);
-      expect(status.error.message).to.equal('The connection was declined in Gezel.');
+      expect(status.error.message).to.equal('The AI connection was declined.');
       expect(status.error.detail).to.equal('provider said user_denied');
     }
   });

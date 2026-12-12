@@ -74,7 +74,7 @@ export interface GezelConnectorOptions {
  * brings its own runtime and keeps its catalogs.
  */
 export const HOSTED_KNOWLEDGE_UNAVAILABLE =
-  'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They work when DocBlocks is connected to the Gezel app.';
+  'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They require a connected AI app.';
 
 /** Whether the hosted service could load its query embedder; unresolvable means no. */
 export function knowledgeRuntimeInstalled(
@@ -306,10 +306,7 @@ export class GezelConnector implements AiConnector {
   async connect(options: AiConnectOptions): Promise<AiProviderConnection> {
     const sdk = await this.hostModule();
     if (typeof sdk.connectDesktopEmbedding !== 'function')
-      throw new AiHostError(
-        'runtime-missing',
-        'This build needs the Gezel embedding SDK. Update DocBlocks and its Gezel runtime together.',
-      );
+      throw new AiHostError('runtime-missing', 'Update DocBlocks and its AI runtime together.');
     const { credentials, endpoint, home, hostNative } = this.options;
     const connection = await sdk.connectDesktopEmbedding(
       {

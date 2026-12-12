@@ -101,6 +101,8 @@ export interface FileTreeNodeProps {
    * pass it here so the prompt matches the product instead of being a native
    * browser/Electron dialog.
    */
+  recoverable?: boolean;
+  readOnly?: boolean;
   confirmDelete?: (message: string) => boolean | Promise<boolean>;
   onDelete: (path: string, kind: 'file' | 'directory') => Promise<void>;
   onRename: (oldPath: string, newPath: string, kind: 'file' | 'directory') => Promise<void>;
@@ -137,6 +139,8 @@ export function FileTreeNode({
   onRowFocus,
   onToggle,
   onSelect,
+  recoverable = false,
+  readOnly = false,
   confirmDelete = defaultConfirmDelete,
   onDelete,
   onRename,
@@ -350,7 +354,11 @@ export function FileTreeNode({
     const warning = deleteWarning ? ` ${deleteWarning}` : '';
     if (
       !(await confirmDelete(
-        `Delete the ${description} "${entry.name}"?${warning} This cannot be undone.`,
+        recoverable
+          ? 'Move “' +
+              entry.name +
+              '” and its contents, including attachments and saved versions, to Recently deleted? You can restore it from the app menu.'
+          : `Delete the ${description} "${entry.name}"?${warning} Any associated attachments will also be deleted. Back up the folder first if you need a copy. This cannot be undone.`,
       ))
     ) {
       return;
@@ -362,7 +370,16 @@ export function FileTreeNode({
       // failures reject; without this the row silently keeps the entry.
       setActionError(caught instanceof Error ? caught.message : 'Unable to delete this entry.');
     }
-  }, [entry.name, entry.path, entry.kind, confirmDelete, deleteWarning, onDelete, closeMenu]);
+  }, [
+    entry.name,
+    entry.path,
+    entry.kind,
+    confirmDelete,
+    recoverable,
+    deleteWarning,
+    onDelete,
+    closeMenu,
+  ]);
 
   const handleTogglePin = useLatestCallback(async () => {
     closeMenu(false);
@@ -470,9 +487,9 @@ export function FileTreeNode({
         className={`db-tree-row ${selected ? 'db-tree-row--selected' : ''} ${dragging ? 'db-tree-row--dragging' : ''} ${dropTarget ? 'db-tree-row--drop-target' : ''}`}
         style={{ paddingLeft: depth * 12 + 4 }}
         onClick={handleClick}
-        onContextMenu={handleContextMenu}
-        {...longPress.handlers}
-        draggable={draggable && !renaming}
+        onContextMenu={readOnly ? undefined : handleContextMenu}
+        {...(!readOnly && longPress.handlers)}
+        draggable={!readOnly && draggable && !renaming}
         onDragStart={(event) => onDragStart?.(event, entry)}
         onDragEnd={onDragEnd}
         onDragOver={(event) => onDragOverEntry?.(event, entry)}
@@ -502,6 +519,7 @@ export function FileTreeNode({
             handleClick();
             return;
           }
+          if (readOnly) return;
           if (e.key === 'F2') {
             e.preventDefault();
             handleRenameStart();
@@ -561,22 +579,24 @@ export function FileTreeNode({
             {entry.kind === 'file' && entry.lastModified && (
               <LastModifiedTime value={entry.lastModified} />
             )}
-            <button
-              type="button"
-              className={`db-tree-more${showContext ? ' db-tree-more--active' : ''}`}
-              onClick={handleMoreClick}
-              onContextMenu={handleMoreClick}
-              aria-label="More actions"
-              aria-haspopup="menu"
-              aria-expanded={showContext}
-              // Advertise the keyboard route, since the tree's roving
-              // tabindex deliberately keeps this button out of the tab order.
-              aria-keyshortcuts="Shift+F10"
-              title="More actions (Shift+F10)"
-              tabIndex={-1}
-            >
-              <MoreIcon />
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                className={`db-tree-more${showContext ? ' db-tree-more--active' : ''}`}
+                onClick={handleMoreClick}
+                onContextMenu={handleMoreClick}
+                aria-label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={showContext}
+                // Advertise the keyboard route, since the tree's roving
+                // tabindex deliberately keeps this button out of the tab order.
+                aria-keyshortcuts="Shift+F10"
+                title="More actions (Shift+F10)"
+                tabIndex={-1}
+              >
+                <MoreIcon />
+              </button>
+            )}
           </>
         )}
       </div>

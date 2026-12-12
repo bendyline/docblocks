@@ -15,6 +15,7 @@
 
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChipRadioGroup } from './ChipRadioGroup.js';
+import { JobStarters } from './JobStarters.js';
 import { Dialog } from './Dialog.js';
 import { newFileFormatHint, type NewFileFormat } from '../FileExplorer/new-file-formats.js';
 import {
@@ -89,17 +90,6 @@ export function NewDocumentGallery({
           In <strong>{folder.replace(/^\/+/, '')}</strong>
         </p>
       )}
-      <div className="db-new-document-gallery-type">
-        <ChipRadioGroup
-          name="Type"
-          value={format}
-          options={NEW_FILE_FORMAT_CHOICES}
-          onChange={setFormat}
-        />
-        <p id={hintId} className="db-new-document-gallery-hint">
-          {hint}
-        </p>
-      </div>
       <ul className="db-new-document-gallery-grid" aria-label="Start from">
         {NEW_DOCUMENT_TEMPLATES.map((template, index) => {
           const descriptionId = `${hintId}-${template.id}`;
@@ -128,6 +118,21 @@ export function NewDocumentGallery({
           );
         })}
       </ul>
+      <div className="db-new-document-gallery-type">
+        <ChipRadioGroup
+          name="Type"
+          value={format}
+          options={NEW_FILE_FORMAT_CHOICES}
+          onChange={setFormat}
+        />
+        <p id={hintId} className="db-new-document-gallery-hint">
+          {hint}
+        </p>
+      </div>
+      <JobStarters
+        disabled={format === 'xlsx'}
+        create={(template) => onSettle({ template, format })}
+      />
       {onStartTasksFolder && (
         <>
           {/* A folder, not a document: whatever the type, its tasks are Markdown notes. */}

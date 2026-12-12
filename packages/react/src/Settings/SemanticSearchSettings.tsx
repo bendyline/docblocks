@@ -139,7 +139,6 @@ export function SemanticSearchSettingsControls({
             <input
               type="checkbox"
               checked={aiGrounding.enabled}
-              disabled={!enabled && !aiGrounding.reads}
               onChange={(event) => aiGrounding.onChange(event.currentTarget.checked)}
             />
             Use this workspace in AI answers
@@ -153,7 +152,8 @@ export function SemanticSearchSettingsControls({
                 ? 'Your AI provider runs remotely, so the notes it reads are sent to it.'
                 : 'Your AI provider runs remotely, so those passages are sent to it.'
               : 'Your AI runs on this device, so they stay here.'}{' '}
-            Set for each workspace.
+            This permission applies to this workspace. In Ask, choose Chat only, a single open note
+            or the whole workspace for each conversation.
           </p>
         </>
       )}

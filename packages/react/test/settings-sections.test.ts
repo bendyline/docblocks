@@ -491,7 +491,7 @@ describe('App Settings sections', () => {
     await act(async () => toggle?.click());
     expect(changes).to.deep.equal([true]);
 
-    // Without meaning there is nothing to ground in, so the switch waits.
+    // The open note needs no search model, so access remains independently revocable.
     await renderDialog({
       section: 'search',
       semanticSearch: {
@@ -504,7 +504,8 @@ describe('App Settings sections', () => {
     const disabled = [...(visiblePanels()[0] as HTMLElement).querySelectorAll('label')]
       .find((label) => label.textContent?.includes('Use this workspace in AI answers'))
       ?.querySelector('input');
-    expect(disabled?.disabled).to.equal(true);
+    expect(disabled?.disabled).to.equal(false);
+    expect(visiblePanels()[0]?.textContent).to.contain('a single open note');
   });
 
   it('keeps the AI switch live without search by meaning when the model reads notes itself', async () => {

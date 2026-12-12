@@ -77,6 +77,7 @@ export interface AppMenuProps {
   onDownloadAllWorkspaces?: () => void | Promise<void>;
   /** Restore a ZIP backup into new browser workspaces. */
   onRestoreBackup?: () => void;
+  onRecentlyDeleted?: (() => void) | undefined;
   /** Opens the keyboard-shortcut sheet. When omitted, the menu item is hidden. */
   onShowKeyboardShortcuts?: () => void;
   /**
@@ -159,6 +160,7 @@ export function AppMenu({
   searchIndex,
   onDownloadAllWorkspaces,
   onRestoreBackup,
+  onRecentlyDeleted,
   onShowKeyboardShortcuts,
   onKeepBrowserData,
   onInstallApp,
@@ -308,6 +310,16 @@ export function AppMenu({
                 Back up all workspaces
               </button>
             )}
+            {onRecentlyDeleted && (
+              <button
+                className="db-app-menu-item"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => handleAction(onRecentlyDeleted)}
+              >
+                Recently deleted
+              </button>
+            )}
             {onRestoreBackup && (
               <button
                 className="db-app-menu-item"
@@ -446,17 +458,6 @@ export function AppMenu({
             </a>
             .
           </p>
-          {/* The browser build ships no AI features, so only native apps
-              credit the platform they run on. */}
-          {surface !== 'web' && (
-            <p>
-              AI features are built on the open{' '}
-              <a href="https://gezel.com/platform" target="_blank" rel="noopener noreferrer">
-                Gezel platform
-              </a>
-              .
-            </p>
-          )}
           {/* Only the browser build points at the desktop apps; desktop and
               mobile users are already running a native app. */}
           {surface === 'web' && (

@@ -127,7 +127,7 @@ describe('AiAskPanel', () => {
   const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
   async function ask(question: string) {
-    const field = host.querySelector('textarea')!;
+    const field = host.querySelector<HTMLTextAreaElement>('.db-ai-ask-form textarea')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
       setter.call(field, question);
@@ -138,6 +138,124 @@ describe('AiAskPanel', () => {
     });
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   }
+
+  it('offers setup and a manual route before input and recovers a failed question without native errors', async () => {
+    let settings = 0;
+    let manual = 0;
+    let calls = 0;
+    const access: NonNullable<AiAskPanelProps['access']> = {
+      status: { kind: 'unavailable', reason: 'opt-out' },
+      workspaceId: 'ws',
+      workspaceName: 'School',
+      allowed: true,
+      note: null,
+      chatFolder: 'Chats',
+      openSettings: () => settings++,
+      newDocument: () => manual++,
+      current: () => true,
+    };
+    const ai = {
+      ...fakeAi().ai,
+      chat: () => {
+        calls++;
+        throw new Error('FoundationModels raw generation error');
+      },
+    };
+    await mount(ai, null, undefined, undefined, { access });
+    const field = () => host.querySelector<HTMLTextAreaElement>('.db-ai-ask-form textarea')!;
+    expect(field().disabled).to.equal(true);
+    await act(async () => {
+      button('Open AI settings')!.click();
+      button('Start a document')!.click();
+    });
+    expect([settings, manual, calls]).to.deep.equal([1, 1, 0]);
+    const provider = { name: 'Gezel', version: null, mode: 'hosted' as const };
+    const model = { id: 'm', label: 'Writer', isDefault: true, local: true, contextWindow: 4096 };
+    const ready = { kind: 'ready' as const, provider, model, activeRequests: 0 };
+    for (const availability of ['downloading', 'download-required', 'unavailable'] as const) {
+      await mount(ai, null, undefined, undefined, {
+        access: { ...access, status: { ...ready, model: { ...model, availability } } },
+      });
+      expect(field().disabled).to.equal(true);
+      expect(button('Open AI settings')).not.to.equal(undefined);
+    }
+    expect(calls).to.equal(0);
+    await mount(ai, { kind: 'not-ready', message: 'Search unavailable' }, undefined, undefined, {
+      access: { ...access, status: ready },
+    });
+    expect(host.textContent)
+      .to.contain('Local AI')
+      .and.contain('School / Chats')
+      .and.not.contain('Gezel');
+    expect(field().disabled).to.equal(false);
+    await ask('Make a lesson');
+    expect(host.textContent).not.to.contain('FoundationModels');
+    await act(async () => button('Edit and retry')!.click());
+    expect(field().value).to.equal('Make a lesson');
+    expect(calls).to.equal(1);
+    await ask('Make a shorter lesson');
+    await act(async () => button('Discard request')!.click());
+    expect(host.textContent).not.to.contain('Make a shorter lesson');
+    expect(calls).to.equal(2);
+  });
+
+  it('checks the edited body, saves only once, and reopens one item while skipping the other', async () => {
+    const { ai } = fakeAi(
+      JSON.stringify({
+        actions: [
+          { type: 'create_note', title: 'Lesson', markdown: 'Original handout.' },
+          { type: 'create_task', title: 'Print copies' },
+        ],
+      }),
+    );
+    const checked: string[] = [];
+    ai.checkFacts = async (request) => {
+      checked.push(request.text);
+      return { ok: true, value: { checked: 1, unsourced: [] } };
+    };
+    const writes: ProposedAction[] = [];
+    const paths: string[] = [];
+    await mount(ai, null, {
+      run: async (action) => {
+        writes.push(action);
+        return { path: 'Lesson.md' };
+      },
+      open: (path) => paths.push(path),
+    });
+    await ask('Prepare a lesson');
+    await act(async () => button('Suggest tasks and notes')!.click());
+    await settle();
+    expect(host.querySelector('.db-ask-draft-body')?.textContent).to.include('Original handout.');
+    await act(async () => button('Edit draft')!.click());
+    const body = host.querySelector<HTMLTextAreaElement>('.db-ai-proposal-preview textarea')!;
+    expect(body.value).to.equal('Original handout.');
+    const edit = async (text: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          body,
+          text,
+        );
+        body.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await edit(' ');
+    expect(button('Do all 2')?.disabled).to.equal(true);
+    expect(button('Do it')?.disabled).to.equal(true);
+    await edit('Print 12 copies.');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 360)));
+    expect(checked).to.include('Lesson\nPrint 12 copies.');
+    const save = button('Do it')!;
+    await act(async () => {
+      save.click();
+      save.click();
+    });
+    await settle();
+    await act(async () => button('Skip')!.click());
+    await act(async () => button('Open')!.click());
+    expect(paths).to.deep.equal(['Lesson.md']);
+    expect(writes).to.deep.equal([
+      { kind: 'create-note', title: 'Lesson', markdown: 'Print 12 copies.' },
+    ]);
+  });
 
   it('answers from the notes and opens the one a citation names', async () => {
     const { ai, requests } = fakeAi();

@@ -168,6 +168,7 @@ export interface IndexAskWorkspaceOptions {
   /** Notes to leave out: saved chats. */
   readonly excluded?: () => ReadonlySet<string>;
   readonly tasks?: () => string | null;
+  readonly semantic?: boolean;
 }
 
 /** {@link AskWorkspace} over a workspace index and a way to read a note. */
@@ -193,7 +194,7 @@ export function createIndexAskWorkspace(options: IndexAskWorkspaceOptions): AskW
     },
     folders: () => index.getDirectories().map(clean),
     read: (path) => options.read(`/${clean(path)}`),
-    ...(index.find && index.getStatus().ranked
+    ...(options.semantic !== false && index.find && index.getStatus().ranked
       ? {
           async findByMeaning(query, limit) {
             const without = excluded();

@@ -6902,6 +6902,128 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   container-type: inline-size;
 }
 
+.db-jobs {
+  margin: 16px 0;
+  color: var(--db-text);
+  container-type: inline-size;
+}
+.db-jobs-heading {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+.db-jobs-list {
+  display: grid;
+  gap: 6px;
+}
+.db-jobs-list button,
+.db-home-resume {
+  min-width: 0;
+  min-height: max(42px, var(--db-target-min));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  text-align: left;
+  gap: 2px 12px;
+  border: 1px solid var(--db-border);
+  background: var(--db-bg-raised);
+  border-radius: 8px;
+  color: inherit;
+  font: 14px/1.35 var(--db-ui-font);
+  padding: 9px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.db-jobs-list strong {
+  color: var(--db-accent);
+}
+.db-jobs-list span {
+  color: var(--db-text-secondary);
+  font-size: 13px;
+}
+.db-jobs-list button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.db-jobs-list button:enabled:hover,
+.db-home-resume:hover {
+  border-color: var(--db-accent);
+  background: var(--db-accent-soft-12);
+}
+.db-jobs-files {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.db-jobs-files button {
+  min-height: var(--db-target-min);
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 6px 0;
+  color: var(--db-accent);
+  font: 600 14px var(--db-ui-font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.db-home-resume {
+  margin-top: 12px;
+}
+.db-new-document-gallery .db-jobs {
+  margin-top: 0;
+}
+@container (min-width:540px) {
+  .db-jobs-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .db-jobs-list button {
+    display: block;
+  }
+  .db-jobs-list span {
+    display: block;
+    margin-top: 4px;
+  }
+}
+@container (max-width:380px) {
+  .db-jobs-list span {
+    display: none;
+  }
+}
+
+/* Leave the three examples and the manual routes within reach on a small phone. */
+[data-db-width='compact'] .db-mobile-first-run {
+  padding: calc(var(--db-safe-top) + 48px) calc(var(--db-safe-right) + 16px)
+    calc(var(--db-safe-bottom) + 12px) calc(var(--db-safe-left) + 16px);
+}
+[data-db-width='compact'] .db-mobile-first-run h1 {
+  font-size: 23px;
+}
+[data-db-width='compact'] .db-mobile-first-run-body > p:not(.db-mobile-first-run-eyebrow) {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+[data-db-width='compact'] .db-mobile-first-run .db-jobs {
+  margin: 10px 0 4px;
+}
+[data-db-width='compact'] .db-mobile-first-run-actions {
+  margin-top: 4px;
+  gap: 6px;
+}
+.db-mobile-first-run .db-jobs-list button,
+.db-welcome-gateway .db-jobs-list button {
+  border-color: var(--db-accent);
+}
+.db-mobile-first-run .db-jobs + .db-mobile-first-run-actions button:first-child,
+.db-welcome-gateway .db-jobs + .db-welcome-gateway-actions .db-welcome-gateway-primary {
+  color: var(--db-text);
+  border-color: var(--db-border-strong);
+  background: var(--db-bg);
+}
+.db-mobile-first-run .db-jobs + .db-mobile-first-run-actions button:first-child:hover,
+.db-welcome-gateway .db-jobs + .db-welcome-gateway-actions .db-welcome-gateway-primary:hover {
+  background: var(--db-bg-hover);
+}
 .db-welcome-gateway-body {
   display: grid;
   width: min(1040px, 100%);
@@ -7028,7 +7150,7 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   right: 12px;
 }
 
-/* One Markdown file becoming a PDF page, a slide and a video frame on a 9 s
+/* One short lesson becoming a PDF page, a slide and a video frame on a 9 s
    loop. The frames share one stage and take turns; each label lights with
    its frame. The page and slide colors are fixed: they depict output, which
    looks the same whatever theme the app is in. */
@@ -7054,24 +7176,17 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   font: 600 12px/1 var(--db-ui-font);
 }
 
-/* The Markdown source itself: content, not chrome, so it keeps a mono. */
-.db-welcome-loop-source code {
-  display: block;
-  overflow: hidden;
-  color: var(--db-text-secondary);
-  font:
-    13px/1.65 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.db-welcome-loop-source p {
+  margin: 0;
+  font: 14px/1.55 var(--db-ui-font);
+  color: var(--db-text);
 }
-
-.db-welcome-loop-mark {
+.db-welcome-loop-source p + p {
+  margin-top: 12px;
+}
+.db-welcome-loop-source strong {
   color: var(--db-accent);
 }
-
 .db-welcome-loop-arrow {
   color: var(--db-accent);
   font-size: 24px;
@@ -7104,24 +7219,27 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 }
 
 .db-welcome-loop-frame strong {
-  font-size: 17px;
+  font-size: 7.2cqi;
   line-height: 1.2;
 }
 
 .db-welcome-loop-frame span {
-  font-size: 11.5px;
+  font-size: 5cqi;
   line-height: 1.4;
 }
 
 .db-welcome-loop-frame em {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 6cqi;
   font-style: normal;
   font-weight: 700;
 }
 
 .db-welcome-loop-frame--page {
-  width: 74%;
+  opacity: 1;
+  box-sizing: border-box;
+  width: 90%;
+  padding: 6cqi;
   border: 1px solid #e3dccb;
   background: #fffdf8;
   color: #2b241c;
@@ -8991,6 +9109,60 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   flex: 1 1 auto;
 }
 
+.db-ask-access {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--db-border);
+  overflow-y: auto;
+  max-height: 42%;
+}
+.db-ask-access > button {
+  margin: 4px 6px 4px 0;
+}
+.db-ask-access label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+.db-ask-access select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.db-ask-access p {
+  margin: 4px 0;
+  color: var(--db-text-muted);
+}
+.db-ask-access .db-ai-ask-notice {
+  margin: 4px 0;
+}
+.db-ask-access select,
+.db-ai-proposal-preview input,
+.db-ai-proposal-preview textarea {
+  box-sizing: border-box;
+  min-height: var(--db-target-min);
+  color: var(--db-text);
+  background: var(--db-bg-raised);
+  border: 1px solid var(--db-input-border);
+  border-radius: 5px;
+  font: 400 var(--db-input-font-size)/1.4 var(--db-ui-font);
+  padding: 6px 8px;
+}
+.db-ai-proposal-preview input,
+.db-ai-proposal-preview textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  resize: vertical;
+}
+.db-ai-proposal-preview textarea {
+  field-sizing: content;
+  min-height: 5em;
+}
 .db-ai-ask-notice {
   margin: 12px 14px 0;
   padding: 10px 12px;
@@ -9155,17 +9327,30 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   font-size: 12px;
 }
 
-.db-ai-proposal-preview pre {
-  max-height: 160px;
-  margin: 4px 0 0;
-  overflow: auto;
-  font:
-    12px/1.45 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+.db-ask-draft-body {
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--db-border);
+  border-radius: 6px;
+  background: var(--db-bg-raised);
+  color: var(--db-text);
+  font: 14px/1.45 var(--db-ui-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.db-ask-draft-body strong {
+  display: block;
+  font-size: 1.1em;
+}
+.db-ask-draft-item {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0;
+}
+.db-ai-proposal-preview > .db-ai-note,
+.db-ai-proposal-preview > .db-ai-knowledge {
+  display: block;
+  margin: 6px 0;
 }
 
 .db-ai-proposal-actions {
@@ -14228,4 +14413,146 @@ canvas.db-auto-video-player {
   .db-voice-meter-bar {
     transition: none;
   }
+}
+
+.db-copy-notice,
+.db-jot-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--db-text);
+  font-size: 13px;
+}
+.db-copy-notice {
+  padding: 6px 12px;
+  background: var(--db-bg);
+  border-bottom: 1px solid var(--db-border);
+}
+.db-jot-recovery {
+  font-size: 12px;
+  color: var(--db-text-muted);
+}
+
+.db-home-results {
+  padding: 10px 14px;
+  border: 1px solid var(--db-border);
+  border-radius: 8px;
+  background: var(--db-bg-raised);
+  margin-top: 6px;
+}
+.db-home-results .db-search-panel {
+  height: auto;
+  max-height: 40vh;
+}
+.db-home-results .db-search-results {
+  max-height: 32vh;
+  overflow: auto;
+}
+.db-home-results .db-search-document,
+.db-home-results .db-search-match {
+  min-height: var(--db-target-min);
+}
+.db-home-document-path {
+  display: block;
+  color: var(--db-text-muted);
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.db-jobs-files {
+  flex-wrap: wrap;
+}
+
+.db-export-identity {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.db-export-identity .db-page-link {
+  display: block;
+}
+.db-pdf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+.db-pdf-actions > button {
+  min-height: var(--db-target-min);
+}
+.db-pdf-preview {
+  margin: 6px 0;
+  background: var(--db-bg-subtle);
+  padding: 8px;
+  border-radius: 6px;
+}
+.db-pdf-preview > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.db-pdf-preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+  background: white;
+}
+.db-pdf-shortcut {
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  height: 44px;
+  color: var(--db-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.db-shell--mobile .squisq-toolbar:has(> .db-pdf-shortcut) .squisq-toolbar-view-tabs {
+  flex-basis: calc(
+    100% - 94px - var(--db-document-title-used, var(--db-document-title-width)) - 0.5px
+  );
+}
+.db-shell[data-db-width='compact'] .squisq-toolbar:has(> .db-pdf-shortcut) {
+  --db-document-title-width: clamp(4rem, 33cqi, 14rem);
+}
+.db-shell[data-db-pointer='coarse'] .squisq-toolbar-actions .squisq-toolbar-button {
+  min-width: 40px;
+  min-height: 40px;
+}
+.db-shell[data-db-pointer='coarse'] .ProseMirror li:has(> label input[type='checkbox']) > label {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.db-shell[data-db-pointer='coarse']
+  .ProseMirror
+  li:has(> label input[type='checkbox'])
+  > label
+  input[type='checkbox'] {
+  width: 21px;
+  height: 21px;
+}
+.db-shell[data-db-pointer='coarse'] .ProseMirror li:has(> label input[type='checkbox']) > div {
+  align-self: center;
+  min-width: 0;
+}
+
+.db-deleted-item {
+  padding: 12px 0;
+  border-top: 1px solid var(--db-border);
+  overflow-wrap: anywhere;
+}
+.db-deleted-item button {
+  margin-right: 16px;
+  min-height: var(--db-target-min);
 }

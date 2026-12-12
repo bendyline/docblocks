@@ -133,6 +133,148 @@ function tools(ai: AskTools['ai'], offered: AskWorkspace | null = workspace): As
 }
 
 describe('Ask with tools', () => {
+  const selected = {
+    scope: 'note' as const,
+    key: 'one',
+    model: 'm',
+    current: () => true,
+    getNote: () => ({
+      catalogId: workspace.catalogId,
+      path: 'Only.md',
+      text: '# Class handout\n\nEvaporation.',
+    }),
+  };
+
+  it('keeps task facts, search, catalogs and old conversations out of narrower requests', async () => {
+    const { ai, chats } = host(async (_, request) => done(request.input, 'ok'));
+    let lookups = 0;
+    const session = createWorkspaceAskSession();
+    const base = {
+      ai,
+      findPassages: async () => {
+        lookups++;
+        return [];
+      },
+      facts: () => 'private task',
+    };
+    session.configure({ ...base, policy: { ...selected, scope: 'workspace', key: 'broad' } });
+    await session.ask('private question');
+    expect(JSON.stringify(chats[0])).to.contain('private task');
+    session.configure({ ...base, policy: selected });
+    await session.ask('What is this about?');
+    expect(chats[1]?.searchKnowledge).to.equal(false);
+    expect(chats[1]?.workspacePassages).to.equal(undefined);
+    expect(JSON.stringify(chats[1])).to.contain('Evaporation').and.not.contain('private');
+    session.configure({
+      ...base,
+      policy: { ...selected, scope: 'chat', key: 'chat' },
+      tools: tools(ai),
+    });
+    await session.ask('What is next?');
+    expect(chats[2]?.searchKnowledge).to.equal(false);
+    expect(JSON.stringify(chats[2])).not.to.match(/Evaporation|private|this about/u);
+    expect(lookups).to.equal(1);
+  });
+
+  it('isolates tools to a snapshot, including guessed paths, pending edits and permission revocation', async () => {
+    const results: { isError?: boolean; text: string }[] = [];
+    let allowed = true;
+    let opened = 0;
+    const { ai, turns } = host(async (handlers, request) => {
+      const readSelected = { ...readCall, arguments: { path: 'Only.md' } };
+      results.push(await handlers.onToolCall(readCall));
+      results.push(await handlers.onToolCall({ ...readCall, name: 'get_tasks' }));
+      results.push(await handlers.onToolCall({ ...readCall, name: 'list_notes' }));
+      results.push(await handlers.onToolCall(readSelected));
+      allowed = false;
+      results.push(await handlers.onToolCall(readSelected));
+      return done(request.input, 'ok');
+    });
+    const session = createWorkspaceAskSession();
+    session.changes.stageEdit({
+      turnId: 0,
+      workspace: workspace.catalogId,
+      path: 'Only.md',
+      title: 'Only',
+      base: '',
+      proposed: 'private draft',
+    });
+    session.configure({
+      ai,
+      policy: { ...selected, current: () => allowed },
+      findPassages: async () => [],
+      tools: {
+        ai,
+        context: () => ({ today: '2026-12-03', openNote: 'Other.md' }),
+        workspace: () => {
+          opened++;
+          return workspace;
+        },
+      },
+    });
+    await session.ask('read my note');
+    expect(results.map((result) => !!result.isError)).to.deep.equal([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(results[3]?.text).to.contain('Evaporation').and.not.contain('private');
+    expect(opened).to.equal(0);
+    expect(turns[0]?.context).to.contain('Only.md').and.not.contain('Other.md');
+    expect(turns[0]?.tools.map((tool) => tool.name)).not.to.include('get_tasks');
+  });
+
+  it('only includes a reopened chat after an explicit choice in that workspace', async () => {
+    const { ai, chats } = host(async (_, request) => done(request.input, 'ok'));
+    const session = createWorkspaceAskSession();
+    const policy = { ...selected, scope: 'chat' as const, workspaceId: 'school', key: 'chat' };
+    session.configure({ ai, policy, findPassages: async () => [] });
+    await session.ask('saved question');
+    const saved = session.getSnapshot().turns.map((t) => ({
+      id: t.id,
+      question: t.question,
+      status: t.status,
+      answer: t.answer,
+      truncated: t.truncated,
+      knowledge: null,
+      facts: null,
+      error: null,
+    }));
+    const chat = { workspaceId: 'school', path: 'Chats/Class.md' };
+    session.restore(saved, chat);
+    await session.ask('New topic');
+    expect(JSON.stringify(chats[1])).not.to.include('saved question');
+    session.restore(saved, chat);
+    session.includeSavedMessages();
+    await session.ask('Continue');
+    expect(JSON.stringify(chats[2])).to.include('saved question');
+    session.configure({ ai, policy: selected, findPassages: async () => [] });
+    await session.ask('Explain my handout');
+    expect(JSON.stringify(chats[3])).not.to.include('saved question');
+  });
+
+  it('does not send search results when access changes during lookup', async () => {
+    const { ai, chats } = host(async (_, request) => done(request.input, 'ok'));
+    let allowed = true;
+    const session = createWorkspaceAskSession();
+    session.configure({
+      ai,
+      policy: { ...selected, scope: 'workspace', current: () => allowed },
+      findPassages: async () => {
+        allowed = false;
+        return [];
+      },
+    });
+    await session.ask('Keep this question');
+    expect(chats).to.have.length(0);
+    expect(session.getSnapshot().turns[0]).to.include({
+      question: 'Keep this question',
+      status: 'error',
+    });
+  });
+
   it('lets the model read the workspace, and shows what it did and what it read', async () => {
     const { ai, turns, chats } = host(async (handlers, request) => {
       const read = await handlers.onToolCall(readCall);

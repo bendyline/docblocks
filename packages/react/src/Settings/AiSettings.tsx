@@ -44,9 +44,9 @@ function statusSentence(status: AiStatus): string {
     case 'connecting':
       switch (status.step) {
         case 'detecting':
-          return 'Looking to see if shared AI services (Gezel) are installed; we can use bundled services if they are not available.';
+          return 'Checking available AI services…';
         case 'awaiting-approval':
-          return 'Waiting for approval in Gezel…';
+          return 'Waiting for approval in the connected app…';
         case 'preparing-model':
         case 'preparing-workspace': {
           const progress = status.progress;
@@ -63,7 +63,7 @@ function statusSentence(status: AiStatus): string {
         // Ready with a model needs no sentence: the Model picker below says it.
         return '';
       }
-      return `Connected to ${status.provider.name}${version}.`;
+      return `Connected to ${status.provider.name.replace(/gezel/gi, 'AI')}${version}.`;
     }
     case 'error':
       return status.error.message;
@@ -454,7 +454,7 @@ export function AiSettingsControls({ ai }: AiSettingsControlsProps) {
           </p>
           {code && (
             <p className="db-settings-hint">
-              Type this code in Gezel to approve DocBlocks:{' '}
+              Enter this code in the other app to approve DocBlocks{' '}
               <strong className="db-settings-ai-code">{code}</strong>
             </p>
           )}
@@ -660,11 +660,11 @@ export function AiSettingsControls({ ai }: AiSettingsControlsProps) {
           ) : ready && status.provider.mode === 'hosted' && providerInstalled ? (
             <button
               type="button"
-              className="db-settings-action"
+              className="db-settings-action db-settings-action--secondary"
               disabled={busy}
               onClick={() => void connect()}
             >
-              Connect Gezel app…
+              Connect to Gezel
             </button>
           ) : status.kind === 'error' && status.retryable ? (
             <button

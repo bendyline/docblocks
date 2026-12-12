@@ -686,7 +686,7 @@ export class AiService {
         kind: 'error',
         error: aiError(
           'model-unavailable',
-          'Gezel has no models available. Add one in Settings, then try again.',
+          'No AI models are available. Add one in Settings, then try again.',
         ),
       });
       return;
@@ -752,7 +752,7 @@ export class AiService {
         kind: 'error',
         error: aiError(
           'model-unavailable',
-          'Gezel has no models available. Add one in Settings, then try again.',
+          'No AI models are available. Add one in Settings, then try again.',
         ),
       });
       return;
@@ -851,7 +851,7 @@ export class AiService {
     // optional; without one, their Gezel has to be there and running.
     if (!detection.installed && !detection.canHost) {
       this.setStatus(unavailable('not-installed'));
-      return fail(aiError('provider-unavailable', 'Gezel is not installed on this computer.'));
+      return fail(aiError('provider-unavailable', 'The connected AI app is unavailable.'));
     }
     if (!detection.running && !detection.canHost) {
       this.setStatus(unavailable('not-running'));
@@ -901,10 +901,7 @@ export class AiService {
     if (connection.mode === 'hosted' && models.length === 0 && !connection.installModel) {
       await connection.close().catch(() => undefined);
       return this.failAttempt(
-        new AiHostError(
-          'model-unavailable',
-          'No on-device model was found in your Gezel folder. Install one in Gezel, then try again.',
-        ),
+        new AiHostError('model-unavailable', 'Add a local model in AI settings, then try again.'),
         epoch,
       );
     }
@@ -1066,9 +1063,9 @@ export class AiService {
         // After the text is counted, so the first words switch to the stall limit.
         armIdle();
       }
-      if (chat.ending === 'timeout') throw new AiHostError('timeout', 'Gezel stopped responding.');
+      if (chat.ending === 'timeout') throw new AiHostError('timeout', 'AI stopped responding.');
       if (chat.ending === 'teardown') {
-        throw new AiHostError('cancelled', 'The connection to Gezel was closed.');
+        throw new AiHostError('cancelled', 'The AI connection was closed.');
       }
       if (chat.ending === 'caller') finishReason = 'cancelled';
       if (chat.ending === 'length') finishReason = 'length';
@@ -1085,7 +1082,7 @@ export class AiService {
       if (chat.ending === 'teardown') {
         emit({
           kind: 'error',
-          error: aiError('cancelled', 'The connection to Gezel was closed.'),
+          error: aiError('cancelled', 'The AI connection was closed.'),
         });
         return;
       }
@@ -1163,7 +1160,7 @@ export class AiService {
       if (chat.ending === 'teardown') {
         emit({
           kind: 'error',
-          error: aiError('cancelled', 'The connection to Gezel was closed.'),
+          error: aiError('cancelled', 'The AI connection was closed.'),
           append: completion.append,
         });
         return;
@@ -1197,7 +1194,7 @@ export class AiService {
       if (chat.ending === 'teardown') {
         emit({
           kind: 'error',
-          error: aiError('cancelled', 'The connection to Gezel was closed.'),
+          error: aiError('cancelled', 'The AI connection was closed.'),
           ...partial,
         });
         return;

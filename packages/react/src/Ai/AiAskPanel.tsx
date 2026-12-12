@@ -20,6 +20,8 @@ import {
   type WorkspacePassageReference,
 } from '@bendyline/docblocks/host';
 
+import { askBlocker, type AskAccess, type AskScope } from './ask-access.js';
+import { aiRunsRemotely } from './workspace-grounding.js';
 import { ChatsIcon, CloseIcon } from '../icons.js';
 import { AiGenerationStatus } from './AiGenerationStatus.js';
 import { AskChatList, type AskChats } from './AskChatList.js';
@@ -55,6 +57,7 @@ export type AskNotice =
   | { readonly kind: 'not-ready'; readonly message: string; readonly onOpenSettings?: () => void };
 
 export interface AiAskPanelProps {
+  access?: AskAccess;
   /**
    * Where the conversation lives: the shell's, so it outlives this panel when
    * the editor remounts for another note. Filled on first open.
@@ -210,15 +213,16 @@ function Answer({
 }
 
 function TurnActions({
+  session,
   turn,
   onSaveNote,
 }: {
+  session: WorkspaceAskSession;
   turn: AskTurn;
   onSaveNote: AiAskPanelProps['onSaveNote'];
 }) {
   const editor = useContext(AnswerInsertContext);
   const [message, setMessage] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const used = turn.knowledge?.outcome === 'used' ? turn.knowledge : null;
   const names = new Map(used?.sources.map((source) => [source.catalogId, source.name]) ?? []);
   const withSources = (document: string, path: string | null) =>
@@ -237,15 +241,15 @@ function TurnActions({
     );
   };
   const save = async () => {
-    setSaving(true);
+    if (!session.claimNote(turn.id)) return;
     setMessage(null);
     const title = noteTitleFor(turn.question);
     try {
       await onSaveNote(title, (path) => `# ${title}\n\n${withSources('', path)}\n`);
-    } catch (error: unknown) {
-      setMessage(error instanceof Error ? error.message : 'The note could not be saved.');
-    } finally {
-      setSaving(false);
+      session.finishNote(turn.id, true);
+    } catch {
+      session.finishNote(turn.id, false);
+      setMessage('The note could not be saved. Check the folder and try again.');
     }
   };
   return (
@@ -255,8 +259,12 @@ function TurnActions({
           Insert into document
         </button>
       )}
-      <button type="button" disabled={saving} onClick={() => void save()}>
-        Save as note
+      <button type="button" disabled={!!turn.noteSave} onClick={() => void save()}>
+        {turn.noteSave === 'saved'
+          ? 'Note saved'
+          : turn.noteSave === 'saving'
+            ? 'Saving…'
+            : 'Save as note'}
       </button>
       {message && (
         <p className="db-ai-note" role="status">
@@ -320,6 +328,7 @@ function NoticeBlock({ notice }: { notice: AskNotice }) {
  */
 export function AiAskPanel({
   sessionHolder,
+  access,
   ai,
   findPassages,
   notice,
@@ -342,10 +351,51 @@ export function AiAskPanel({
     () => (sessionHolder.current ??= createWorkspaceAskSession()),
     [sessionHolder],
   );
+  const status = access?.status;
+  const ready = status?.kind === 'ready' ? status : null;
+  const remote = !!ready && aiRunsRemotely(ready);
+  const blocker = access ? askBlocker(status ?? null) : null;
+  const note = inEditor ? access?.note : null;
+  const identity = JSON.stringify([
+    access?.workspaceId,
+    ready?.provider.mode,
+    ready?.provider.name,
+    ready?.model?.id,
+    remote,
+    note?.path,
+  ]);
+  const [choice, setChoice] = useState(session.choice);
+  const scope: AskScope =
+    choice?.scope === 'chat' || choice?.identity === identity
+      ? choice.scope
+      : note && access?.allowed && !remote
+        ? 'note'
+        : 'chat';
+  const scopeKey = JSON.stringify([identity, scope]);
+  const policy =
+    access && ready?.model
+      ? {
+          key: scopeKey,
+          workspaceId: access.workspaceId,
+          scope,
+          model: ready.model.id,
+          current: access.current,
+          ...(note ? { getNote: note.snapshot } : {}),
+        }
+      : undefined;
+  const visibleNotice = !access
+    ? notice
+    : !blocker && (scope === 'workspace' || (scope === 'note' && !access.allowed))
+      ? notice
+      : null;
+  const blocked =
+    !!blocker || !!(access && (visibleNotice || (scope !== 'chat' && !access.allowed)));
+  const provider = ready?.provider.name.replace(/gezel/gi, '').trim() || 'Connected app';
   // Before any question can be asked, and again whenever the shell's AI changes.
   session.configure({
     ai,
     findPassages,
+    ...(policy ? { policy } : {}),
     ...(facts ? { facts } : {}),
     ...(save ? { save } : {}),
     ...(tools ? { tools } : {}),
@@ -368,12 +418,12 @@ export function AiAskPanel({
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [turns.length, lastAnswer]);
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!blocked) inputRef.current?.focus();
+  }, [blocked]);
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (running || !draft.trim()) return;
+    if (running || blocked || !draft.trim() || (access && !access.current())) return;
     const question = draft;
     setDraft('');
     setShowChats(false);
@@ -381,6 +431,9 @@ export function AiAskPanel({
   };
   const newChat = () => {
     session.clear();
+    setDraft('');
+    setChoice(undefined);
+    session.choice = undefined;
     resetAskProposals(session);
     setShowChats(false);
     inputRef.current?.focus();
@@ -432,10 +485,99 @@ export function AiAskPanel({
         </div>
       )}
 
-      {notice && <NoticeBlock notice={notice} />}
-
+      {access && !showChats && (
+        <div className="db-ask-access">
+          {blocker ? (
+            <p role="status">{blocker}</p>
+          ) : (
+            <>
+              <label>
+                Use
+                <select
+                  aria-label="Ask sources"
+                  value={scope}
+                  disabled={running}
+                  onChange={(event) => {
+                    const next = { identity, scope: event.currentTarget.value as AskScope };
+                    session.choice = next;
+                    setChoice(next);
+                  }}
+                >
+                  <option value="chat">Chat only</option>
+                  {note && <option value="note">Only {note.path}</option>}
+                  {access.workspaceId && (
+                    <option value="workspace">Workspace · {access.workspaceName}</option>
+                  )}
+                </select>
+              </label>
+              <p>
+                {remote
+                  ? 'Remote AI · ' + provider
+                  : ready?.provider.mode === 'installed'
+                    ? 'Local AI · Connected app'
+                    : 'Local AI · Built in'}{' '}
+                · {ready?.model?.label.replace(/gezel/gi, 'AI')}
+                {remote && ' · Messages and selected material leave this device.'}
+              </p>
+              <p>
+                {chat
+                  ? 'Saved in ' +
+                    (chat.workspaceId === access.workspaceId ? '' : 'another workspace / ') +
+                    chat.path
+                  : access.chatFolder
+                    ? 'Chats save to ' + access.workspaceName + ' / ' + access.chatFolder
+                    : 'Temporary chat on this device'}
+              </p>
+            </>
+          )}
+          {!blocker &&
+            scope === 'chat' &&
+            chat &&
+            chat.workspaceId === access.workspaceId &&
+            turns.length > 0 &&
+            turns.every((t) => t.scopeKey === undefined) && (
+              <button type="button" onClick={() => session.includeSavedMessages()}>
+                Include saved messages in this chat
+              </button>
+            )}
+          {(blocker || last?.status === 'error') && (
+            <button type="button" onClick={access.openSettings}>
+              Open AI settings
+            </button>
+          )}
+          {blocker && access.newDocument && (
+            <button type="button" onClick={access.newDocument}>
+              Start a document
+            </button>
+          )}
+          {visibleNotice && <NoticeBlock notice={visibleNotice} />}
+        </div>
+      )}
+      {!access && notice && <NoticeBlock notice={notice} />}
       <div className="db-ai-ask-turns" aria-label="Conversation" hidden={chats && showChats}>
-        {turns.length === 0 && (
+        {access && !blocker && (
+          <div className="db-ai-ask-empty">
+            {!visibleNotice && (
+              <p>
+                {scope === 'chat'
+                  ? 'Only messages in this chat. No files or search.'
+                  : scope === 'note'
+                    ? 'Only this note and your messages. Other files stay out.'
+                    : tools
+                      ? 'AI can search notes and read tasks in this workspace.'
+                      : 'AI can use relevant passages, task dates and enabled knowledge sources.'}
+                {scope !== 'chat' && tools
+                  ? ' Review proposed changes before saving.'
+                  : ' You can save the answer as a note.'}
+              </p>
+            )}
+            {scope === 'workspace' && coverage && !visibleNotice && <p>{coverage}</p>}
+            {last && last.scopeKey !== scopeKey && (
+              <p>Earlier messages from other sources won’t be sent.</p>
+            )}
+          </div>
+        )}
+        {!access && turns.length === 0 && (
           <div className="db-ai-ask-empty">
             <p>
               {tools && !notice
@@ -471,9 +613,27 @@ export function AiAskPanel({
               </p>
             )}
             {turn.status === 'error' && (
-              <p className="db-ai-error" role="alert">
-                {turn.error ?? 'The question could not be answered.'}
-              </p>
+              <>
+                <p className="db-ai-error" role="alert">
+                  {turn.error ?? 'The question could not be answered.'}
+                </p>
+                <div className="db-ai-ask-actions">
+                  <button
+                    type="button"
+                    disabled={running || !!draft.trim()}
+                    onClick={() => {
+                      setDraft(turn.question);
+                      session.dismissFailure(turn.id);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    Edit and retry
+                  </button>
+                  <button type="button" onClick={() => session.dismissFailure(turn.id)}>
+                    Discard request
+                  </button>
+                </div>
+              </>
             )}
             {turn.truncated && (
               <p className="db-ai-note">The answer reached the model's length limit.</p>
@@ -504,13 +664,18 @@ export function AiAskPanel({
                 }}
               />
             )}
-            {turn.status === 'done' && <AiFactsIndicator check={turn.facts} />}
-            {turn.status === 'done' && turn.answer && (
-              <TurnActions turn={turn} onSaveNote={onSaveNote} />
+            {turn.status === 'done' && !turn.steps?.some((step) => step.kind === 'staged') && (
+              <>
+                <AiFactsIndicator check={turn.facts} />
+                {turn.answer && (
+                  <TurnActions session={session} turn={turn} onSaveNote={onSaveNote} />
+                )}
+              </>
             )}
             {/* What the turn proposed stays reviewable however it ended. */}
-            {turn.steps && turn.status !== 'answering' && (
+            {turn.steps && turn.status !== 'answering' && turn.status !== 'error' && (
               <TurnChanges
+                review={{ ai, turn }}
                 changes={session.changes}
                 turnId={turn.id}
                 target={changeTarget}
@@ -519,15 +684,20 @@ export function AiAskPanel({
               />
             )}
             {/* A turn with tools proposes for itself; only a plain chat answer is asked afterwards. */}
-            {turn.status === 'done' && turn.answer && actions && !turn.steps && (
-              <TurnProposalsBlock
-                turn={turn}
-                session={session}
-                ai={ai}
-                facts={facts}
-                actions={actions}
-              />
-            )}
+            {turn.status === 'done' &&
+              turn.answer &&
+              actions &&
+              !turn.steps &&
+              (!access || turn.workspaceId === access.workspaceId) && (
+                <TurnProposalsBlock
+                  canSuggest={!access || (!blocked && turn.scopeKey === scopeKey)}
+                  turn={turn}
+                  session={session}
+                  ai={ai}
+                  facts={!access || scope === 'workspace' ? facts : undefined}
+                  actions={actions}
+                />
+              )}
           </section>
         ))}
         <div ref={endRef} />
@@ -543,7 +713,14 @@ export function AiAskPanel({
           rows={2}
           value={draft}
           maxLength={ASK_QUESTION_CHARACTERS}
-          placeholder="Ask anything, or about your notes…"
+          disabled={blocked}
+          placeholder={
+            blocked
+              ? 'Choose an available option above'
+              : scope === 'note'
+                ? 'What should we make from this note?'
+                : 'What would you like to get done?'
+          }
           onChange={(event) => setDraft(event.currentTarget.value)}
           onKeyDown={onKeyDown}
         />
@@ -558,7 +735,7 @@ export function AiAskPanel({
             </button>
           </div>
         ) : (
-          <button type="submit" disabled={!draft.trim()}>
+          <button type="submit" disabled={blocked || !draft.trim()}>
             Ask
           </button>
         )}

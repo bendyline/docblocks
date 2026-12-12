@@ -269,6 +269,9 @@ export interface FileExplorerProps {
    * Hosts with their own dialog pass it here; otherwise the tree falls back to
    * a native prompt rather than deleting unasked.
    */
+  recoverable?: boolean;
+  /** Shared snapshots expose only navigation until the reader saves a copy. */
+  readOnly?: boolean;
   confirmDelete?: (message: string) => boolean | Promise<boolean>;
   /** Persisted workspaces that can receive the current transient workspace. */
   moveDestinations?: readonly WorkspaceMoveDestination[];
@@ -334,6 +337,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     onTreeChange,
     onImportFiles,
     confirmDelete,
+    recoverable = false,
+    readOnly = false,
     moveDestinations = [],
     onMoveToWorkspace,
     outsideInRender,
@@ -968,6 +973,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             }
             empty={entry.kind === 'directory' && isEmptyFolder(entry.path)}
             badge={badgeFor(entry)}
+            recoverable={recoverable}
+            readOnly={readOnly}
             deleteWarning={
               versionsWaiting(entry) > 0
                 ? `Its ${describeVersionCount(versionsWaiting(entry))} will be deleted too.`
@@ -1020,6 +1027,8 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       tree,
       handleSelect,
       confirmDelete,
+      recoverable,
+      readOnly,
       handleDelete,
       handleRename,
       childEntries,
@@ -1067,37 +1076,38 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
       foldOrder: 2,
     });
   }
-  toolbarActions.push(
-    {
-      id: 'new-folder',
-      label: 'New Folder',
-      icon: <NewFolderIcon />,
-      disabled: newItemCreationPending,
-      onSelect: () => {
-        setNewItemError(null);
-        setNewItemType('directory');
+  if (!readOnly)
+    toolbarActions.push(
+      {
+        id: 'new-folder',
+        label: 'New Folder',
+        icon: <NewFolderIcon />,
+        disabled: newItemCreationPending,
+        onSelect: () => {
+          setNewItemError(null);
+          setNewItemType('directory');
+        },
+        foldOrder: 4,
       },
-      foldOrder: 4,
-    },
-    {
-      id: 'new-file',
-      label: 'New File',
-      icon: <NewFileIcon />,
-      disabled: newItemCreationPending,
-      onSelect: () => {
-        if (onRequestNewDocument) {
-          onRequestNewDocument(
-            tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '',
-          );
-          return;
-        }
-        setNewItemError(null);
-        setNewFileFormat(defaultNewFileFormat);
-        setNewItemType('file');
+      {
+        id: 'new-file',
+        label: 'New File',
+        icon: <NewFileIcon />,
+        disabled: newItemCreationPending,
+        onSelect: () => {
+          if (onRequestNewDocument) {
+            onRequestNewDocument(
+              tree.selectedKind === 'directory' && tree.selectedPath ? tree.selectedPath : '',
+            );
+            return;
+          }
+          setNewItemError(null);
+          setNewFileFormat(defaultNewFileFormat);
+          setNewItemType('file');
+        },
+        foldOrder: 5,
       },
-      foldOrder: 5,
-    },
-  );
+    );
   if (onImportFiles) {
     toolbarActions.push({
       id: 'import',

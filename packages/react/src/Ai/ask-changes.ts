@@ -11,6 +11,7 @@
  * remounting when a note opens.
  */
 import { mergeText } from '@bendyline/docblocks/document';
+import type { DraftRevision } from './ask-draft.js';
 import type { DueValue } from '@bendyline/docblocks/properties';
 
 import type { PageActions } from '../Home/page-actions.js';
@@ -41,6 +42,7 @@ interface ChangeBase {
 }
 
 export interface EditChange extends ChangeBase {
+  readonly scopeKey?: string;
   readonly kind: 'edit';
   readonly path: string;
   readonly title: string;
@@ -220,12 +222,13 @@ export interface ChangeStore {
   getSnapshot(): ChangeSnapshot;
   subscribe(listener: () => void): () => void;
   /** The note as proposed so far, when an edit to it is waiting. */
-  proposedText(workspace: string, path: string): string | null;
+  proposedText(workspace: string, path: string, scopeKey?: string): string | null;
   /**
    * Stage an edited note. Further edits to a note with a waiting change are
    * folded into that change, so a note has one card and one diff.
    */
   stageEdit(input: {
+    scopeKey?: string;
     workspace: string;
     turnId: number;
     path: string;
@@ -240,6 +243,8 @@ export interface ChangeStore {
     id: string,
     change: Partial<Pick<ChangeBase, 'state' | 'resultPath' | 'versionKept'>>,
   ): void;
+  discardTurn(turnId: number): void;
+  revise(id: string, ...change: Parameters<DraftRevision>): void;
   /** Forget everything: a new conversation starts with nothing proposed. */
   reset(): void;
 }
@@ -259,12 +264,13 @@ export function createChangeStore(): ChangeStore {
     snapshot = { changes };
     for (const listener of listeners) listener();
   };
-  const waitingEdit = (workspace: string, path: string) =>
+  const waitingEdit = (workspace: string, path: string, scopeKey?: string) =>
     snapshot.changes.find(
       (change): change is EditChange =>
         change.kind === 'edit' &&
         change.workspace === workspace &&
         change.path === path &&
+        change.scopeKey === scopeKey &&
         change.state === 'pending',
     );
   return {
@@ -273,9 +279,10 @@ export function createChangeStore(): ChangeStore {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    proposedText: (workspace, path) => waitingEdit(workspace, path)?.proposed ?? null,
+    proposedText: (workspace, path, scopeKey) =>
+      waitingEdit(workspace, path, scopeKey)?.proposed ?? null,
     stageEdit(input) {
-      const waiting = waitingEdit(input.workspace, input.path);
+      const waiting = waitingEdit(input.workspace, input.path, input.scopeKey);
       if (waiting) {
         // The base stays the note as first read: the card shows everything
         // proposed since, and the merge on Accept starts from there.
@@ -310,8 +317,34 @@ export function createChangeStore(): ChangeStore {
         ),
       );
     },
+    revise(id, text, field) {
+      publish(
+        snapshot.changes.map((c) => {
+          if (c.id !== id || (c.state !== 'pending' && c.state !== 'failed')) return c;
+          switch (c.kind) {
+            case 'create-note':
+              return field === 'title' ? { ...c, title: text } : { ...c, markdown: text };
+            case 'edit':
+              return { ...c, proposed: text };
+            case 'task':
+              return { ...c, [field ?? 'title']: text };
+            case 'journal':
+              return { ...c, text };
+            case 'move':
+              return c;
+          }
+        }),
+      );
+    },
+    discardTurn(turnId) {
+      publish(
+        snapshot.changes.filter(
+          (c) => c.turnId !== turnId || c.state === 'accepted' || c.state === 'applying',
+        ),
+      );
+    },
     reset() {
-      nextId = 1;
+      // IDs stay unique while an older asynchronous acceptance may still settle.
       publish([]);
     },
   };
@@ -407,11 +440,11 @@ export async function acceptStagedChange(
   store: ChangeStore,
   id: string,
   target: ChangeTarget,
-): Promise<void> {
+): Promise<boolean> {
   const waiting = store.getSnapshot().changes.find((entry) => entry.id === id);
-  if (!waiting || waiting.workspace !== target.workspace) return;
+  if (!waiting || waiting.workspace !== target.workspace) return false;
   const change = store.claim(id);
-  if (!change) return;
+  if (!change) return false;
   let outcome: AcceptOutcome;
   try {
     outcome = await acceptChange(change, target.runner);
@@ -419,4 +452,5 @@ export async function acceptStagedChange(
     outcome = { state: 'failed' };
   }
   store.settle(id, outcome);
+  return true;
 }

@@ -1,13 +1,13 @@
 {
   "status": "draft-needs-owner-review",
   "name": "DocBlocks",
-  "subtitle": "Markdown on your own device",
-  "description": "Write and organize Markdown documents with a visual editor and a source view. Work offline in a device workspace, or choose a work folder from Files. Import an editable copy of a Markdown document, export your work, and share a file through your device's share sheet.",
+  "subtitle": "Turn notes into next steps",
+  "description": "Plan a job, make a class handout or organize errands. Open an editable example or start with a blank page. Check off tasks, present slides and share a PDF. Your notes use Markdown, a simple, open format. Optional AI is available on supported devices and may need a model download.",
   "supportUrl": "https://docblocks.com/docs/",
-  "privacyPolicyUrl": null,
+  "privacyPolicyUrl": "https://docblocks.com/privacy/",
   "iosCategory": "PRODUCTIVITY",
   "androidCategory": "PRODUCTIVITY",
-  "reviewNotes": "No account is required. Start with On this device, create a document, then switch between Write and Source. Open a folder grants access only to the chosen workspace. Save opens a system destination picker; Share file opens a separate share sheet.",
+  "reviewNotes": "No account required. On Android, choose a documents folder. On Welcome, choose Make a handout, edit the example, export a PDF and reopen the document. On supported devices, open Ask to check AI settings, sources and chat storage. AI is optional. Model downloads require a separate choice.",
   "ownerReviewRequired": [
     "Privacy policy URL and platform data-safety answers",
     "Age/content questionnaires and encryption declaration",

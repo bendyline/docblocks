@@ -72,6 +72,7 @@ export interface PageActionHost {
   readonly documentPaths: () => readonly string[];
   readonly today: () => LocalDate;
   readonly now: () => Date;
+  readonly recycle?: (path: string) => Promise<void>;
   readonly confirmDelete: (message: string) => Promise<boolean>;
   readonly report: (kind: 'success' | 'error', message: string) => void;
   /** Something changed at `path` (a folder or file), or anywhere with none. */
@@ -88,6 +89,7 @@ export interface PageActionHost {
 
 /** A task described field by field, as Ask proposes one. */
 export interface DescribedTask {
+  readonly linkedDocument?: string;
   readonly title: string;
   readonly due?: DueValue;
   readonly category?: string;
@@ -679,11 +681,22 @@ export function createPageActions(host: PageActionHost): PageActions {
       if (!title) return null;
       try {
         const folder = await tasksFolderForNewTask();
+        const link = task.linkedDocument
+          ? '[Open source document](/' +
+            parseWorkspacePath(task.linkedDocument)
+              .split('/')
+              .map((segment) =>
+                encodeURIComponent(segment).replace(/\(/g, '%28').replace(/\)/g, '%29'),
+              )
+              .join('/') +
+            ')'
+          : '';
+        const body = [task.notes?.trim(), link].filter(Boolean).join('\n\n');
         const path = await createTask(host.gateway, folder, {
           title,
           ...(task.due ? { due: task.due } : {}),
           ...(task.category ? { category: task.category } : {}),
-          ...(task.notes ? { body: `${task.notes.trim()}\n` } : {}),
+          ...(body ? { body: `${body}\n` } : {}),
         });
         host.changed(path);
         return path;
@@ -815,8 +828,20 @@ export function createPageActions(host: PageActionHost): PageActions {
     async remove(path) {
       const target = parseWorkspacePath(path);
       const name = workspacePathBasename(target);
-      if (!(await host.confirmDelete(`Delete ${quoted(name)}? This cannot be undone.`))) return;
+      if (
+        !(await host.confirmDelete(
+          host.recycle
+            ? 'Move ' + quoted(name) + ' to Recently deleted?'
+            : `Delete ${quoted(name)}? This cannot be undone.`,
+        ))
+      )
+        return;
       try {
+        if (host.recycle) {
+          await host.recycle(target);
+          host.changed(target);
+          return;
+        }
         await host.storage.remove(target, { missing: 'ignore' });
         const companion = target.replace(/\.[^./]+$/, '_files');
         if (companion !== target) {

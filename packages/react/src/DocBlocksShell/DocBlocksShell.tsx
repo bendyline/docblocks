@@ -249,6 +249,12 @@ const QuickOpenDialog = lazy(() =>
 const KeyboardShortcutsDialog = lazy(() =>
   import('./KeyboardShortcutsDialog.js').then((m) => ({ default: m.KeyboardShortcutsDialog })),
 );
+const RecentlyDeletedDialog = lazy(() =>
+  import('./RecentlyDeletedDialog.js').then((m) => ({ default: m.RecentlyDeletedDialog })),
+);
+const TrackChecklist = lazy(() =>
+  import('../Home/TrackChecklist.js').then((m) => ({ default: m.TrackChecklist })),
+);
 const WorkspaceSearchPanel = lazy(() =>
   import('../WorkspaceSearch/WorkspaceSearchPanel.js').then((m) => ({
     default: m.WorkspaceSearchPanel,
@@ -352,6 +358,7 @@ import {
   type ProofingPreferences,
 } from '../preferences/proofing.js';
 import { loadQuickJotVisible, saveQuickJotVisible } from '../preferences/quick-jot.js';
+import { forgetJotDraft } from '../QuickJot/draft.js';
 import { QuickJot } from '../QuickJot/QuickJot.js';
 import { createQuickJotActions } from '../QuickJot/quick-jot-actions.js';
 import { retainFileSystemProvider } from '../provider-lease.js';
@@ -509,6 +516,8 @@ import { createSearchTextStore } from '../WorkspaceSearch/search-text-store.js';
 import { useHomeDigests, type HomeDigestSources } from '../Home/useHomeDigests.js';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { createProviderTaskGateway, type TaskGateway } from '../Tasks/task-operations.js';
+import { moveToRecovery } from './recently-deleted.js';
+import { SharedCopyNotice } from './SharedCopyNotice.js';
 import { PasteDocumentDialog } from './PasteDocumentDialog.js';
 import {
   fileNameForPastedTitle,
@@ -531,10 +540,11 @@ import { useHostSemanticSearch, useWarmEmbedder } from '../WorkspaceIndex/host-e
 import {
   findTextForPassage,
   findWorkspacePassages,
-  useAiProviderRemote,
+  aiRunsRemotely,
   withWorkspaceGrounding,
   workspaceCatalogId,
 } from '../Ai/workspace-grounding.js';
+import type { AskAccess } from '../Ai/ask-access.js';
 import type { AskNotice } from '../Ai/AiAskPanel.js';
 import type { ChangeTarget, StagedChange } from '../Ai/ask-changes.js';
 import type { AskActions } from '../Ai/ask-proposals.js';
@@ -916,13 +926,6 @@ interface DocumentOpenView {
   view: EditorView;
   sharedMode: SharedDocumentMode | null;
 }
-
-/**
- * Something a first-time visitor brought opens as slides: seeing their own
- * words become a designed deck is the quickest way to show what DocBlocks
- * does. Write is one tab away.
- */
-const OPEN_AS_SLIDESHOW: DocumentOpenView = { view: 'preview', sharedMode: 'slideshow' };
 
 /** Encode workspace + optional file path into a URL hash. */
 function buildHash(workspaceId: string, filePath?: string | null): string {
@@ -1311,7 +1314,7 @@ export function DocBlocksShell({
         : undefined,
     [hostAi],
   );
-  const aiProviderRemote = useAiProviderRemote(hostAi);
+
   const [groundingChoices, setGroundingChoices] = useState(loadWorkspaceGroundingChoices);
   const speech = hostSupports('speechModelManagement')
     ? maybeGetDocBlocksHost()?.speech
@@ -1345,6 +1348,7 @@ export function DocBlocksShell({
   // (Write › Summarize) and Generate in Write › Study cards — only while AI is
   // on, or this device is invited to turn it on: hidden AI is not shown disabled.
   const aiStatus = useOptionalAiStatus(ai);
+  const aiProviderRemote = aiStatus ? aiRunsRemotely(aiStatus) : false;
   const aiOffered = isAiOffered(aiStatus, aiInvitation.invite);
   const presentationAssistant = useMemo(
     () => (ai && aiOffered ? createPresentationAssistant(ai) : undefined),
@@ -1900,6 +1904,12 @@ export function DocBlocksShell({
       void subscription?.dispose();
     };
   }, [activeWorkspaceId, pinnedDocuments, provider, setPinnedAvailability]);
+  const [recoveryWorkspace, setRecoveryWorkspace] = useState<string | null>(null);
+  const recoverable =
+    activeWorkspaceDescriptor?.type === 'indexeddb' &&
+    activeWorkspaceDescriptor.id === activeWorkspaceId;
+  const sharedSnapshot =
+    activeWorkspaceDescriptor?.type === 'transient' && !activeWorkspaceDescriptor.origin;
   const [transientMoveDestinations, setTransientMoveDestinations] = useState<WorkspaceDescriptor[]>(
     [],
   );
@@ -1910,7 +1920,19 @@ export function DocBlocksShell({
     }
     let cancelled = false;
     const electron = hostSupports('nativeWorkspaces');
+    // A first visit via a shared link skips normal default workspace setup.
     void listWorkspaces()
+      .then(async (workspaces) => {
+        if (
+          !electron &&
+          !activeWorkspaceDescriptor.origin &&
+          !workspaces.some((w) => w.type === 'indexeddb')
+        ) {
+          await ensureDefaultWorkspace();
+          return listWorkspaces();
+        }
+        return workspaces;
+      })
       .then((workspaces) => {
         if (cancelled) return;
         setTransientMoveDestinations(
@@ -3068,8 +3090,8 @@ export function DocBlocksShell({
         primaryFile,
         push: false,
         navigationRequestId,
-        view: payload.mode ? 'preview' : 'wysiwyg',
-        sharedMode: payload.mode,
+        view: 'preview',
+        sharedMode: payload.mode ?? 'page',
       });
     },
     [adoptTransientWorkspace],
@@ -4908,9 +4930,13 @@ export function DocBlocksShell({
   // acts on its answer. The file list's opens it for its selected folder.
   const handleNewFileIn = useCallback(
     (folder: string) => {
+      if (sharedSnapshot) {
+        showToast('error', 'Choose a workspace or save a copy before creating documents.');
+        return;
+      }
       if (provider) setNewDocumentGallery({ folder });
     },
-    [provider],
+    [provider, sharedSnapshot, showToast],
   );
   // Takes no arguments: it is also wired straight to buttons' onClick.
   const handleNewFile = useCallback(() => handleNewFileIn(''), [handleNewFileIn]);
@@ -4992,11 +5018,16 @@ export function DocBlocksShell({
       rememberNewFileFormat(format);
       adoptSelectedDocument(created);
       setNewDocumentCaret(null);
-      setNamingDocument({
-        path: created.displayPath,
-        heading,
-        template: template.body !== '',
-      });
+      if (template.example) cancelTypedWhileOpening();
+      setNamingDocument(
+        template.example
+          ? null
+          : {
+              path: created.displayPath,
+              heading,
+              template: template.body !== '',
+            },
+      );
       // As selecting a document does: only the single-pane layout swaps the
       // file list for the editor.
       if (singlePane) setMobileShowEditor(true);
@@ -5170,33 +5201,23 @@ export function DocBlocksShell({
     [ensureWorkspaceIndex, singlePane, sidebarPreference, updateSidebarPreference],
   );
   const openWorkspaceSearch = useCallback(() => showWorkspaceSearch(true), [showWorkspaceSearch]);
-  // Whether the pane shows now, for Home's box to decide whether to show it.
-  const searchShownRef = useRef(false);
-  searchShownRef.current =
-    searchMounted &&
-    sidebarView === 'search' &&
-    (singlePane ? !mobileShowEditor : sidebarPreference !== 'collapsed');
-  /**
-   * Home's search box. It shares the pane's query, so typing in either shows
-   * in both. From its first character the pane shows beside Home, searching
-   * every workspace, while typing goes on in Home's box; not on a phone, where
-   * the pane would cover the box. Enter shows the pane and moves to its field.
-   */
+  const [inlineSearch, setInlineSearch] = useState(false);
   const homeSearch = useMemo(
     () => ({
       store: searchTextStore,
       input(text: string) {
         searchTextStore.set(text);
-        if (!text.trim() || singlePane || searchShownRef.current) return;
+        setInlineSearch(Boolean(text.trim()));
+        if (!text.trim()) return;
+        ensureWorkspaceIndex();
         handleSearchAllWorkspacesChange(true);
-        showWorkspaceSearch(false);
+        setSidebarView('files');
       },
       submit() {
-        if (!searchShownRef.current) handleSearchAllWorkspacesChange(true);
         showWorkspaceSearch(true);
       },
     }),
-    [searchTextStore, singlePane, handleSearchAllWorkspacesChange, showWorkspaceSearch],
+    [searchTextStore, ensureWorkspaceIndex, handleSearchAllWorkspacesChange, showWorkspaceSearch],
   );
   /**
    * The header's Search button: shows search, or the files again when search
@@ -5705,6 +5726,7 @@ export function DocBlocksShell({
       today: () => localDateOf(new Date()),
       now: () => new Date(),
       confirmDelete: confirmDeleteEntry,
+      ...(recoverable ? { recycle: (path: string) => moveToRecovery(provider, path, 'file') } : {}),
       report: showToast,
       changed: (path) => {
         notifyWorkspaceChanged(workspaceId, path);
@@ -5734,6 +5756,7 @@ export function DocBlocksShell({
     provider,
     activeWorkspaceId,
     shellPagesAvailable,
+    recoverable,
     confirmDeleteEntry,
     showToast,
     notifyWorkspaceChanged,
@@ -5909,9 +5932,13 @@ export function DocBlocksShell({
     }),
     [homeDigestSources, listMissingWorkspaces],
   );
+  const searchingHome = shellPage?.kind === 'home' && inlineSearch && sidebarView !== 'search';
   const otherWorkspaceIndexes = useOtherWorkspaceIndexes({
-    listing: searchMounted && canBrowseWorkspace,
-    enabled: searchMounted && sidebarView === 'search' && searchAllWorkspaces && canBrowseWorkspace,
+    listing: (searchMounted || searchingHome) && canBrowseWorkspace,
+    enabled:
+      (searchingHome || (searchMounted && sidebarView === 'search')) &&
+      searchAllWorkspaces &&
+      canBrowseWorkspace,
     activeWorkspaceId,
     sources: searchWorkspaceSources,
     worker: workspaceIndexWorker ?? null,
@@ -6303,9 +6330,10 @@ export function DocBlocksShell({
     }
     return { reminderItems: items, reminderWorkspaceNames: names };
   }, [workspaceTasks.items, otherWorkspaces, activeWorkspaceId, activeWorkspaceDescriptor?.name]);
-  // Every Ask question carries the task list's facts, read when it is asked.
+  // Ask is limited to the active workspace, even when reminders span several.
   const askFactsRef = useRef<() => string | null>(() => null);
-  askFactsRef.current = () => taskFacts(reminderItems, today, reminderWorkspaceNames);
+  askFactsRef.current = () =>
+    workspaceAiAllowed ? taskFacts(workspaceTasks.items, today, reminderWorkspaceNames) : null;
   const askFacts = useCallback(() => askFactsRef.current(), []);
   // What Ask suggests after an answer is carried out through the page actions,
   // so a suggested task lands where a typed one would.
@@ -6388,6 +6416,9 @@ export function DocBlocksShell({
     [pageActions, provider, activeWorkspaceId, notifyWorkspaceChanged, showToast],
   );
 
+  const [lastJotTask, setLastJotTask] = useState<{ workspace: string | null; path: string } | null>(
+    null,
+  );
   const offersQuickJotTask = kindFoldersOf(workspaceTasks.kindFolders, 'tasks').length > 0;
   const offersQuickJotJournal = kindFoldersOf(workspaceTasks.kindFolders, 'journal').length > 0;
   const quickJotActions = useMemo(
@@ -6399,7 +6430,8 @@ export function DocBlocksShell({
             openDocument: (path) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
             report: showToast,
             today: () => localDateOf(new Date()),
-            offersTask: offersQuickJotTask,
+            offersTask: true,
+            onTaskSaved: (path) => setLastJotTask({ workspace: activeWorkspaceId, path }),
             offersJournal: offersQuickJotJournal,
           })
         : null,
@@ -6408,7 +6440,7 @@ export function DocBlocksShell({
       importFilesToUnfiled,
       handleSelect,
       showToast,
-      offersQuickJotTask,
+      activeWorkspaceId,
       offersQuickJotJournal,
     ],
   );
@@ -6498,6 +6530,11 @@ export function DocBlocksShell({
     ],
   );
 
+  const startWork = {
+    create: (template: NewDocumentGalleryChoice['template']) =>
+      void createFromGallery({ template, format: 'markdown' }, ''),
+    open: (files: File[]) => void handleImportFilesToEditor(files, { openFirst: true }),
+  };
   const shellPageContext = useMemo<ShellPageContext | null>(() => {
     if (!shellPagesAvailable || !activeWorkspaceId) return null;
     const actions = pageActions;
@@ -6877,6 +6914,16 @@ export function DocBlocksShell({
       if (!provider || !activeWorkspaceId) {
         throw new Error('Open the workspace before enabling Markdown editing.');
       }
+      if (
+        /\.(docx|pptx)$/i.test(path) &&
+        !(await confirmAction({
+          title: 'Edit a converted document?',
+          message:
+            'Word and PowerPoint layouts, lists and spacing may change when you save. DocBlocks will keep a backup of the original file.',
+          confirmLabel: 'Enable editing',
+        }))
+      )
+        return;
       const requestId = ++navigationRequestRef.current;
       const editableRef: { current: EditableOutsideInDocument | null } = { current: null };
       const transitioned = await documentSession.transitionWithLoad(async () => {
@@ -6918,6 +6965,7 @@ export function DocBlocksShell({
       activeWorkspaceId,
       adoptSelectedDocument,
       closeWelcomeGateway,
+      confirmAction,
       createDocumentTarget,
       documentSession,
       notifyWorkspaceChanged,
@@ -6956,6 +7004,7 @@ export function DocBlocksShell({
     [catalogHtmlPath, handleEnableOutsideInEditing, selectedFile, selectedOutsideInEditingEnabled],
   );
 
+  const [trackingPath, setTrackingPath] = useState<string | null>(null);
   const actionsForEntry = useCallback(
     (entry: FileSystemEntry) => {
       // No capability gate here: createNativeFileActions inspects the bridge
@@ -6967,11 +7016,17 @@ export function DocBlocksShell({
       );
       return [
         ...nativeActions,
+        ...(pageActions &&
+        selectedFile &&
+        sameProviderPath(selectedFile, entry.path) &&
+        isMarkdownFileName(entry.path)
+          ? [{ label: 'Track as task…', onSelect: () => setTrackingPath(entry.path) }]
+          : []),
         ...outsideInActionsForEntry(entry),
         ...folderKindActionsRef.current(entry),
       ];
     },
-    [nativeWorkspaceId, outsideInActionsForEntry],
+    [nativeWorkspaceId, outsideInActionsForEntry, pageActions, selectedFile],
   );
 
   const quickOpenPins = useMemo<QuickOpenPin[]>(
@@ -7058,7 +7113,9 @@ export function DocBlocksShell({
     (question: string) =>
       // Only where the person lets AI answers use this workspace, as for every
       // other AI action: the panel's notice says so and offers the switch.
-      activeWorkspaceId && workspaceGrounding
+      activeWorkspaceId &&
+      workspaceGrounding &&
+      workspaceIndexRef.current?.workspaceId === activeWorkspaceId
         ? findWorkspacePassages(workspaceIndexRef.current, activeWorkspaceId, question, {
             exclude: chatPathsRef.current(),
             // A person waiting on an answer can wait for a cold model too.
@@ -7088,6 +7145,7 @@ export function DocBlocksShell({
       read: (path) => taskGateway.read(path).catch(() => null),
       excluded: chatPathsRef.current,
       tasks: askFacts,
+      semantic: workspaceGrounding,
     });
   };
   const askContextRef = useRef<() => AskTurnFacts>(() => ({ today }));
@@ -7181,7 +7239,7 @@ export function DocBlocksShell({
   const saveAskTurn = useCallback(
     async (turn: AskTurn, chat: AskChat | null): Promise<AskChat | null> => {
       const open = askChatStoreRef.current;
-      const workspaceId = chat?.workspaceId ?? open?.workspaceId;
+      const workspaceId = chat?.workspaceId ?? activeWorkspaceId;
       if (!workspaceId) return null;
       try {
         const { saveChatTurn } = await import('../Ai/ask-chats.js');
@@ -7219,7 +7277,7 @@ export function DocBlocksShell({
         return null;
       }
     },
-    [notifyWorkspaceChanged, withWorkspaceStorage, showToast],
+    [activeWorkspaceId, notifyWorkspaceChanged, withWorkspaceStorage, showToast],
   );
   // An accepted change is noted in the chat's file, so the saved conversation
   // says what was done and not only what was proposed.
@@ -7324,40 +7382,97 @@ export function DocBlocksShell({
       ? chatDocumentPaths(workspaceIndexRef.current.getDocuments(), kindFoldersRef.current)
       : new Set();
 
+  // Bind each request to the workspace and model selected when the user submitted it.
   const askModel = hostSemanticSearch.status;
+  const askIdentity = JSON.stringify([
+    activeWorkspaceId,
+    workspaceAiAllowed,
+    workspaceGrounding,
+    aiStatus?.kind === 'ready'
+      ? [aiStatus.provider.mode, aiStatus.provider.name, aiStatus.model?.id, aiStatus.model?.local]
+      : null,
+  ]);
+  const liveAskIdentity = useRef(askIdentity);
+  liveAskIdentity.current = askIdentity;
+  const notePath = askContextRef.current().openNote;
+  const askAccess: AskAccess = {
+    status: aiStatus,
+    workspaceId: activeWorkspaceId,
+    workspaceName: activeWorkspaceDescriptor?.name ?? 'Workspace',
+    allowed: workspaceAiAllowed,
+    note:
+      notePath &&
+      activeWorkspaceId &&
+      editorGenerationSettled &&
+      !selectedOutsideIn &&
+      !selectedImage
+        ? {
+            path: notePath,
+            snapshot: () => {
+              const snapshot = documentSession.getSnapshot();
+              if (
+                snapshot.generation !== editorGeneration ||
+                askContextRef.current().openNote !== notePath
+              )
+                return null;
+              return {
+                path: notePath,
+                catalogId: workspaceCatalogId(activeWorkspaceId),
+                text: snapshot.content,
+              };
+            },
+          }
+        : null,
+    chatFolder: askChatStoreRef.current
+      ? (kindFoldersOf(workspaceTasks.kindFolders, 'chats')[0]?.path ?? 'Chats')
+      : null,
+    openSettings: openAiSettings,
+    newDocument: handleNewFile,
+    current: () => liveAskIdentity.current === askIdentity,
+  };
   // With tools the model searches by words where meaning is not ready, so the
   // only thing that can keep it out of the workspace is the person's switch.
-  const askNotice: AskNotice | null = askTools
-    ? activeWorkspaceId && !workspaceAiAllowed
+  const askNotice: AskNotice | null =
+    activeWorkspaceId && !workspaceAiAllowed
       ? {
           kind: 'grounding-off',
           remote: aiProviderRemote,
-          reads: true,
+          reads: !!askTools,
           onAllow: () => handleWorkspaceGroundingChange(true),
         }
-      : null
-    : !semanticSearchAvailable
-      ? null
-      : !semanticSearchEnabled
-        ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
-        : askModel && askModel.state !== 'ready'
+      : askTools
+        ? !workspaceIndex.index || workspaceIndex.index.workspaceId !== activeWorkspaceId
           ? {
               kind: 'not-ready',
               message:
-                askModel.state === 'downloading'
-                  ? 'The search model is downloading. Questions can be asked once it is ready.'
-                  : askModel.state === 'download-required'
-                    ? 'Answers come from notes found by meaning, which needs the search model on this device.'
-                    : (askModel.reason ?? 'Search by meaning is not available on this device.'),
-              onOpenSettings: openSearchSettings,
+                'Preparing workspace search. Chat only and an open note work without search.',
             }
-          : !workspaceGrounding
-            ? {
-                kind: 'grounding-off',
-                remote: aiProviderRemote,
-                onAllow: () => handleWorkspaceGroundingChange(true),
-              }
-            : null;
+          : null
+        : !semanticSearchAvailable
+          ? {
+              kind: 'not-ready',
+              message: 'Workspace search is unavailable. Choose Chat only or open a note.',
+            }
+          : !semanticSearchEnabled
+            ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
+            : askModel && askModel.state !== 'ready'
+              ? {
+                  kind: 'not-ready',
+                  message:
+                    askModel.state === 'downloading'
+                      ? 'The search model is downloading. You can still use Chat only or an open note.'
+                      : askModel.state === 'download-required'
+                        ? 'Answers come from notes found by meaning, which needs the search model on this device.'
+                        : 'Search by meaning is unavailable. You can still use Chat only or an open note.',
+                  onOpenSettings: openSearchSettings,
+                }
+              : !workspaceGrounding
+                ? {
+                    kind: 'grounding-off',
+                    remote: aiProviderRemote,
+                    onAllow: () => handleWorkspaceGroundingChange(true),
+                  }
+                : null;
   const askProgress = workspaceIndex.semantic;
   // How far meaning search has got matters only where it is all Ask has.
   const askCoverage =
@@ -7414,6 +7529,27 @@ export function DocBlocksShell({
         return;
       }
 
+      if (change.type === 'delete' && recoverable) {
+        const move = () => moveToRecovery(provider, change.path, change.kind);
+        if (selectedFile && pathContains(change.path, selectedFile)) {
+          const target = documentSession.getSnapshot().targetKey;
+          await documentSession.flush('transition');
+          await documentSession.delete(async () => {
+            const state = documentSession.getSnapshot();
+            if (
+              state.targetKey !== target ||
+              state.persistedRevision !== state.revision ||
+              state.conflict
+            ) {
+              throw new Error('The document changed. Please try again.');
+            }
+            await move();
+          });
+        } else await move();
+        setExplorerKey((key) => key + 1);
+        showToast('success', 'Moved to Recently deleted.');
+        return;
+      }
       let mutateDocument = mutate;
       if (change.kind === 'file') {
         const oldLayout = resolveOutsideInLayout(
@@ -7511,6 +7647,7 @@ export function DocBlocksShell({
       selectedSourceFile,
       selectedOutsideIn,
       selectedOutsideInEditingEnabled,
+      recoverable,
       documentSession,
       createDocumentTarget,
       showToast,
@@ -7707,9 +7844,31 @@ export function DocBlocksShell({
   );
   const handleRenameOpenDocument = useCallback(
     async (newName: string): Promise<void> => {
-      await renameOpenDocument(newName);
+      const from = selectedFile && titleFieldName(basenameOf(selectedFile));
+      const source = documentSession.getSnapshot().content;
+      const path = await renameOpenDocument(newName);
+      if (
+        !path ||
+        !from ||
+        namingDocument ||
+        !isMarkdownFileName(path) ||
+        !source.startsWith('# ' + from + '\n') ||
+        !source.slice(from.length + 3).trim()
+      )
+        return;
+      const to = titleFieldName(newName);
+      if (
+        await confirmAction({
+          title: 'Update the heading too?',
+          message:
+            'The file was renamed. Change the first heading from “' + from + '” to “' + to + '”?',
+          confirmLabel: 'Update heading',
+          cancelLabel: 'Keep heading',
+        })
+      )
+        setNewDocumentCaret({ path, at: 'end', retitle: { from, to } });
     },
-    [renameOpenDocument],
+    [renameOpenDocument, selectedFile, namingDocument, documentSession, confirmAction],
   );
 
   /**
@@ -7912,7 +8071,9 @@ export function DocBlocksShell({
         }
         if (
           !(await confirmDeleteEntry(
-            `Delete the document "${basenameOf(document.path)}"? This cannot be undone.`,
+            access.workspace.type === 'indexeddb'
+              ? 'Move “' + basenameOf(document.path) + '” and its attachments to Recently deleted?'
+              : `Delete the document "${basenameOf(document.path)}" and its attachments? Back up the folder first if you need a copy. This cannot be undone.`,
           ))
         ) {
           return;
@@ -7932,6 +8093,9 @@ export function DocBlocksShell({
           await handleTreeMutation(change, mutate);
           await handleTreeChange(change);
           setExplorerKey((key) => key + 1);
+        } else if (access.workspace.type === 'indexeddb') {
+          await moveToRecovery(access.provider, document.path, 'file');
+          notifyWorkspaceChanged(access.workspace.id);
         } else {
           await mutate();
         }
@@ -7953,6 +8117,7 @@ export function DocBlocksShell({
       confirmMissingPinnedDocument,
       handleTreeChange,
       handleTreeMutation,
+      notifyWorkspaceChanged,
       provider,
       setPinnedAvailability,
       showToast,
@@ -8070,7 +8235,12 @@ export function DocBlocksShell({
         result.failed.length === 0 &&
         !files.some((file) => /\.zip$/i.test(file.name));
       const first = imported[0];
-      if (first && (opensOne || openFirst)) void handleSelect(first.path, 'file', false, openAs);
+      if (first && (opensOne || openFirst)) {
+        await handleSelect(first.path, 'file', false, openAs);
+        if (!summary)
+          showToast('success', 'Copy saved in ' + (activeWorkspaceLabel || 'your workspace') + '.');
+      }
+      return !!first && !result.failed.length && !result.unsupported.length;
     },
     [
       activeWorkspaceId,
@@ -8079,21 +8249,22 @@ export function DocBlocksShell({
       showToast,
       handleSelect,
       importOrRestore,
+      activeWorkspaceLabel,
       withImportingNotice,
     ],
   );
 
   // A document dropped on the first-run welcome screen lands on the editor
-  // pane beneath it, and opens as slides like everything else brought there.
+  // pane beneath it in Write.
   const welcomeScreenShownRef = useRef(welcomeScreenShown);
   welcomeScreenShownRef.current = welcomeScreenShown;
   const editorDropActive = useEditorFileDrop(
     editorAreaRef,
-    provider !== null,
+    provider !== null && !sharedSnapshot,
     (files) =>
       void handleImportFilesToEditor(
         files,
-        welcomeScreenShownRef.current ? { openAs: OPEN_AS_SLIDESHOW, openFirst: true } : {},
+        welcomeScreenShownRef.current ? { openFirst: true } : {},
       ),
   );
 
@@ -8132,11 +8303,13 @@ export function DocBlocksShell({
       notifyWorkspaceChanged(activeWorkspaceId);
       setExplorerKey((k) => k + 1);
       await handleSelect(created.path, 'file', false, openAs);
+      return true;
     },
     [activeWorkspaceId, handleSelect, notifyWorkspaceChanged, provider, showToast],
   );
 
-  /** The welcome screen's paste-or-drop dialog; what it brings opens as a slideshow. */
+  /** The welcome screen's paste-or-drop dialog. */
+  const pdfShortcut = useRef<(() => void) | null>(null);
   const [pasteDialogOpen, setPasteDialogOpen] = useState(false);
 
   const openWelcomePasteDialog = useCallback(() => {
@@ -8145,7 +8318,7 @@ export function DocBlocksShell({
 
   const handleEditorChange = useCallback(
     (source: string) => {
-      if (!editorSessionScope) return;
+      if (!editorSessionScope || sharedSnapshot) return;
       try {
         documentSession.edit(source, editorSessionScope);
       } catch {
@@ -8153,7 +8326,7 @@ export function DocBlocksShell({
         // callback create view state that cannot be persisted.
       }
     },
-    [documentSession, editorSessionScope],
+    [documentSession, editorSessionScope, sharedSnapshot],
   );
 
   const handleRenameWorkspace = useCallback(async () => {
@@ -8700,6 +8873,7 @@ export function DocBlocksShell({
         await (await loadIndexedDbFileSystem()).deleteIndexedDBWorkspaceData(workspaceId);
       }
       await removeWorkspace(workspaceId);
+      forgetJotDraft(workspaceId);
       forgetRecentDocuments(workspaceId);
       for (const document of pinnedDocuments) {
         if (document.workspaceId === workspaceId) {
@@ -8829,20 +9003,53 @@ export function DocBlocksShell({
         {voiceNotesContext && (
           <RecordingChip hidden={shellPage?.kind === 'voice-note'} onOpen={openVoiceNotes} />
         )}
+        {trackingPath &&
+          pageActions &&
+          selectedFile &&
+          sameProviderPath(trackingPath, selectedFile) && (
+            <Suspense fallback={null}>
+              <TrackChecklist
+                actions={pageActions}
+                source={documentSession.getSnapshot().content}
+                path={trackingPath}
+                onClose={() => setTrackingPath(null)}
+                onCreated={(path) => {
+                  setTrackingPath(null);
+                  setLastJotTask({ workspace: activeWorkspaceId, path });
+                  showToast('success', 'Task added with a link to your document.');
+                }}
+              />
+            </Suspense>
+          )}
+        {provider &&
+          recoverable &&
+          recoveryWorkspace &&
+          recoveryWorkspace === activeWorkspaceId && (
+            <Suspense fallback={null}>
+              <RecentlyDeletedDialog
+                provider={provider}
+                onClose={() => setRecoveryWorkspace(null)}
+                onRestored={() => {
+                  notifyWorkspaceChanged(activeWorkspaceId);
+                  setExplorerKey((key) => key + 1);
+                  showToast('success', 'Restored to its original folder.');
+                }}
+              />
+            </Suspense>
+          )}
         {pasteDialogOpen && (
           <PasteDocumentDialog
             title="Start from something you have"
             onClose={() => setPasteDialogOpen(false)}
-            onContent={(content) => {
-              setPasteDialogOpen(false);
-              void createDocumentFromPaste(content, OPEN_AS_SLIDESHOW);
+            onContent={async (content) => {
+              const saved = await createDocumentFromPaste(content);
+              if (saved) setPasteDialogOpen(false);
+              return !!saved;
             }}
-            onFiles={(files) => {
-              setPasteDialogOpen(false);
-              void handleImportFilesToEditor(files, {
-                openAs: OPEN_AS_SLIDESHOW,
-                openFirst: true,
-              });
+            onFiles={async (files) => {
+              const opened = await handleImportFilesToEditor(files, { openFirst: true });
+              if (opened) setPasteDialogOpen(false);
+              return !!opened;
             }}
           />
         )}
@@ -9098,6 +9305,9 @@ export function DocBlocksShell({
                 onDownloadAllWorkspaces={
                   showBrowserStorageWarning ? handleDownloadAllWorkspaces : undefined
                 }
+                onRecentlyDeleted={
+                  recoverable ? () => setRecoveryWorkspace(activeWorkspaceId) : undefined
+                }
                 onRestoreBackup={
                   hostSupports('nativeWorkspaces')
                     ? undefined
@@ -9238,7 +9448,9 @@ export function DocBlocksShell({
               actionsForEntry={actionsForEntry}
               onTreeMutation={handleTreeMutation}
               onTreeChange={handleTreeChange}
-              onImportFiles={handleImportFiles}
+              onImportFiles={sharedSnapshot ? undefined : handleImportFiles}
+              readOnly={sharedSnapshot}
+              recoverable={recoverable}
               confirmDelete={confirmDeleteEntry}
               moveDestinations={
                 activeWorkspaceDescriptor?.type === 'transient'
@@ -9246,12 +9458,12 @@ export function DocBlocksShell({
                   : undefined
               }
               onMoveToWorkspace={
-                activeWorkspaceDescriptor?.type === 'transient'
+                activeWorkspaceDescriptor?.type === 'transient' && !sharedSnapshot
                   ? handleMoveTransientWorkspace
                   : undefined
               }
             />
-            {searchMounted && (
+            {searchMounted && !searchingHome && (
               <Suspense fallback={null}>
                 <WorkspaceSearchPanel
                   index={workspaceIndex.index}
@@ -9281,9 +9493,33 @@ export function DocBlocksShell({
               )}
             {/* Under the files, above the footer: it grows upward as lines are added.
                 Outside the file list, which remounts often and would lose what was typed. */}
+            {lastJotTask && lastJotTask.workspace === activeWorkspaceId && (
+              <div className="db-copy-notice">
+                <button
+                  className="db-page-link"
+                  onClick={() => {
+                    setLastJotTask(null);
+                    void handleSelect('/' + lastJotTask.path.replace(/^\/+/, ''), 'file');
+                  }}
+                >
+                  View task
+                </button>
+                <button
+                  aria-label="Dismiss task shortcut"
+                  className="db-page-link"
+                  onClick={() => setLastJotTask(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             {quickJotVisible && quickJotActions && (
               <QuickJot
                 key={activeWorkspaceId ?? ''}
+                {...(activeWorkspaceId && !transientWorkspace
+                  ? { workspaceId: activeWorkspaceId }
+                  : {})}
+                createsTasksFolder={!offersQuickJotTask}
                 actions={quickJotActions}
                 today={today}
                 dictation={
@@ -9387,6 +9623,13 @@ export function DocBlocksShell({
             {/* `display: contents`: a box-less wrapper the welcome screen can
               make inert without changing the editor area's flex layout. */}
             <div ref={welcomeCoveredRef} className="db-shell-editor-content">
+              {sharedSnapshot && selectedFile && (
+                <SharedCopyNotice
+                  key={activeWorkspaceId}
+                  destinations={transientMoveDestinations}
+                  save={handleMoveTransientWorkspace}
+                />
+              )}
               {selectedFile && mediaProvider ? (
                 <>
                   {selectedManagedOutput === 'catalog-html' ? (
@@ -9421,6 +9664,7 @@ export function DocBlocksShell({
                               // text from outside the editor causes (a new generation).
                               initialMarkdown={documentSession.getSnapshot().content}
                               readOnly={
+                                sharedSnapshot ||
                                 selectedImage !== undefined ||
                                 selectedManagedOutput !== undefined ||
                                 (selectedOutsideIn !== null && !selectedOutsideInEditingEnabled)
@@ -9515,7 +9759,8 @@ export function DocBlocksShell({
                                     ) : aiPanel === 'ask' ? (
                                       <AiAskPanel
                                         sessionHolder={askSessionRef}
-                                        ai={ai}
+                                        access={askAccess}
+                                        ai={hostAi ?? ai}
                                         findPassages={askFindPassages}
                                         notice={askNotice}
                                         coverage={askCoverage}
@@ -9559,7 +9804,7 @@ export function DocBlocksShell({
                                     onRename={handleRenameOpenDocument}
                                     // Generated outputs are rewritten under their
                                     // configured name on the next build.
-                                    readOnly={selectedManagedOutput !== undefined}
+                                    readOnly={sharedSnapshot || selectedManagedOutput !== undefined}
                                     naming={
                                       namingDocument !== null &&
                                       sameProviderPath(namingDocument.path, selectedFile)
@@ -9568,6 +9813,16 @@ export function DocBlocksShell({
                                     onNamingDone={handleNamingDone}
                                     onNamingCommit={holdKeysAfterNaming}
                                   />
+                                  {singlePane && pdfWorkerSrc && !selectedImage && (
+                                    <button
+                                      type="button"
+                                      className="db-pdf-shortcut"
+                                      aria-label="Preview PDF"
+                                      onClick={() => pdfShortcut.current?.()}
+                                    >
+                                      PDF
+                                    </button>
+                                  )}
                                 </>
                               }
                               summarizationAssistant={presentationAssistant}
@@ -9653,6 +9908,8 @@ export function DocBlocksShell({
                                     </Suspense>
                                   )}
                                   <ExportToolbarControls
+                                    pdfWorkerSrc={pdfWorkerSrc}
+                                    pdfShortcut={pdfShortcut}
                                     selectedFile={selectedFile}
                                     mediaContainer={mediaContainerRef.current}
                                     workspaceContainer={versionsContainer}
@@ -9752,7 +10009,8 @@ export function DocBlocksShell({
                 <Suspense fallback={<div className="db-shell-empty">Loading…</div>}>
                   <AskPage
                     sessionHolder={askSessionRef}
-                    ai={ai}
+                    access={askAccess}
+                    ai={hostAi ?? ai}
                     findPassages={askFindPassages}
                     notice={askNotice}
                     coverage={askCoverage}
@@ -9773,7 +10031,32 @@ export function DocBlocksShell({
                 </Suspense>
               ) : shellPage && shellPage.kind !== 'ask' && shellPageContext ? (
                 <Suspense fallback={<div className="db-shell-empty">Loading…</div>}>
-                  <ShellPage context={shellPageContext} route={shellPage} />
+                  <ShellPage
+                    context={
+                      shellPage.kind === 'home' && pageActions
+                        ? {
+                            ...shellPageContext,
+                            startWork,
+                            searchResults: searchingHome ? (
+                              <Suspense fallback={<p role="status">Searching…</p>}>
+                                <WorkspaceSearchPanel
+                                  inline
+                                  index={workspaceIndex.index}
+                                  status={workspaceIndex.status}
+                                  hidden={false}
+                                  focusRequest={0}
+                                  textStore={searchTextStore}
+                                  onOpen={handleSearchOpen}
+                                  onShowFiles={() => homeSearch.input('')}
+                                  scope={searchScope}
+                                />
+                              </Suspense>
+                            ) : null,
+                          }
+                        : shellPageContext
+                    }
+                    route={shellPage}
+                  />
                 </Suspense>
               ) : (
                 <div className="db-shell-empty db-shell-empty--workspace">
@@ -9843,16 +10126,14 @@ export function DocBlocksShell({
             </div>
             {welcomeScreenShown && (
               <WelcomeScreen
+                startWork={startWork}
                 onCreateDocument={handleNewFile}
                 onTour={handleTourWelcome}
                 onDismiss={handleTourWelcome}
                 onBringContent={openWelcomePasteDialog}
-                onPasteContent={(content) =>
-                  void createDocumentFromPaste(content, OPEN_AS_SLIDESHOW)
-                }
+                onPasteContent={(content) => void createDocumentFromPaste(content)}
                 onDropFiles={(files) =>
                   void handleImportFilesToEditor(files, {
-                    openAs: OPEN_AS_SLIDESHOW,
                     openFirst: true,
                   })
                 }
@@ -9865,6 +10146,7 @@ export function DocBlocksShell({
         {/* Outside the panes, so the drawer's edge swipe never sees its touches. */}
         {compactWelcomeShown && (
           <CompactWelcomeScreen
+            startWork={startWork}
             onCreateDocument={() => void handleNewFile()}
             onTour={() => {
               closeWelcomeGateway();

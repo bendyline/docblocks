@@ -240,6 +240,8 @@ export function createAskSources(catalogId: string): AskSources {
 }
 
 export interface AskToolContext {
+  readonly scopeKey?: string;
+  readonly current?: () => boolean;
   readonly workspace: AskWorkspace;
   readonly changes: ChangeStore;
   readonly turnId: number;
@@ -281,8 +283,13 @@ function note(context: AskToolContext, reference: unknown): AskNote {
 
 /** The note as it stands for this conversation: with any change already proposed to it. */
 async function current(context: AskToolContext, entry: AskNote) {
-  const staged = context.changes.proposedText(context.workspace.catalogId, entry.path);
+  const staged = context.changes.proposedText(
+    context.workspace.catalogId,
+    entry.path,
+    context.scopeKey,
+  );
   const saved = await context.workspace.read(entry.path);
+  if (context.current?.() === false) throw new ToolProblem('This is outside the chosen sources.');
   if (saved === null && staged === null) {
     throw new ToolProblem(`${entry.path} could not be read. It may have been moved or deleted.`);
   }
@@ -483,6 +490,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     if (entry.path.slice(0, entry.path.lastIndexOf('/')) === folder) {
       throw new ToolProblem(`${entry.path} is already in ${folder}.`);
     }
+    const mentions = await context.workspace.mentions(entry.path).catch(() => 0);
+    if (context.current?.() === false) throw new ToolProblem('This is outside the chosen sources.');
     const change = context.changes.stage({
       kind: 'move',
       workspace: context.workspace.catalogId,
@@ -490,7 +499,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
       path: entry.path,
       title: entry.title,
       toFolder: folder,
-      mentions: await context.workspace.mentions(entry.path).catch(() => 0),
+      mentions,
     });
     context.onStep({ kind: 'staged', changeId: change.id });
     return `Proposed moving ${entry.path} to ${folder}. ${REVIEW}`;
@@ -539,6 +548,7 @@ function stageEdit(
   proposed: string,
 ): string {
   const change = context.changes.stageEdit({
+    ...(context.scopeKey ? { scopeKey: context.scopeKey } : {}),
     workspace: context.workspace.catalogId,
     turnId: context.turnId,
     path: entry.path,
@@ -566,9 +576,7 @@ export function createAskToolRunner(
       return { text: fitted(await handler(call.arguments, call, context), call.budgetCharacters) };
     } catch (error: unknown) {
       const message =
-        error instanceof ToolProblem
-          ? error.message
-          : `The tool could not finish${error instanceof Error && error.message ? `: ${error.message}` : '.'}`;
+        error instanceof ToolProblem ? error.message : 'The tool could not finish. Try again.';
       context.onStep({ kind: 'failed', tool: call.name, message });
       return { text: message, isError: true };
     }

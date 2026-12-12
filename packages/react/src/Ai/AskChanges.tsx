@@ -4,6 +4,8 @@
  * it. Nothing is written until Accept, and "Accept all" is the same click on
  * each card in turn.
  */
+import { AskDraft, type DraftReview } from './AskDraft.js';
+import { validDraft, type DraftRevision } from './ask-draft.js';
 import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 
 import {
@@ -63,8 +65,7 @@ export function InlineDiff({ base, proposed }: { base: string; proposed: string 
   if (!rows) {
     return (
       <p className="db-ai-note">
-        This change is too large to show line by line. Open the note after accepting to see it; the
-        earlier text is kept in Versions.
+        This change is too large to compare line by line. Review the full draft below.
       </p>
     );
   }
@@ -151,11 +152,15 @@ function EditSummary({ change }: { change: EditChange }) {
 function Card({
   change,
   elsewhere,
+  review,
+  revise,
   onAccept,
   onDiscard,
   onOpen,
 }: {
   change: StagedChange;
+  review?: DraftReview;
+  revise: DraftRevision;
   /** Proposed in a workspace that is not the open one. */
   elsewhere: boolean;
   onAccept: (() => void) | null;
@@ -165,12 +170,6 @@ function Card({
   const waiting = change.state === 'pending' || change.state === 'failed';
   // Several cards each have an Accept and a Discard: what they act on is read with them.
   const whatId = useId();
-  const preview =
-    change.kind === 'create-note'
-      ? change.markdown
-      : change.kind === 'task'
-        ? (change.notes ?? null)
-        : null;
   return (
     <li
       className={`db-ai-proposal${change.kind === 'edit' ? ' db-ai-proposal--edit' : ''}`}
@@ -188,12 +187,7 @@ function Card({
           it. Links to it are not updated by a move.
         </p>
       )}
-      {preview && waiting && (
-        <details className="db-ai-proposal-preview">
-          <summary>Text</summary>
-          <pre>{preview}</pre>
-        </details>
-      )}
+      {waiting && <AskDraft draft={change} review={review} revise={revise} />}
       <div className="db-ai-proposal-actions">
         {waiting && (
           <>
@@ -204,7 +198,12 @@ function Card({
               </span>
             )}
             {onAccept && (
-              <button type="button" aria-describedby={whatId} onClick={onAccept}>
+              <button
+                type="button"
+                aria-describedby={whatId}
+                disabled={!validDraft(change)}
+                onClick={onAccept}
+              >
                 {change.state === 'failed' ? 'Try again' : acceptLabel(change)}
               </button>
             )}
@@ -239,12 +238,14 @@ function Card({
 /** The cards for the changes one turn proposed; nothing when it proposed none. */
 export function TurnChanges({
   changes,
+  review,
   turnId,
   target,
   onOpen,
   onAccepted,
 }: {
   changes: ChangeStore;
+  review?: DraftReview;
   turnId: number;
   /**
    * The open workspace and what writes to it. Absent: changes can be read and
@@ -265,7 +266,8 @@ export function TurnChanges({
     target !== undefined && change.workspace === target.workspace;
   const accept = async (id: string) => {
     if (!target) return;
-    await acceptStagedChange(changes, id, target);
+    const claimed = await acceptStagedChange(changes, id, target);
+    if (!claimed) return;
     const settled = changes.getSnapshot().changes.find((change) => change.id === id);
     if (settled?.state === 'accepted') onAccepted?.(settled);
   };
@@ -273,7 +275,11 @@ export function TurnChanges({
   const acceptAll = async () => {
     setAcceptingAll(true);
     // One at a time: a task may set up its folder, and journal lines keep their order.
-    for (const change of pending) await accept(change.id);
+    for (const change of pending) {
+      // A later edit must get a new approval, even while earlier items are saving.
+      if (changes.getSnapshot().changes.includes(change) && validDraft(change))
+        await accept(change.id);
+    }
     setAcceptingAll(false);
   };
 
@@ -284,6 +290,8 @@ export function TurnChanges({
           <Card
             key={change.id}
             change={change}
+            review={review}
+            revise={(text, field) => changes.revise(change.id, text, field)}
             elsewhere={target !== undefined && !here(change)}
             onAccept={here(change) ? () => void accept(change.id) : null}
             onDiscard={() => changes.settle(change.id, { state: 'discarded' })}
@@ -292,7 +300,11 @@ export function TurnChanges({
         ))}
       </ul>
       {pending.length > 1 && (
-        <button type="button" disabled={acceptingAll} onClick={() => void acceptAll()}>
+        <button
+          type="button"
+          disabled={acceptingAll || pending.some((change) => !validDraft(change))}
+          onClick={() => void acceptAll()}
+        >
           Accept all {pending.length}
         </button>
       )}

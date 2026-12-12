@@ -21,7 +21,7 @@ export function App() {
         pdfWorkerSrc={pdfWorkerUrl}
         proofing={SITE_PROOFING_PROVIDER}
         homeDocumentPath="/Welcome.md"
-        homeDocumentTitle="DocBlocks — Local-First Markdown Editor"
+        homeDocumentTitle="DocBlocks — Notes, plans and checklists"
         updateAvailable={pwa.updateAvailable}
         onApplyUpdate={applyPwaUpdate}
         offlineReady={pwa.offlineReady}

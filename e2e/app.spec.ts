@@ -35,7 +35,7 @@ test.describe('SEO bootstrap shell', () => {
     await expect(sidebar).toBeVisible();
     await expect(toolbar).toBeVisible();
     await expect(document.getByRole('heading', { level: 1 })).toHaveText(
-      'The Markdown editor that turns one file into anything.',
+      'Turn notes into next steps.',
     );
 
     const metrics = await bootstrap.evaluate((element) => {
@@ -79,9 +79,7 @@ test.describe('Static product routes', () => {
     await page.goto('/desktop/?source=e2e');
 
     await expect(page).toHaveURL(/\/desktop\/\?source=e2e$/);
-    await expect(page.locator('.hero-product')).toHaveText(
-      'Desktop app for Mac, Windows, and Linux',
-    );
+    await expect(page.locator('.hero-product')).toHaveText('Turn notes into next steps.');
   });
 
   // Trademark specimens: the USPTO reads a stacked "DOC / BLOCKS" logo as two
@@ -109,7 +107,7 @@ test.describe('DocBlocks App', () => {
   test('loads and shows the shell', async ({ page }) => {
     const shell = page.locator('.db-shell');
     await expect(shell).toBeVisible();
-    await expect(page).toHaveTitle('DocBlocks — Local-First Markdown Editor');
+    await expect(page).toHaveTitle('DocBlocks — Notes, plans and checklists');
     await expect(page.locator('main.db-shell-editor-area')).toBeVisible();
   });
 
@@ -125,6 +123,13 @@ test.describe('DocBlocks App', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     }, sharedUrl);
 
+    // The shared page is for reading. Check the interactive diagram nodes
+    // in the editable copy, just as a recipient would.
+    await page.getByRole('button', { name: 'Save a copy to edit' }).click();
+    await page
+      .getByRole('dialog', { name: 'Save a copy' })
+      .getByRole('button', { name: 'Save copy' })
+      .click();
     const diagram = page.locator('[aria-label="flowchart-v2 diagram editor"]');
     await expect(diagram).toBeVisible({ timeout: 15_000 });
     await expect(
@@ -165,7 +170,11 @@ test.describe('DocBlocks App', () => {
         'true',
         { timeout: 15_000 },
       );
-      await selectUseMode(page, preview.label);
+      // The shared link already requests this mode. Verify it is applied
+      // without issuing a second, potentially competing view change.
+      await expect(viewButton(page)).toHaveAccessibleName('View: ' + preview.label, {
+        timeout: 15000,
+      });
       const copyButton = preview.iframe
         ? page.frameLocator('iframe').getByRole('button', { name: 'Copy code to clipboard' })
         : page.getByRole('button', { name: 'Copy code to clipboard' });
@@ -375,18 +384,18 @@ test.describe('DocBlocks App', () => {
     }, sharedUrl);
 
     await expect(page.locator('.db-workspace-picker-label')).toHaveText('Shared document');
-    await expect(page.getByRole('button', { name: 'Copy this into a workspace' })).toBeVisible();
-    await page.getByRole('button', { name: 'Copy this into a workspace' }).click();
+    await expect(viewButton(page)).toHaveAccessibleName('View: Page');
+    await page.getByRole('button', { name: 'Save a copy to edit' }).click();
 
-    const moveForm = page.getByRole('form', { name: 'Copy this into a workspace' });
+    const moveForm = page.getByRole('dialog', { name: 'Save a copy' });
     await expect(moveForm).toBeVisible();
-    await moveForm.getByLabel('Copy this document into').selectOption({ label: 'My Documents' });
-    await moveForm.getByRole('button', { name: 'Copy', exact: true }).click();
+    await moveForm.getByLabel('Save in').selectOption({ label: 'My Documents' });
+    await moveForm.getByRole('button', { name: 'Save copy', exact: true }).click();
 
     await expect(page.locator('.db-workspace-picker-label')).toHaveText('My Documents');
     await expect(page).toHaveURL(/#default\/shared\.md$/);
     await expect(page.getByRole('heading', { name: 'Moved shared document' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Copy this into a workspace' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save a copy to edit' })).toHaveCount(0);
 
     await page.locator('.db-workspace-picker-btn').click();
     await expect(page.locator('.db-workspace-heading', { hasText: 'Shared document' })).toHaveCount(
@@ -835,7 +844,7 @@ test.describe('Welcome gateway', () => {
     const gateway = page.locator('.db-welcome-gateway');
     await expect(gateway).toBeVisible({ timeout: 10_000 });
     await expect(gateway.getByRole('heading', { level: 1 })).toHaveText(
-      'The Markdown editor that turns one file into anything.',
+      'Turn notes into next steps.',
     );
     await expect(page.locator('.db-shell-editor-content')).toHaveAttribute('inert', '');
 
@@ -871,13 +880,13 @@ test.describe('Welcome gateway', () => {
     const gateway = page.locator('.db-welcome-gateway');
     await expect(gateway).toBeVisible({ timeout: 10_000 });
 
-    await gateway.getByRole('button', { name: 'Create a document' }).click();
+    await gateway.getByRole('button', { name: 'More templates' }).click();
     const dialog = page.getByRole('dialog', { name: 'New document' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(gateway).toBeVisible();
 
-    await gateway.getByRole('button', { name: 'Create a document' }).click();
+    await gateway.getByRole('button', { name: 'More templates' }).click();
     await createDocument(page, 'first-draft', { openGallery: true });
     await expect(gateway).not.toBeVisible();
     await expect(page.locator('.db-tree-row', { hasText: 'first-draft' })).toHaveAttribute(

@@ -155,7 +155,8 @@ export function withWorkspaceGrounding<A extends ChatApi>(
   ground: (request: AiChatRequest) => Promise<readonly AiWorkspacePassage[]>,
 ): A {
   const chat: ChatApi['chat'] = (request, onEvent) => {
-    if (!request.knowledgeQuery || request.workspacePassages) return ai.chat(request, onEvent);
+    if (request.searchKnowledge === false || !request.knowledgeQuery || request.workspacePassages)
+      return ai.chat(request, onEvent);
     let inner: ReturnType<ChatApi['chat']> | null = null;
     let cancelled = false;
     const done = (async () => {

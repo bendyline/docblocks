@@ -117,7 +117,7 @@ const docblocksPwa = (): Plugin[] =>
       name: 'DocBlocks',
       short_name: 'DocBlocks',
       description:
-        'A local-first markdown document editor that runs entirely in your browser. Your files stay on your device.',
+        'Turn notes into plans, handouts and checklists in your browser. Share a PDF or present slides.',
       id: '/',
       start_url: '/',
       scope: '/',

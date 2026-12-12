@@ -1,5 +1,5 @@
 /**
- * The paste-or-drop dialog acts on a paste at once, keeps typing for the
+ * The paste-or-drop dialog combines pastes with typing for the
  * Create button, and hands pasted files to the import path.
  */
 import { expect } from 'chai';
@@ -36,11 +36,13 @@ describe('PasteDocumentDialog', () => {
   let contents: PastedContent[];
   let fileBatches: File[][];
   let closed: number;
+  let canSave: boolean;
 
   beforeEach(async () => {
     contents = [];
     fileBatches = [];
     closed = 0;
+    canSave = true;
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -49,8 +51,14 @@ describe('PasteDocumentDialog', () => {
         createElement(PasteDocumentDialog, {
           title: 'Start from something you have',
           notice: 'Paste below instead.',
-          onContent: (content) => contents.push(content),
-          onFiles: (files) => fileBatches.push(files),
+          onContent: (content) => {
+            contents.push(content);
+            return canSave;
+          },
+          onFiles: (files) => {
+            fileBatches.push(files);
+            return true;
+          },
           onClose: () => (closed += 1),
         }),
       );
@@ -83,11 +91,36 @@ describe('PasteDocumentDialog', () => {
     expect(document.activeElement).to.equal(target());
   });
 
-  it('creates the document as soon as text is pasted', async () => {
+  it('keeps a rich paste until Create is pressed', async () => {
     const event = pasteEvent({ 'text/plain': '# Plan', 'text/html': '<h1>Plan</h1>' });
     await act(async () => target().dispatchEvent(event));
     expect(event.defaultPrevented).to.equal(true);
+    expect(contents).to.deep.equal([]);
+    await act(async () => button('Create document').click());
     expect(contents).to.deep.equal([{ text: '# Plan', html: '<h1>Plan</h1>' }]);
+  });
+
+  it('replaces only selected text and never lets a file take a draft away', async () => {
+    await act(async () => typeInto(target(), 'Call Maya today.'));
+    target().setSelectionRange(10, 15);
+    await act(async () => target().dispatchEvent(pasteEvent({ 'text/plain': 'tomorrow' })));
+    await act(async () => target().dispatchEvent(pasteEvent({ 'text/plain': ' morning' })));
+    await act(async () => target().dispatchEvent(pasteEvent({}, [new File(['x'], 'other.md')])));
+    expect(fileBatches).to.deep.equal([]);
+    expect(contents).to.deep.equal([]);
+    await act(async () => button('Create document').click());
+    expect(contents).to.deep.equal([{ text: 'Call Maya tomorrow morning.' }]);
+  });
+
+  it('keeps text on a failed save and lets the person retry', async () => {
+    canSave = false;
+    await act(async () => typeInto(target(), 'Unfinished note'));
+    await act(async () => button('Create document').click());
+    expect(target().value).to.equal('Unfinished note');
+    expect(document.querySelector('.db-dialog [role=alert]')?.textContent).to.include('still here');
+    canSave = true;
+    await act(async () => button('Create document').click());
+    expect(contents).to.deep.equal([{ text: 'Unfinished note' }, { text: 'Unfinished note' }]);
   });
 
   it('hands a pasted file to the import path', async () => {

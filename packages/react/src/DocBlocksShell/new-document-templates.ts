@@ -47,6 +47,8 @@ export interface NewDocumentTemplate {
    * templates are not.
    */
   spreadsheet: boolean;
+  /** Ready to use under its own title, without the initial rename prompt. */
+  example?: boolean;
 }
 
 const lines = (...text: string[]): string => `${text.join('\n')}\n`;

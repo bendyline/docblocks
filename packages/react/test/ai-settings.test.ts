@@ -316,7 +316,7 @@ describe('AI knowledge settings', () => {
   });
 
   it('shows a failed download in the add dialog rather than behind it', async () => {
-    const failure = 'Gezel could not download History.';
+    const failure = 'AI could not download History.';
     const { container, cleanup } = await render(
       knowledgeApi(fakeAi(READY, OPTED_IN).api, [], KNOWLEDGE, () => ({
         ok: false,
@@ -448,7 +448,7 @@ describe('AI knowledge settings', () => {
   it('explains a provider without catalogs instead of offering them', async () => {
     const fake = fakeAi(READY, OPTED_IN);
     const reason =
-      'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They work when DocBlocks is connected to the Gezel app.';
+      'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They require a connected AI app.';
     const { container, cleanup } = await render({
       ...fake.api,
       knowledge: {
@@ -530,9 +530,7 @@ describe('AiSettingsControls', () => {
           progress: null,
         });
       });
-      expect(container.textContent).to.contain(
-        'Looking to see if shared AI services (Gezel) are installed',
-      );
+      expect(container.textContent).to.contain('Checking available AI services…');
       expect(container.querySelector('.db-settings-ai-code')).to.equal(null);
       expect(
         container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled,
@@ -591,7 +589,7 @@ describe('AiSettingsControls', () => {
     const { container, cleanup } = await render(fake.api);
     try {
       const connect = Array.from(container.querySelectorAll('button')).find(
-        (button) => button.textContent === 'Connect Gezel app…',
+        (button) => button.textContent === 'Connect to Gezel',
       );
       await act(async () => {
         connect?.click();

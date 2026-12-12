@@ -72,6 +72,9 @@ export interface AskTurnRun {
   /** Marks the changes this turn proposes. */
   readonly turnId: number;
   readonly question: string;
+  readonly current?: () => boolean;
+  readonly noteOnly?: boolean;
+  readonly scopeKey?: string;
   /** The conversation so far, as earlier turns returned it. */
   readonly history: readonly AiTurnMessage[];
   /** Facts for this turn only: today's date, the note that is open. */
@@ -82,7 +85,7 @@ export interface AskTurnRun {
 }
 
 /** What the turn showed the model, in the shape citations and fact checks read. */
-function knowledgeOf(evidence: ReturnType<ReturnType<typeof createAskSources>['evidence']>) {
+export function knowledgeOf(evidence: ReturnType<ReturnType<typeof createAskSources>['evidence']>) {
   if (evidence.length === 0) return null;
   const titles = [...new Set(evidence.map((entry) => entry.title))];
   const knowledge: AiChatKnowledge = {
@@ -109,6 +112,8 @@ export function startAskTurn(run: AskTurnRun): { done: Promise<AskTurnResult>; c
   const runTool = createAskToolRunner({
     workspace: run.workspace,
     changes: run.changes,
+    ...(run.scopeKey ? { scopeKey: run.scopeKey } : {}),
+    ...(run.current ? { current: run.current } : {}),
     turnId: run.turnId,
     sources,
     onStep(step) {
@@ -124,6 +129,19 @@ export function startAskTurn(run: AskTurnRun): { done: Promise<AskTurnResult>; c
   ].join('\n');
   // A failed turn reports what it had done in its last event, not its result.
   let partial: readonly AiTurnMessage[] = [];
+  const tools = run.noteOnly
+    ? ASK_TOOLS.filter((tool) =>
+        [
+          'read_note',
+          'search_notes',
+          'edit_note',
+          'replace_note',
+          'create_note',
+          'add_task',
+          'add_journal_entry',
+        ].includes(tool.name),
+      )
+    : ASK_TOOLS;
   const handle = run.ai.runTurn(
     {
       ...(run.model ? { model: run.model } : {}),
@@ -131,7 +149,7 @@ export function startAskTurn(run: AskTurnRun): { done: Promise<AskTurnResult>; c
       history: run.history,
       input: run.question,
       ...(context ? { context } : {}),
-      tools: ASK_TOOLS,
+      tools,
       ...(run.conversationId ? { conversationId: run.conversationId } : {}),
     },
     {
@@ -153,7 +171,13 @@ export function startAskTurn(run: AskTurnRun): { done: Promise<AskTurnResult>; c
           partial = event.append ?? [];
         }
       },
-      onToolCall: (call) => runTool(call),
+      async onToolCall(call) {
+        const denied = { isError: true, text: 'This is outside the chosen sources.' };
+        if (run.current?.() === false || !tools.some((tool) => tool.name === call.name))
+          return denied;
+        const result = await runTool(call);
+        return run.current?.() === false ? denied : result;
+      },
     },
   );
   const done = handle.done.then(

@@ -15,6 +15,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 
+import { AskDraft, type DraftReview } from './AskDraft.js';
+import { validDraft, type DraftRevision } from './ask-draft.js';
+import { askProblem } from './ask-access.js';
 import { chatOnce, TRY_AGAIN } from './chat-once.js';
 import {
   actionsRequest,
@@ -28,35 +31,30 @@ import type { AskTurn, WorkspaceAskSession } from './workspace-ask.js';
 
 function Card({
   entry,
+  review,
+  revise,
   onRun,
   onSkip,
   onOpen,
 }: {
   entry: ProposalEntry;
+  review: DraftReview;
+  revise: DraftRevision;
   onRun: () => void;
   onSkip: () => void;
   onOpen: (() => void) | null;
 }) {
   const { action } = entry;
-  const preview =
-    action.kind === 'create-note'
-      ? action.markdown
-      : action.kind === 'create-task'
-        ? (action.notes ?? null)
-        : null;
   return (
     <li className="db-ai-proposal" data-state={entry.state}>
       <p className="db-ai-proposal-what">{describeAction(action)}</p>
-      {preview && (
-        <details className="db-ai-proposal-preview">
-          <summary>Text</summary>
-          <pre>{preview}</pre>
-        </details>
+      {(entry.state === 'offered' || entry.state === 'failed') && (
+        <AskDraft draft={action} review={review} revise={revise} />
       )}
       <div className="db-ai-proposal-actions">
         {entry.state === 'offered' && (
           <>
-            <button type="button" onClick={onRun}>
+            <button type="button" disabled={!validDraft(action)} onClick={onRun}>
               Do it
             </button>
             <button type="button" onClick={onSkip}>
@@ -86,8 +84,11 @@ function Card({
         {entry.state === 'failed' && (
           <>
             <span className="db-ai-note">Not done.</span>
-            <button type="button" onClick={onRun}>
+            <button type="button" disabled={!validDraft(action)} onClick={onRun}>
               Try again
+            </button>
+            <button type="button" onClick={onSkip}>
+              Skip
             </button>
           </>
         )}
@@ -98,6 +99,7 @@ function Card({
 
 /** "Suggest tasks and notes" for one answer, and the cards it brings back. */
 export function TurnProposalsBlock({
+  canSuggest = true,
   turn,
   session,
   ai,
@@ -106,7 +108,8 @@ export function TurnProposalsBlock({
 }: {
   turn: AskTurn;
   session: WorkspaceAskSession;
-  ai: Pick<DocBlocksHostAiAPI, 'chat'>;
+  canSuggest?: boolean;
+  ai: Pick<DocBlocksHostAiAPI, 'chat' | 'checkFacts'>;
   facts: (() => string | null) | undefined;
   actions: AskActions;
 }) {
@@ -116,6 +119,7 @@ export function TurnProposalsBlock({
   const proposals = snapshot.turns.get(turn.id) ?? null;
 
   const suggest = async () => {
+    if (!canSuggest || store.getSnapshot().turns.get(turn.id)?.status === 'thinking') return;
     const controller = new AbortController();
     store.set(turn.id, { status: 'thinking', controller });
     const outcome = await chatOnce(
@@ -126,13 +130,19 @@ export function TurnProposalsBlock({
         facts: facts?.() ?? null,
       }),
       controller.signal,
-    );
+    ).catch(() => null);
+    const current = store.getSnapshot().turns.get(turn.id);
+    if (current?.status !== 'thinking' || current.controller !== controller) return;
+    if (!outcome) {
+      store.set(turn.id, { status: 'error', message: askProblem('unknown') });
+      return;
+    }
     if (outcome.kind === 'cancelled') {
       store.set(turn.id, null);
       return;
     }
     if (outcome.kind === 'error') {
-      store.set(turn.id, { status: 'error', message: outcome.error.message });
+      store.set(turn.id, { status: 'error', message: askProblem(outcome.error.code) });
       return;
     }
     const proposed = parseProposedActions(outcome.text);
@@ -168,6 +178,7 @@ export function TurnProposalsBlock({
     });
   };
 
+  if (!canSuggest && proposals?.status !== 'ready') return null;
   if (!proposals) {
     return (
       <div className="db-ai-proposals">
@@ -211,7 +222,11 @@ export function TurnProposalsBlock({
     // One at a time: tasks set up a folder the first time, and journal lines
     // append in order. Each card is claimed as it comes up, so one skipped or
     // done by hand meanwhile is passed over.
-    for (const { index } of offered) await run(index);
+    for (const { entry, index } of offered) {
+      const latest = store.getSnapshot().turns.get(turn.id);
+      if (latest?.status === 'ready' && latest.entries[index] === entry && validDraft(entry.action))
+        await run(index);
+    }
     setDoingAll(false);
   };
 
@@ -222,6 +237,20 @@ export function TurnProposalsBlock({
           <Card
             key={index}
             entry={entry}
+            review={{ ai, turn }}
+            revise={(text, field) => {
+              const action = entry.action;
+              store.updateEntry(turn.id, index, {
+                action:
+                  action.kind === 'create-note'
+                    ? field === 'title'
+                      ? { ...action, title: text }
+                      : { ...action, markdown: text }
+                    : action.kind === 'create-task'
+                      ? { ...action, [field ?? 'title']: text }
+                      : { ...action, text },
+              });
+            }}
             onRun={() => void run(index)}
             onSkip={() => store.updateEntry(turn.id, index, { state: 'skipped' })}
             onOpen={entry.path ? () => actions.open(entry.path!) : null}
@@ -229,7 +258,11 @@ export function TurnProposalsBlock({
         ))}
       </ul>
       {offered.length > 1 && (
-        <button type="button" disabled={doingAll} onClick={() => void doAll()}>
+        <button
+          type="button"
+          disabled={doingAll || offered.some(({ entry }) => !validDraft(entry.action))}
+          onClick={() => void doAll()}
+        >
           Do all {offered.length}
         </button>
       )}

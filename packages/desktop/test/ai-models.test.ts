@@ -337,16 +337,16 @@ describe('desktop AI error mapping', () => {
 
   it('shows the user a written sentence and keeps the provider text as detail', () => {
     const error = toAiError(sdk('user_denied'));
-    expect(error.message).to.equal('The connection was declined in Gezel.');
+    expect(error.message).to.equal('The AI connection was declined.');
     expect(error.detail).to.equal('provider: user_denied');
-    expect(toAiError(new AiHostError('timeout', 'Gezel stopped responding.'))).to.deep.equal({
+    expect(toAiError(new AiHostError('timeout', 'AI stopped responding.'))).to.deep.equal({
       code: 'timeout',
-      message: 'Gezel stopped responding.',
+      message: 'AI stopped responding.',
     });
   });
 
   it('gives an unrecognized failure a short clue, code first, and keeps the whole text as detail', () => {
-    const unknown = 'AI Services (Gezel) could not complete this request.';
+    const unknown = 'AI could not complete this request.';
     const crash = sdk('engine_exited', 500);
     crash.message = 'llama-server exited with code 3221225781 before it was ready';
     const error = toAiError(crash);
@@ -372,7 +372,7 @@ describe('desktop AI error mapping', () => {
   });
 
   it("skips Gezel's catch-all provider_error so the clue is the engine's reason", () => {
-    const unknown = 'AI Services (Gezel) could not complete this request.';
+    const unknown = 'AI could not complete this request.';
     // Before the stream: HTTP 500 carrying the capacity broker's sentence.
     const memory = sdk('provider_error', 500);
     memory.message = 'There is not enough memory to run this model right now.';

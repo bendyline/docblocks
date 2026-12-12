@@ -35,6 +35,7 @@ export interface VoiceNotesContext {
 
 /** What the shell hands every page: the active workspace, its index, and how to act. */
 export interface ShellPageContext {
+  readonly startWork?: import('../components/JobStarters.js').StartWork;
   readonly workspaceId: string;
   readonly workspaceName: string;
   readonly index: WorkspaceIndex | null;
@@ -72,12 +73,13 @@ export interface ShellPageContext {
    * Home's search box, which shares the sidebar search pane's query. Absent
    * where the workspace cannot be searched.
    */
+  readonly searchResults?: import('react').ReactNode;
   readonly workspaceSearch?: {
     /** The query, as both fields show it. */
     readonly store: SearchTextStore;
-    /** Typed in Home's box: the pane shows from the first character. */
+    /** Home searches inline using the same index as the sidebar. */
     readonly input: (text: string) => void;
-    /** Enter in Home's box: the pane shows, with its field focused. */
+    /** Open the advanced search controls. */
     readonly submit: () => void;
   };
   /**

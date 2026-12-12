@@ -126,13 +126,11 @@ describe('interface font preference', () => {
           '.db-ai-diff',
           '.db-ai-field .db-ai-draft-output',
           '.db-ai-image-code',
-          '.db-ai-proposal-preview pre',
           '.db-ai-selection-preview blockquote, .db-ai-review-excerpt blockquote',
           '.db-conflict-preview',
           '.db-settings-ai-code',
           '.db-settings-textarea',
           '.db-share-link',
-          '.db-welcome-loop-source code',
         ].sort(),
       );
     });
