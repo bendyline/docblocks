@@ -26,7 +26,7 @@ The public npm package notices are explicitly included by each package's `files`
 
 ## Major runtime components
 
-- Squisq packages: @bendyline/squisq-calc@2.11.2, @bendyline/squisq-cli@2.9.47, @bendyline/squisq-editor-react@2.14.9, @bendyline/squisq-formats@2.8.32, @bendyline/squisq-graph@2.13.1, @bendyline/squisq-grid-react@2.11.59, @bendyline/squisq-react@2.12.43, @bendyline/squisq-video-react@2.5.46, @bendyline/squisq-video@2.4.36, @bendyline/squisq@2.14.9.
+- Squisq packages: @bendyline/squisq-calc@2.11.2, @bendyline/squisq-cli@2.9.48, @bendyline/squisq-editor-react@2.14.10, @bendyline/squisq-formats@2.8.33, @bendyline/squisq-graph@2.13.1, @bendyline/squisq-grid-react@2.11.60, @bendyline/squisq-react@2.12.44, @bendyline/squisq-video-react@2.5.47, @bendyline/squisq-video@2.4.37, @bendyline/squisq@2.14.10.
 - MCP SDK: @modelcontextprotocol/sdk@1.32.1.
 - Monaco Editor: monaco-editor@0.50.0.
 - Archive and PDF tooling: jszip@3.10.1, pdf-lib@1.17.1, pdfjs-dist@4.10.38, and @pdf-lib/upng@1.0.1.
@@ -45,7 +45,7 @@ The following upstream npm archives declare a license identifier but omit a pack
 
 ## Development-only repository inputs
 
-The root workspace pins Mocha 11.3.0 and Vite 6.4.3 for testing and building. It also pins ffmpeg-static 5.2.0 (GPL-3.0-or-later) as a local development/test fallback. These root development dependencies are not included by the generated DocBlocks distribution manifests. No shipped surface distributes an ffmpeg build: the GPL-2.0-or-later @ffmpeg/core WebAssembly core was removed from every distribution, and browser video export uses WebCodecs with the MIT-licensed mp4-muxer instead.
+The root workspace pins Mocha 11.3.0 and Vite 6.4.6 for testing and building. It also pins ffmpeg-static 5.2.0 (GPL-3.0-or-later) as a local development/test fallback. These root development dependencies are not included by the generated DocBlocks distribution manifests. No shipped surface distributes an ffmpeg build: the GPL-2.0-or-later @ffmpeg/core WebAssembly core was removed from every distribution, and browser video export uses WebCodecs with the MIT-licensed mp4-muxer instead.
 
 ## Regeneration and drift checking
 

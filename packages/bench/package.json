@@ -38,9 +38,9 @@
   "dependencies": {
     "@bendyline/docblocks": "2.9.1",
     "@bendyline/docblocks-react": "2.9.1",
-    "@bendyline/gezel": "1.3.9",
-    "@bendyline/squisq": "2.14.9",
-    "@bendyline/squisq-editor-react": "2.14.9",
+    "@bendyline/gezel": "1.3.10",
+    "@bendyline/squisq": "2.14.10",
+    "@bendyline/squisq-editor-react": "2.14.10",
     "@happy-dom/global-registrator": "21.0.4"
   }
 }

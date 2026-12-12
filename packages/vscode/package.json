@@ -236,16 +236,16 @@
   "dependencies": {
     "@bendyline/docblocks": "*",
     "@bendyline/docblocks-react": "*",
-    "@bendyline/squisq": "2.14.9",
-    "@bendyline/squisq-editor-react": "2.14.9",
-    "@bendyline/squisq-formats": "2.8.32",
-    "@bendyline/squisq-react": "2.12.43",
+    "@bendyline/squisq": "2.14.10",
+    "@bendyline/squisq-editor-react": "2.14.10",
+    "@bendyline/squisq-formats": "2.8.33",
+    "@bendyline/squisq-react": "2.12.44",
     "@ironcalc/wasm": "0.8.4",
     "harper.js": "2.7.0",
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
-    "@bendyline/squisq-video-react": "2.5.46",
+    "@bendyline/squisq-video-react": "2.5.47",
     "@types/vscode": "1.85.0",
     "@vitejs/plugin-react": "4.7.0",
     "@vscode/test-electron": "3.0.0",
