@@ -26,7 +26,7 @@ The public npm package notices are explicitly included by each package's `files`
 
 ## Major runtime components
 
-- Squisq packages: @bendyline/squisq-calc@2.11.2, @bendyline/squisq-cli@2.9.48, @bendyline/squisq-editor-react@2.14.10, @bendyline/squisq-formats@2.8.33, @bendyline/squisq-graph@2.13.1, @bendyline/squisq-grid-react@2.11.60, @bendyline/squisq-react@2.12.44, @bendyline/squisq-video-react@2.5.47, @bendyline/squisq-video@2.4.37, @bendyline/squisq@2.14.10.
+- Squisq packages: @bendyline/squisq-calc@2.11.2, @bendyline/squisq-cli@2.9.49, @bendyline/squisq-editor-react@2.15.0, @bendyline/squisq-formats@2.9.0, @bendyline/squisq-graph@2.13.1, @bendyline/squisq-grid-react@2.11.61, @bendyline/squisq-react@2.13.0, @bendyline/squisq-video-react@2.5.48, @bendyline/squisq-video@2.4.38, @bendyline/squisq@2.15.0.
 - MCP SDK: @modelcontextprotocol/sdk@1.32.1.
 - Monaco Editor: monaco-editor@0.50.0.
 - Archive and PDF tooling: jszip@3.10.1, pdf-lib@1.17.1, pdfjs-dist@4.10.38, and @pdf-lib/upng@1.0.1.

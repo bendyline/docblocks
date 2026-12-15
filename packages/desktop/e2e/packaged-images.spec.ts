@@ -32,6 +32,13 @@ const RENDER_TIMEOUT_MS = 600_000;
 /** A redraw runs on weights that are already loaded. */
 const REDRAW_TIMEOUT_MS = 180_000;
 /**
+ * The chat model checks a drawn picture before Insert is enabled. On a card
+ * that cannot hold both models, the image engine must go idle and the chat
+ * model reload first: ~15 s for Qwen 3.8 27B beside FLUX.2 Klein on a 32 GB
+ * card (2026-12-14), which is the whole default action timeout.
+ */
+const CHECK_TIMEOUT_MS = 180_000;
+/**
  * Draws allowed for one design graphic. The grounding check refuses a brief
  * that states something the passage does not ("12%" for "12 minutes", an
  * invented "Q1"), and a small model writes such briefs often; the card then
@@ -332,7 +339,8 @@ test.describe('real image generation', () => {
       body: await panel.screenshot({ path: test.info().outputPath('design-graphic.png') }),
       contentType: 'image/png',
     });
-    await card.getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect(insert).toBeEnabled({ timeout: CHECK_TIMEOUT_MS });
+    await insert.click();
     // The model may rate the graphic low; inserting it then asks first.
     const lowRated = window.getByRole('dialog', { name: 'Insert a picture rated low?' });
     if (
