@@ -61,9 +61,15 @@ export async function chatOnce(
       truncated: result.value.finishReason === 'length',
     };
   } catch (error: unknown) {
+    // Every caller shows `message`; what was thrown is a program's words, kept for diagnosis.
+    const detail = (error instanceof Error ? error.message : String(error)).slice(0, 2_000);
     return {
       kind: 'error',
-      error: { code: 'unknown', message: error instanceof Error ? error.message : String(error) },
+      error: {
+        code: 'unknown',
+        message: 'AI couldn’t finish this request. Try again.',
+        ...(detail ? { detail } : {}),
+      },
     };
   } finally {
     signal?.removeEventListener('abort', abort);

@@ -129,6 +129,21 @@ export function factCheckRequest(
 }
 
 /**
+ * A story, tale, fable, poem or other fiction. Its characters and numbers are
+ * invented on purpose, so the fact check is not run on what it asked for. "The
+ * story of the hotel" is history and "a user story" is a work item, so the
+ * definite article and those compounds do not count, and neither does
+ * non-fiction.
+ */
+const STORY_REQUEST =
+  /(?<!\b(?:the|this|that|user|success|news|cover|origin|non)[\s-]+)\b(?:fairy ?tales?|fan ?fiction|fanfic|stor(?:y|ies)|tales?|fables?|poems?|poetry|limericks?|haikus?|sonnets?|fiction|screenplays?)\b(?!\s+points?\b)|\bonce upon a time\b/iu;
+
+/** Whether the person's own words ask for a story or other fiction: their request, never the document. */
+export function asksForStory(request: string): boolean {
+  return STORY_REQUEST.test(request);
+}
+
+/**
  * Gezel's bar for refusing a document write, used here to ask first: any
  * unsourced year, number, month or quotation, or three sentences of unsourced
  * names. One stray name alone is too often a false alarm.

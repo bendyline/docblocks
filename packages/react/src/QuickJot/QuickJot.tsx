@@ -140,7 +140,10 @@ export function QuickJot({
   const [busy, setBusy] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [converting, setConverting] = useState(false);
-  /** A scrollbar's width, so the "still converting" dots wrap with the text. */
+  /**
+   * A scrollbar's width, so the "still converting" dots wrap with the text and
+   * the discard X stays clear of the scrollbar.
+   */
   const [gutter, setGutter] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -185,9 +188,9 @@ export function QuickJot({
     }
     pendingCaret.current = null;
     if (dictating) element.scrollTop = element.scrollHeight;
-    if (converting) {
-      setGutter(element.offsetWidth - element.clientWidth - 2 * element.clientLeft);
-      if (pendingOverlay.current) pendingOverlay.current.scrollTop = element.scrollTop;
+    setGutter(element.offsetWidth - element.clientWidth - 2 * element.clientLeft);
+    if (converting && pendingOverlay.current) {
+      pendingOverlay.current.scrollTop = element.scrollTop;
     }
   }, [text, dictating, converting]);
 
@@ -379,7 +382,10 @@ export function QuickJot({
         addFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      <div className="db-quick-jot-field">
+      <div
+        className={`db-quick-jot-field${text ? ' db-quick-jot-field--clearable' : ''}`}
+        style={{ '--db-quick-jot-gutter': `${gutter}px` } as CSSProperties}
+      >
         <textarea
           ref={field}
           id={`${id}-text`}
@@ -405,12 +411,7 @@ export function QuickJot({
         />
         {converting && (
           // The text again, unseen, so the dots land just after its last word.
-          <div
-            ref={pendingOverlay}
-            className="db-quick-jot-pending"
-            aria-hidden="true"
-            style={{ '--db-quick-jot-gutter': `${gutter}px` } as CSSProperties}
-          >
+          <div ref={pendingOverlay} className="db-quick-jot-pending" aria-hidden="true">
             <span className="db-quick-jot-pending-text">
               {/* The space the next phrase joins with: the dots may wrap at it. */}
               {withDictatedPhrase(text, '\u2026').slice(0, -1)}
@@ -421,6 +422,24 @@ export function QuickJot({
               <span>.</span>
             </span>
           </div>
+        )}
+        {text && (
+          // A faint X in the box's corner throws the jot away, files and all.
+          <button
+            type="button"
+            className="db-quick-jot-clear"
+            aria-label="Discard jot"
+            title="Discard jot"
+            disabled={locked}
+            onClick={() => {
+              setText('');
+              setAttachments([]);
+              setNotice(null);
+              field.current?.focus();
+            }}
+          >
+            <CloseIcon />
+          </button>
         )}
       </div>
       {attachments.length > 0 && (
@@ -453,27 +472,7 @@ export function QuickJot({
       <p className="db-quick-jot-status" id={`${id}-status`} role="status" aria-live="polite">
         {status ?? ''}
       </p>
-      {draftKey && (text || draftIssue) && (
-        <div className="db-jot-recovery">
-          <span>{draftIssue || 'Draft saved on this device'}</span>
-          {text && (
-            <button
-              type="button"
-              className="db-page-link"
-              disabled={locked}
-              aria-label="Discard jot draft"
-              onClick={() => {
-                setText('');
-                setAttachments([]);
-                setNotice(null);
-                field.current?.focus();
-              }}
-            >
-              Discard
-            </button>
-          )}
-        </div>
-      )}
+      {draftIssue && <span className="db-quick-jot-status">{draftIssue}</span>}
       {attachments.length > 0 && (
         <span className="db-quick-jot-status">Save before leaving to keep attachments.</span>
       )}

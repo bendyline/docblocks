@@ -889,6 +889,23 @@ describe('mobile AI answer content', () => {
       ['error'],
     );
   });
+  it('calls a request the wire policy refuses a DocBlocks problem, not a size or model one', async () => {
+    const f = fixture({ enabled: true });
+    let generated = false;
+    f.runtime.generate = async () => {
+      generated = true;
+      return { text: 'unreachable', stopReason: 'stop' };
+    };
+    // A request that searches nothing may not name a search.
+    const refused = { ...request, searchKnowledge: false, knowledgeQuery: 'anything' };
+    const result = await f.ai.chat(refused, () => undefined).done;
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.error.code, 'invalid-request');
+      assert.match(result.error.message, /Report issue/);
+    }
+    assert.equal(generated, false);
+  });
 });
 
 describe('mobile AI shared progress', () => {

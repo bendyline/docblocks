@@ -1,5 +1,7 @@
 import { AI_WIRE_LIMITS, type AiChatRequest, type AiModelInfo } from '@bendyline/docblocks/host';
 
+import { modelShortName } from './model-name.js';
+
 export interface DraftCapacityNotice {
   readonly message: string;
   readonly blocked: boolean;
@@ -37,7 +39,7 @@ export function draftCapacityNotice(
   return {
     blocked: false,
     message:
-      `This request may exceed ${model.label}'s reported ${capacity.toLocaleString()}-token context. ` +
+      `This request may exceed ${modelShortName(model.label)}'s reported ${capacity.toLocaleString()}-token context. ` +
       'Input, thinking, and the draft share that space. This is a size estimate, not an exact token count; local runtime limits may be smaller. ' +
       'For a complete result, use a smaller selection or choose a model with more context in Settings.',
   };

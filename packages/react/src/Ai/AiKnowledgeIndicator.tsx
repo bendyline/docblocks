@@ -148,8 +148,9 @@ export function AiFactsIndicator({ check }: { check: AiFactCheck | null }) {
           Details found in sources
         </summary>
         <p>
-          Every name, date, number and quotation in the draft appears in your document, your
-          instructions or the reference passages. The check cannot tell whether a source is right.
+          Every name, date, figure and quotation the draft states as fact appears in your document,
+          your instructions or the reference passages. The check cannot tell whether a source is
+          right.
         </p>
       </details>
     );

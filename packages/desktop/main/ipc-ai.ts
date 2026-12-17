@@ -21,6 +21,8 @@ import {
   parseAiImagePreferencesPatch,
   parseAiImageRequest,
   parseAiKnowledgeAction,
+  parseAiKnowledgeQuery,
+  parseAiKnowledgeArticleRequest,
   parseAiPreferencesPatch,
   parseAiTurnRequest,
   parseAiTurnToolResult,
@@ -36,6 +38,7 @@ import type {
 
 import { registerTrustedIpcHandler } from './ipc-authority.js';
 import { OwnerOnlyFileCredentialStore } from './ai/ai-credentials.js';
+import { refusedRequest } from './ai/ai-errors.js';
 import { createSettingsAiPreferenceStore } from './ai/ai-preferences.js';
 import { AiImageService } from './ai/ai-image-service.js';
 import { AiService } from './ai/ai-service.js';
@@ -101,6 +104,19 @@ export function createAiImageService(service: AiService): AiImageService {
 
 function streamKey(ownerId: number, requestId: string): string {
   return `${ownerId}:${requestId}`;
+}
+
+/** End a stream that never started with the refusal, on the channel its caller listens to. */
+function refuse(
+  sender: WebContents,
+  channel: 'ai:chat:event' | 'ai:turn:event',
+  requestId: string,
+  refusal: ReturnType<typeof refusedRequest>,
+): void {
+  console.warn(refusal.log);
+  if (!sender.isDestroyed()) {
+    sender.send(channel, { requestId, event: { kind: 'error', error: refusal.error } });
+  }
 }
 
 function parseRequestId(value: unknown): string {
@@ -207,6 +223,24 @@ export function registerAiIpc(service: AiService, images: AiImageService | null 
     watch(event.sender);
     return service.knowledgeState(`${event.sender.id}:knowledge`);
   });
+  registerTrustedIpcHandler('ai:knowledge:find', 1, (event, value: unknown) => {
+    const query = parseAiKnowledgeQuery(value);
+    if (query === null) throw new Error('Invalid knowledge query');
+    watch(event.sender);
+    return service.findKnowledge(`${event.sender.id}:knowledge`, query);
+  });
+  registerTrustedIpcHandler('ai:knowledge:search', 1, (event, value: unknown) => {
+    const query = parseAiKnowledgeQuery(value);
+    if (query === null) throw new Error('Invalid knowledge query');
+    watch(event.sender);
+    return service.searchArticles(`${event.sender.id}:knowledge`, query);
+  });
+  registerTrustedIpcHandler('ai:knowledge:read', 1, (event, value: unknown) => {
+    const request = parseAiKnowledgeArticleRequest(value);
+    if (!request) throw new Error('Invalid knowledge article request');
+    watch(event.sender);
+    return service.readArticle(`${event.sender.id}:knowledge`, request);
+  });
   registerTrustedIpcHandler('ai:knowledge:update', 1, (event, value: unknown) => {
     const action = parseAiKnowledgeAction(value);
     if (!action) throw new Error('Invalid knowledge catalog action');
@@ -220,7 +254,10 @@ export function registerAiIpc(service: AiService, images: AiImageService | null 
     (event, requestIdValue: unknown, requestValue: unknown): void => {
       const requestId = parseRequestId(requestIdValue);
       const request = parseAiChatRequest(requestValue);
-      if (!request) throw new Error('Invalid AI chat request');
+      if (!request) {
+        refuse(event.sender, 'ai:chat:event', requestId, refusedRequest('chat', requestValue));
+        return;
+      }
 
       const sender = event.sender;
       const ownerId = sender.id;
@@ -256,7 +293,10 @@ export function registerAiIpc(service: AiService, images: AiImageService | null 
     (event, requestIdValue: unknown, requestValue: unknown): void => {
       const requestId = parseRequestId(requestIdValue);
       const request = parseAiTurnRequest(requestValue);
-      if (!request) throw new Error('Invalid AI turn request');
+      if (!request) {
+        refuse(event.sender, 'ai:turn:event', requestId, refusedRequest('turn', requestValue));
+        return;
+      }
 
       const sender = event.sender;
       const ownerId = sender.id;

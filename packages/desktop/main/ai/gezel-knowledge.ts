@@ -1,5 +1,6 @@
 import type { GezelApp, ChatMessage } from '@bendyline/gezel-app-sdk';
 import {
+  AI_KNOWLEDGE_ARTICLE_LIMITS,
   AI_WIRE_LIMITS,
   WORKSPACE_KNOWLEDGE_CATALOG_ID,
   WORKSPACE_KNOWLEDGE_NAME,
@@ -10,6 +11,9 @@ import type {
   AiChatKnowledge,
   AiChatMessage,
   AiKnowledgeAction,
+  AiKnowledgeArticle,
+  AiKnowledgeArticlePage,
+  AiKnowledgeArticleRequest,
   AiWorkspacePassage,
 } from '@bendyline/docblocks/host';
 
@@ -195,5 +199,82 @@ export async function withGezelKnowledge(
       names,
       context.status === 'used' || snapshot?.enabled === true || workspace !== undefined,
     ),
+  };
+}
+
+/**
+ * The article calls of a Gezel app SDK that has them. An SDK from before them
+ * has neither, and Ask then offers no articles to choose from, only the
+ * passages a request is given.
+ */
+interface GezelArticleClient {
+  articles(
+    input: { query: string; maxResults: number },
+    opts: { signal: AbortSignal },
+  ): Promise<{
+    articles: Array<{ uri: string; catalogId: string; title: string; description: string | null }>;
+  }>;
+  article(
+    input: { uri: string; offset?: number; maxCharacters: number },
+    opts: { signal: AbortSignal },
+  ): Promise<{
+    uri: string;
+    catalogId: string;
+    title: string;
+    text: string;
+    offset: number;
+    nextOffset: number | null;
+    totalCharacters: number;
+  }>;
+}
+
+/** The SDK's article calls, or null where it predates them. */
+export function gezelArticleClient(app: GezelApp): GezelArticleClient | null {
+  const knowledge = app.knowledge as unknown as Partial<GezelArticleClient> | undefined;
+  return typeof knowledge?.articles === 'function' && typeof knowledge.article === 'function'
+    ? (knowledge as GezelArticleClient)
+    : null;
+}
+
+/** Articles in enabled catalogs for `query`, best first, each named with its catalog. */
+export async function searchGezelArticles(
+  app: GezelApp,
+  client: GezelArticleClient,
+  query: string,
+  signal: AbortSignal,
+): Promise<AiKnowledgeArticle[]> {
+  const { articles } = await client.articles(
+    { query, maxResults: AI_KNOWLEDGE_ARTICLE_LIMITS.articles },
+    { signal },
+  );
+  const snapshot = await catalogSnapshot(
+    app,
+    signal,
+    articles.map((article) => article.catalogId),
+  );
+  return articles.map((article) => ({
+    uri: article.uri,
+    catalogId: article.catalogId,
+    catalogName: snapshot?.names.get(article.catalogId) ?? article.catalogId,
+    title: article.title,
+    description: article.description,
+  }));
+}
+
+/** One page of an article from an enabled catalog. */
+export async function readGezelArticle(
+  client: GezelArticleClient,
+  request: AiKnowledgeArticleRequest,
+  signal: AbortSignal,
+): Promise<AiKnowledgeArticlePage> {
+  const page = await client.article(request, { signal });
+  return {
+    uri: page.uri,
+    catalogId: page.catalogId,
+    title: page.title,
+    text: page.text,
+    offset: page.offset,
+    nextOffset: page.nextOffset,
+    totalCharacters: page.totalCharacters,
   };
 }

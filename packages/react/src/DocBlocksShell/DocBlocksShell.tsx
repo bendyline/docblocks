@@ -99,6 +99,7 @@ import {
 } from '@bendyline/docblocks/host';
 import type {
   AiChatRequest,
+  AiKnowledgeArticleRequest,
   AiWorkspacePassage,
   ElectronWorkspaceInfo,
   OpenRequest,
@@ -2026,9 +2027,9 @@ export function DocBlocksShell({
   );
   const workspaceIndexRef = useRef(workspaceIndex.index);
   workspaceIndexRef.current = workspaceIndex.index;
-  // The person's say over whether AI requests may carry this workspace's
-  // notes. Ask's tools need only this; passages found by meaning also need
-  // that search.
+  // The person's say over whether AI actions may carry passages from this
+  // workspace's notes, which also needs search by meaning. Ask does not
+  // consult it: it always works in the open workspace.
   const workspaceAiAllowed = workspaceGroundingEnabled(
     groundingChoices,
     activeWorkspaceId,
@@ -6333,8 +6334,8 @@ export function DocBlocksShell({
   }, [workspaceTasks.items, otherWorkspaces, activeWorkspaceId, activeWorkspaceDescriptor?.name]);
   // Ask is limited to the active workspace, even when reminders span several.
   const askFactsRef = useRef<() => string | null>(() => null);
-  askFactsRef.current = () =>
-    workspaceAiAllowed ? taskFacts(workspaceTasks.items, today, reminderWorkspaceNames) : null;
+  // Ask always works in the open workspace, its tasks included.
+  askFactsRef.current = () => taskFacts(workspaceTasks.items, today, reminderWorkspaceNames);
   const askFacts = useCallback(() => askFactsRef.current(), []);
   // What Ask suggests after an answer is carried out through the page actions,
   // so a suggested task lands where a typed one would.
@@ -7110,12 +7111,13 @@ export function DocBlocksShell({
   useEffect(() => {
     if (aiPanel === 'ask') ensureWorkspaceIndex();
   }, [aiPanel, ensureWorkspaceIndex]);
+  // Ask always works in the open workspace: its own setting is not consulted.
+  // Passages found by meaning still need that search.
+  const askSemantic = semanticSearchAvailable && semanticSearchEnabled;
   const askFindPassages = useCallback(
     (question: string) =>
-      // Only where the person lets AI answers use this workspace, as for every
-      // other AI action: the panel's notice says so and offers the switch.
       activeWorkspaceId &&
-      workspaceGrounding &&
+      askSemantic &&
       workspaceIndexRef.current?.workspaceId === activeWorkspaceId
         ? findWorkspacePassages(workspaceIndexRef.current, activeWorkspaceId, question, {
             exclude: chatPathsRef.current(),
@@ -7123,7 +7125,7 @@ export function DocBlocksShell({
             deadlineMs: 4_000,
           })
         : Promise.resolve([]),
-    [activeWorkspaceId, workspaceGrounding],
+    [activeWorkspaceId, askSemantic],
   );
   // Where the host and the chosen model can run a turn with tools, the model
   // reads the workspace for itself and proposes changes (`Ai/ask-turn.ts`).
@@ -7136,7 +7138,7 @@ export function DocBlocksShell({
   const askWorkspaceRef = useRef<() => AskWorkspace | null>(() => null);
   askWorkspaceRef.current = () => {
     const index = workspaceIndexRef.current;
-    if (!workspaceAiAllowed || !activeWorkspaceId || !taskGateway || !index) return null;
+    if (!activeWorkspaceId || !taskGateway || !index) return null;
     // Between workspaces the index can still be the last one's.
     if (index.workspaceId !== activeWorkspaceId) return null;
     return createIndexAskWorkspace({
@@ -7146,7 +7148,7 @@ export function DocBlocksShell({
       read: (path) => taskGateway.read(path).catch(() => null),
       excluded: chatPathsRef.current,
       tasks: askFacts,
-      semantic: workspaceGrounding,
+      semantic: askSemantic,
     });
   };
   const askContextRef = useRef<() => AskTurnFacts>(() => ({ today }));
@@ -7155,6 +7157,9 @@ export function DocBlocksShell({
     // Only a note the model could read: an open image or data file is not one.
     return { today, openNote: open && /\.(?:md|markdown|mdown)$/iu.test(open) ? open : null };
   };
+  // A turn's request names no knowledge query, so the catalogs are searched
+  // first and what they hold goes in with the question.
+  const askCatalogs = hostAi?.knowledge;
   const askTools = useMemo<AskTools | undefined>(
     () =>
       askRunTurn && askToolTurns
@@ -7162,9 +7167,30 @@ export function DocBlocksShell({
             ai: { runTurn: askRunTurn },
             workspace: () => askWorkspaceRef.current(),
             context: () => askContextRef.current(),
+            ...(askCatalogs?.find
+              ? {
+                  knowledge: async (question: string) => {
+                    const found = await askCatalogs.find?.(question);
+                    return found?.ok ? found.value : null;
+                  },
+                }
+              : {}),
+            // The catalogs' articles, for the model to choose what to read.
+            ...(askCatalogs?.search && askCatalogs.read
+              ? {
+                  articles: async (query: string) => {
+                    const listed = await askCatalogs.search?.(query);
+                    return listed?.ok ? listed.value : null;
+                  },
+                  readArticle: async (request: AiKnowledgeArticleRequest) => {
+                    const page = await askCatalogs.read?.(request);
+                    return page?.ok ? page.value : null;
+                  },
+                }
+              : {}),
           }
         : undefined,
-    [askRunTurn, askToolTurns],
+    [askRunTurn, askToolTurns, askCatalogs],
   );
   const handleOpenCitedNote = useCallback(
     (reference: WorkspacePassageReference, passage: string) => {
@@ -7387,43 +7413,17 @@ export function DocBlocksShell({
   const askModel = hostSemanticSearch.status;
   const askIdentity = JSON.stringify([
     activeWorkspaceId,
-    workspaceAiAllowed,
-    workspaceGrounding,
+    askSemantic,
     aiStatus?.kind === 'ready'
       ? [aiStatus.provider.mode, aiStatus.provider.name, aiStatus.model?.id, aiStatus.model?.local]
       : null,
   ]);
   const liveAskIdentity = useRef(askIdentity);
   liveAskIdentity.current = askIdentity;
-  const notePath = askContextRef.current().openNote;
   const askAccess: AskAccess = {
     status: aiStatus,
     workspaceId: activeWorkspaceId,
     workspaceName: activeWorkspaceDescriptor?.name ?? 'Workspace',
-    allowed: workspaceAiAllowed,
-    note:
-      notePath &&
-      activeWorkspaceId &&
-      editorGenerationSettled &&
-      !selectedOutsideIn &&
-      !selectedImage
-        ? {
-            path: notePath,
-            snapshot: () => {
-              const snapshot = documentSession.getSnapshot();
-              if (
-                snapshot.generation !== editorGeneration ||
-                askContextRef.current().openNote !== notePath
-              )
-                return null;
-              return {
-                path: notePath,
-                catalogId: workspaceCatalogId(activeWorkspaceId),
-                text: snapshot.content,
-              };
-            },
-          }
-        : null,
     chatFolder: askChatStoreRef.current
       ? (kindFoldersOf(workspaceTasks.kindFolders, 'chats')[0]?.path ?? 'Chats')
       : null,
@@ -7431,49 +7431,35 @@ export function DocBlocksShell({
     newDocument: handleNewFile,
     current: () => liveAskIdentity.current === askIdentity,
   };
-  // With tools the model searches by words where meaning is not ready, so the
-  // only thing that can keep it out of the workspace is the person's switch.
-  const askNotice: AskNotice | null =
-    activeWorkspaceId && !workspaceAiAllowed
+  // With tools the model reads the workspace itself, searching by words where
+  // meaning is not ready: it waits only for the workspace's index, briefly.
+  // Without tools, answers draw on passages found by meaning, and come from the
+  // AI alone while that search is off or not ready.
+  const askNotice: AskNotice | null = askTools
+    ? activeWorkspaceId &&
+      (!workspaceIndex.index || workspaceIndex.index.workspaceId !== activeWorkspaceId)
+      ? { kind: 'not-ready', message: 'Preparing this workspace for Ask…', wait: true }
+      : null
+    : !semanticSearchAvailable
       ? {
-          kind: 'grounding-off',
-          remote: aiProviderRemote,
-          reads: !!askTools,
-          onAllow: () => handleWorkspaceGroundingChange(true),
+          kind: 'not-ready',
+          message:
+            'Workspace search is unavailable on this device, so answers come from the AI alone.',
         }
-      : askTools
-        ? !workspaceIndex.index || workspaceIndex.index.workspaceId !== activeWorkspaceId
+      : !semanticSearchEnabled
+        ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
+        : askModel && askModel.state !== 'ready'
           ? {
               kind: 'not-ready',
               message:
-                'Preparing workspace search. Chat only and an open note work without search.',
+                askModel.state === 'downloading'
+                  ? 'The search model is downloading. Until it is ready, answers come from the AI alone.'
+                  : askModel.state === 'download-required'
+                    ? 'Answers draw on notes found by meaning, which needs the search model on this device.'
+                    : 'Search by meaning is unavailable, so answers come from the AI alone.',
+              onOpenSettings: openSearchSettings,
             }
-          : null
-        : !semanticSearchAvailable
-          ? {
-              kind: 'not-ready',
-              message: 'Workspace search is unavailable. Choose Chat only or open a note.',
-            }
-          : !semanticSearchEnabled
-            ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
-            : askModel && askModel.state !== 'ready'
-              ? {
-                  kind: 'not-ready',
-                  message:
-                    askModel.state === 'downloading'
-                      ? 'The search model is downloading. You can still use Chat only or an open note.'
-                      : askModel.state === 'download-required'
-                        ? 'Answers come from notes found by meaning, which needs the search model on this device.'
-                        : 'Search by meaning is unavailable. You can still use Chat only or an open note.',
-                  onOpenSettings: openSearchSettings,
-                }
-              : !workspaceGrounding
-                ? {
-                    kind: 'grounding-off',
-                    remote: aiProviderRemote,
-                    onAllow: () => handleWorkspaceGroundingChange(true),
-                  }
-                : null;
+          : null;
   const askProgress = workspaceIndex.semantic;
   // How far meaning search has got matters only where it is all Ask has.
   const askCoverage =
@@ -9292,7 +9278,6 @@ export function DocBlocksShell({
                                 enabled: workspaceAiAllowed,
                                 onChange: handleWorkspaceGroundingChange,
                                 remote: aiProviderRemote,
-                                reads: askTools !== undefined,
                               },
                             }
                           : {}),

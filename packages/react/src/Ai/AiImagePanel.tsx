@@ -30,6 +30,7 @@ import {
   useImageAccess,
 } from './ai-image-access.js';
 import { imageAltText, imageMarkdown, saveGeneratedImage } from './insert-generated-image.js';
+import { modelShortName } from './model-name.js';
 
 export interface AiImagePanelProps {
   ai: DocBlocksHostAiAPI;
@@ -254,8 +255,10 @@ export function AiImagePanel({ ai, onClose }: AiImagePanelProps) {
   };
 
   const blocked = imageAccessSentence(access);
-  const modelLabel = (id: string | null) =>
-    (models ?? []).find((entry) => entry.id === id)?.label ?? 'the image model';
+  const modelLabel = (id: string | null) => {
+    const label = (models ?? []).find((entry) => entry.id === id)?.label;
+    return label ? modelShortName(label) : 'the image model';
+  };
 
   return (
     <aside className="db-ai-review-panel db-ai-image-panel" aria-label="Generate image">

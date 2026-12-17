@@ -15,6 +15,8 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   move_note: 'move a note',
   add_task: 'add a task',
   add_journal_entry: 'add to your journal',
+  read_reference: 'read a reference article',
+  search_references: 'search your knowledge catalogs',
 };
 
 /** One step in words a person reads: what was looked at, never how. */
@@ -35,6 +37,12 @@ export function stepLabel(step: AskStep): string {
       return step.folder ? `Looked in ${step.folder}` : 'Looked through your folders';
     case 'tasks':
       return 'Checked your tasks';
+    case 'reference':
+      return `Read ${step.title} in ${step.catalog}${step.continued ? ', further on' : ''}`;
+    case 'references':
+      return `Searched your catalogs for “${step.query}” (${
+        step.hits === 0 ? 'nothing found' : `${step.hits} found`
+      })`;
     case 'staged':
       return 'Proposed a change';
     case 'failed':
@@ -45,9 +53,17 @@ export function stepLabel(step: AskStep): string {
 /** A turn's steps in one line, for when the answer has landed. */
 export function stepsSummary(steps: readonly AskStep[]): string {
   const notes = new Set(steps.flatMap((step) => (step.kind === 'read' ? [step.path] : [])));
-  const searches = steps.filter((step) => step.kind === 'search').length;
+  const searches = steps.filter(
+    (step) => step.kind === 'search' || step.kind === 'references',
+  ).length;
+  const articles = new Set(
+    steps.flatMap((step) => (step.kind === 'reference' ? [step.title] : [])),
+  );
   const parts = [
     ...(notes.size > 0 ? [`read ${notes.size} ${notes.size === 1 ? 'note' : 'notes'}`] : []),
+    ...(articles.size > 0
+      ? [`read ${articles.size} ${articles.size === 1 ? 'article' : 'articles'}`]
+      : []),
     ...(searches > 0 ? [`searched ${searches === 1 ? 'once' : `${searches} times`}`] : []),
   ];
   if (parts.length === 0) return `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`;

@@ -123,6 +123,26 @@ describe('what Ask says it did', () => {
     expect(stepsSummary([{ kind: 'tasks' }])).to.equal('1 step');
   });
 
+  it('says which catalog articles were read and what the catalogs were searched for', () => {
+    const article = {
+      kind: 'reference' as const,
+      title: 'Yakima, Washington',
+      catalog: 'Pacific Northwest',
+      continued: false,
+      more: true,
+    };
+    expect(stepLabel(article)).to.equal('Read Yakima, Washington in Pacific Northwest');
+    expect(stepLabel({ ...article, continued: true })).to.equal(
+      'Read Yakima, Washington in Pacific Northwest, further on',
+    );
+    const search = { kind: 'references' as const, query: 'Yakima War', hits: 4 };
+    expect(stepLabel(search)).to.equal('Searched your catalogs for “Yakima War” (4 found)');
+    // Two parts of one article are one article read.
+    expect(stepsSummary([search, article, { ...article, continued: true }])).to.equal(
+      'Read 1 article, searched once',
+    );
+  });
+
   it('says a step failed in words, never by its tool name', () => {
     expect(stepLabel({ kind: 'failed', tool: 'edit_note', message: 'no match' })).to.equal(
       'Could not change a note',

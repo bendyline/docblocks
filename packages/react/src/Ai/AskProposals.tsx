@@ -17,7 +17,7 @@ import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 
 import { AskDraft, type DraftReview } from './AskDraft.js';
 import { validDraft, type DraftRevision } from './ask-draft.js';
-import { askProblem } from './ask-access.js';
+import { ASK_FAILED, askProblem } from './ask-access.js';
 import { chatOnce, TRY_AGAIN } from './chat-once.js';
 import {
   actionsRequest,
@@ -134,7 +134,7 @@ export function TurnProposalsBlock({
     const current = store.getSnapshot().turns.get(turn.id);
     if (current?.status !== 'thinking' || current.controller !== controller) return;
     if (!outcome) {
-      store.set(turn.id, { status: 'error', message: askProblem('unknown') });
+      store.set(turn.id, { status: 'error', message: ASK_FAILED });
       return;
     }
     if (outcome.kind === 'cancelled') {
@@ -142,7 +142,7 @@ export function TurnProposalsBlock({
       return;
     }
     if (outcome.kind === 'error') {
-      store.set(turn.id, { status: 'error', message: askProblem(outcome.error.code) });
+      store.set(turn.id, { status: 'error', message: askProblem(outcome.error) });
       return;
     }
     const proposed = parseProposedActions(outcome.text);

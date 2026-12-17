@@ -527,6 +527,45 @@ describe('Gezel connector against the app SDK', () => {
     expect(body.messages[1]).to.deep.equal({ role: 'user', content: 'Explain science.' });
   });
 
+  // A turn with tools names no knowledge query, so Ask searches the catalogs
+  // first; a Spokane note came out of general knowledge with the Pacific
+  // Northwest catalog installed and enabled.
+  it('finds catalog passages for a turn through the same SDK retrieval, without a completion', async () => {
+    const daemon = new FakeDaemon();
+    daemon.validToken = 'kept-token';
+    daemon.knowledgePassages = [
+      {
+        uri: 'knowledge://wiki/pnw/spokane',
+        title: 'Spokane',
+        text: 'Spokane is the largest city in eastern Washington.',
+        catalogId: 'pnw',
+        version: '1',
+      },
+    ];
+    const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
+      interactive: false,
+    });
+    const found = await connection.findKnowledge?.(
+      'Can you create a document about Spokane?',
+      new AbortController().signal,
+    );
+    expect(found).to.deep.equal({
+      outcome: 'used',
+      sources: [{ catalogId: 'pnw', name: 'pnw', titles: ['Spokane'] }],
+      evidence: [
+        {
+          title: 'Spokane',
+          catalogId: 'pnw',
+          text: 'Spokane is the largest city in eastern Washington.',
+          uri: 'knowledge://wiki/pnw/spokane',
+        },
+      ],
+    });
+    const retrieval = daemon.requests.find((entry) => entry.path === '/v1/knowledge/retrieve');
+    expect(retrieval?.body).to.include({ query: 'Can you create a document about Spokane?' });
+    expect(daemon.requests.some((entry) => entry.path === '/v1/chat/completions')).to.equal(false);
+  });
+
   it('searches no catalog for a request that opts out of knowledge', async () => {
     const daemon = new FakeDaemon();
     daemon.validToken = 'kept-token';

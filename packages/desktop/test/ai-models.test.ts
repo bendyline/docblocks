@@ -1,12 +1,14 @@
 import { expect } from 'chai';
 import {
   AI_WIRE_LIMITS,
+  parseAiChatEvent,
   parseAiModelDownloadInfoList,
   parseAiModelInfoList,
+  parseAiTurnEvent,
 } from '@bendyline/docblocks/host';
 
 import { selectModel, toAiModelDownloadList, toAiModelList } from '../main/ai/ai-models.js';
-import { aiError, AiHostError, toAiError } from '../main/ai/ai-errors.js';
+import { aiError, AiHostError, refusedRequest, toAiError } from '../main/ai/ai-errors.js';
 
 describe('desktop AI model listing', () => {
   it('labels gezels and provider models, and marks the fallback as default', () => {
@@ -297,6 +299,47 @@ describe('desktop AI model listing', () => {
   });
 });
 
+describe('desktop AI request refusals', () => {
+  // The request Chat only sent before it stopped naming a search it had turned off.
+  const refused = {
+    messages: [
+      { role: 'system', content: 'You are a helpful assistant.' },
+      { role: 'user', content: 'my private question' },
+    ],
+    purpose: 'chat',
+    knowledgeQuery: 'my private question',
+    knowledgeCitations: true,
+    searchKnowledge: false,
+  };
+
+  it('says the app is at fault and how to report it, in a code the renderer can act on', () => {
+    const { error } = refusedRequest('chat', refused);
+    expect(error.code).to.equal('invalid-request');
+    expect(error.message).to.contain('problem in DocBlocks').and.contain('Report issue');
+    expect(error.message).not.to.match(/wire|policy|schema|field/iu);
+  });
+
+  it('crosses to the renderer as an error event on either stream', () => {
+    const { error } = refusedRequest('turn', refused);
+    expect(parseAiChatEvent({ kind: 'error', error })).to.deep.equal({ kind: 'error', error });
+    expect(parseAiTurnEvent({ kind: 'error', error })).to.deep.equal({ kind: 'error', error });
+  });
+
+  it('logs the shape that was refused and none of its text', () => {
+    const { log } = refusedRequest('chat', refused);
+    expect(log).to.equal(
+      '[ai] refused a chat request the wire policy does not accept ' +
+        '(knowledgeCitations=true, knowledgeQuery, messages[2], purpose, searchKnowledge=false)',
+    );
+    expect(log).not.to.contain('private');
+    expect(refusedRequest('turn', null).log).to.contain('(object)');
+    expect(refusedRequest('turn', 'x').log).to.contain('(string)');
+    const many = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`k${i}\n`, i]));
+    expect(refusedRequest('turn', many).log.split(',').length).to.equal(24);
+    expect(refusedRequest('turn', many).log).not.to.contain('\n');
+  });
+});
+
 describe('desktop AI error mapping', () => {
   const codeOf = (error: unknown) => toAiError(error).code;
   const sdk = (code: string, status?: number) =>
@@ -337,7 +380,9 @@ describe('desktop AI error mapping', () => {
 
   it('shows the user a written sentence and keeps the provider text as detail', () => {
     const error = toAiError(sdk('user_denied'));
-    expect(error.message).to.equal('The AI connection was declined.');
+    expect(error.message).to.equal(
+      'The AI connection was declined. Connect again in Settings to use AI.',
+    );
     expect(error.detail).to.equal('provider: user_denied');
     expect(toAiError(new AiHostError('timeout', 'AI stopped responding.'))).to.deep.equal({
       code: 'timeout',
@@ -346,7 +391,8 @@ describe('desktop AI error mapping', () => {
   });
 
   it('gives an unrecognized failure a short clue, code first, and keeps the whole text as detail', () => {
-    const unknown = 'AI could not complete this request.';
+    const unknown =
+      'AI could not complete this request. Try again, or choose another model in Settings.';
     const crash = sdk('engine_exited', 500);
     crash.message = 'llama-server exited with code 3221225781 before it was ready';
     const error = toAiError(crash);
@@ -372,7 +418,8 @@ describe('desktop AI error mapping', () => {
   });
 
   it("skips Gezel's catch-all provider_error so the clue is the engine's reason", () => {
-    const unknown = 'AI could not complete this request.';
+    const unknown =
+      'AI could not complete this request. Try again, or choose another model in Settings.';
     // Before the stream: HTTP 500 carrying the capacity broker's sentence.
     const memory = sdk('provider_error', 500);
     memory.message = 'There is not enough memory to run this model right now.';

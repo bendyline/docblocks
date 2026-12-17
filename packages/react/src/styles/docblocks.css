@@ -9122,17 +9122,6 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 .db-ask-access > button {
   margin: 4px 6px 4px 0;
 }
-.db-ask-access label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-weight: 600;
-}
-.db-ask-access select {
-  flex: 1;
-  min-width: 0;
-  max-width: 100%;
-}
 .db-ask-access p {
   margin: 4px 0;
   color: var(--db-text-muted);
@@ -9140,7 +9129,6 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 .db-ask-access .db-ai-ask-notice {
   margin: 4px 0;
 }
-.db-ask-access select,
 .db-ai-proposal-preview input,
 .db-ai-proposal-preview textarea {
   box-sizing: border-box;
@@ -9293,18 +9281,25 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   display: flex;
   flex-basis: 100%;
   flex-direction: column;
-  gap: 6px;
-  margin: 0;
+  gap: 12px;
+  margin: 4px 0 0;
   padding: 0;
   list-style: none;
 }
 
+/* A card of its own: a surface a step off the panel's, toward the text colour
+   (lighter on a dark theme, deeper on a light one), with a firm edge, so each
+   proposal reads as one thing to accept and not as more of the answer. Its
+   title is the card's header and its buttons the footer. */
 .db-ai-proposal {
+  --db-proposal-pad-y: 10px;
+  --db-proposal-pad-x: 12px;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--db-border);
-  border-radius: 6px;
-  background: var(--db-bg-raised);
+  padding: var(--db-proposal-pad-y) var(--db-proposal-pad-x);
+  border: 1px solid var(--db-border-strong);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--db-bg-raised), var(--db-text) 6%);
+  box-shadow: 0 1px 3px var(--db-shadow);
 }
 
 /* A change to an existing document carries the accent edge, so it never reads as a new one. */
@@ -9314,10 +9309,15 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 
 .db-ai-proposal[data-state='skipped'] {
   opacity: 0.6;
+  box-shadow: none;
 }
 
 .db-ai-proposal-what {
-  margin: 0;
+  margin: calc(-1 * var(--db-proposal-pad-y)) calc(-1 * var(--db-proposal-pad-x)) 8px;
+  padding: 8px var(--db-proposal-pad-x);
+  border-bottom: 1px solid var(--db-border-strong);
+  color: var(--db-text);
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -9327,12 +9327,13 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   font-size: 12px;
 }
 
+/* The note as it would be written, on the editor's page colour. */
 .db-ask-draft-body {
   margin: 8px 0;
   padding: 12px;
   border: 1px solid var(--db-border);
   border-radius: 6px;
-  background: var(--db-bg-raised);
+  background: var(--db-bg);
   color: var(--db-text);
   font: 14px/1.45 var(--db-ui-font);
   white-space: pre-wrap;
@@ -9358,7 +9359,15 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  margin: 10px calc(-1 * var(--db-proposal-pad-x)) calc(-1 * var(--db-proposal-pad-y));
+  padding: 8px var(--db-proposal-pad-x);
+  border-top: 1px solid var(--db-border);
+}
+
+/* A settled card with nothing left to show between: the header's rule divides it. */
+.db-ai-proposal-what + .db-ai-proposal-actions {
+  margin-top: -8px;
+  border-top: 0;
 }
 
 .db-ai-proposal-actions .db-ai-note {
@@ -12592,12 +12601,20 @@ button.db-git-file-row:hover {
 
 .db-quick-jot-field {
   position: relative;
+  /* The text's right inset. With the discard X in the corner it widens so the
+     text wraps short of the X's hit area: 4px + the 20px X, less the 1px
+     border, plus however far the touch-sized hit area reaches past the X. */
+  --db-quick-jot-inline-end: 8px;
+}
+
+.db-quick-jot-field--clearable {
+  --db-quick-jot-inline-end: calc(23px + (var(--db-target-min) - 20px) / 2);
 }
 
 .db-quick-jot-input,
 .db-quick-jot-pending {
   box-sizing: border-box;
-  padding: 5px 8px;
+  padding: 5px var(--db-quick-jot-inline-end) 5px 8px;
   border: 1px solid var(--db-input-border);
   font-family: inherit;
   font-size: var(--db-input-font-size);
@@ -12724,6 +12741,44 @@ button.db-git-file-row:hover {
   outline-offset: 1px;
 }
 
+/* A faint X in the box's top-right corner that throws the jot away. It sits
+   level with the first line, and left of a scrollbar when there is one. */
+.db-quick-jot-clear {
+  position: absolute;
+  top: 5px;
+  right: calc(4px + var(--db-quick-jot-gutter, 0px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  color: var(--db-text-muted);
+  font-size: 12px;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.db-quick-jot-clear:hover:not(:disabled) {
+  background: var(--db-bg-hover);
+  color: var(--db-text-secondary);
+  opacity: 1;
+}
+
+.db-quick-jot-clear:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.db-quick-jot-clear:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
 .db-quick-jot-status {
   margin: 0;
   color: var(--db-text-muted);
@@ -12736,7 +12791,7 @@ button.db-git-file-row:hover {
 .db-quick-jot-pending {
   position: absolute;
   inset: 0;
-  padding-right: calc(8px + var(--db-quick-jot-gutter, 0px));
+  padding-right: calc(var(--db-quick-jot-inline-end) + var(--db-quick-jot-gutter, 0px));
   border-color: transparent;
   overflow: hidden;
   white-space: pre-wrap;
@@ -12844,13 +12899,15 @@ button.db-git-file-row:hover {
 
 /* The explorer buttons' trick: a touch-sized hit area around a small glyph. */
 .db-quick-jot-btn::after,
-.db-quick-jot-remove::after {
+.db-quick-jot-remove::after,
+.db-quick-jot-clear::after {
   content: '';
   position: absolute;
   inset: calc((var(--db-control-size) - var(--db-target-min)) / 2);
 }
 
-.db-quick-jot-remove::after {
+.db-quick-jot-remove::after,
+.db-quick-jot-clear::after {
   inset: calc((20px - var(--db-target-min)) / 2);
 }
 
@@ -14415,24 +14472,17 @@ canvas.db-auto-video-player {
   }
 }
 
-.db-copy-notice,
-.db-jot-recovery {
+.db-copy-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
-  color: var(--db-text);
-  font-size: 13px;
-}
-.db-copy-notice {
   padding: 6px 12px;
   background: var(--db-bg);
   border-bottom: 1px solid var(--db-border);
-}
-.db-jot-recovery {
-  font-size: 12px;
-  color: var(--db-text-muted);
+  color: var(--db-text);
+  font-size: 13px;
 }
 
 .db-home-results {

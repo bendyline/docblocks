@@ -170,7 +170,13 @@ describe('AiAskPanel', () => {
     });
     expect([settings, manual, calls]).to.deep.equal([1, 1, 0]);
     const provider = { name: 'Gezel', version: null, mode: 'hosted' as const };
-    const model = { id: 'm', label: 'Writer', isDefault: true, local: true, contextWindow: 4096 };
+    const model = {
+      id: 'm',
+      label: 'Writer (26B-A3B, NVFP4)',
+      isDefault: true,
+      local: true,
+      contextWindow: 4096,
+    };
     const ready = { kind: 'ready' as const, provider, model, activeRequests: 0 };
     for (const availability of ['downloading', 'download-required', 'unavailable'] as const) {
       await mount(ai, null, undefined, undefined, {
@@ -185,8 +191,10 @@ describe('AiAskPanel', () => {
     });
     expect(host.textContent)
       .to.contain('Local AI')
+      .and.contain('· Writer')
       .and.contain('School / Chats')
-      .and.not.contain('Gezel');
+      .and.not.contain('Gezel')
+      .and.not.contain('26B-A3B');
     expect(field().disabled).to.equal(false);
     await ask('Make a lesson');
     expect(host.textContent).not.to.contain('FoundationModels');
@@ -242,7 +250,7 @@ describe('AiAskPanel', () => {
     expect(button('Do it')?.disabled).to.equal(true);
     await edit('Print 12 copies.');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 360)));
-    expect(checked).to.include('Lesson\nPrint 12 copies.');
+    expect(checked).to.include('# Lesson\nPrint 12 copies.');
     const save = button('Do it')!;
     await act(async () => {
       save.click();
@@ -255,6 +263,35 @@ describe('AiAskPanel', () => {
     expect(writes).to.deep.equal([
       { kind: 'create-note', title: 'Lesson', markdown: 'Print 12 copies.' },
     ]);
+  });
+
+  it('proposes a story without fact-checking it', async () => {
+    const { ai } = fakeAi(
+      JSON.stringify({
+        actions: [
+          {
+            type: 'create_note',
+            title: 'Day 1: Rudolph',
+            markdown: 'Rudolph was born in 1939.',
+          },
+        ],
+      }),
+    );
+    const checked: string[] = [];
+    ai.checkFacts = async (request) => {
+      checked.push(request.text);
+      return { ok: true, value: { checked: 1, unsourced: [] } };
+    };
+    await mount(ai, null, { run: async () => ({ path: 'Rudolph.md' }), open: () => undefined });
+    await ask('Write a bedtime story for each of the 12 days');
+    await act(async () => button('Suggest tasks and notes')!.click());
+    await settle();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 360)));
+    expect(host.querySelector('.db-ask-draft-body')?.textContent).to.include('Rudolph');
+    expect(checked).to.deep.equal([]);
+    const preview = host.querySelector('.db-ai-proposal-preview')?.textContent ?? '';
+    expect(preview).to.not.include('Checking draft');
+    expect(preview).to.not.include('Automatic checks are unavailable');
   });
 
   it('answers from the notes and opens the one a citation names', async () => {
@@ -303,15 +340,13 @@ describe('AiAskPanel', () => {
   it('explains why answers do not draw on notes, and chats all the same', async () => {
     let allowed = 0;
     const { ai, requests } = fakeAi();
-    await mount(ai, {
-      kind: 'grounding-off',
-      remote: true,
-      onAllow: () => (allowed += 1),
-    });
-    expect(host.querySelector('.db-ai-ask-notice')?.textContent).to.contain('sent to it');
+    await mount(ai, { kind: 'semantic-off', onAllow: () => (allowed += 1) });
+    expect(host.querySelector('.db-ai-ask-notice')?.textContent).to.contain(
+      'search by meaning is off',
+    );
     expect(host.querySelector('textarea')?.disabled).to.equal(false);
     const allow = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Use this workspace in AI answers',
+      (button) => button.textContent === 'Turn on search by meaning',
     );
     await act(async () => allow?.click());
     expect(allowed).to.equal(1);
@@ -576,22 +611,124 @@ describe('AiAskPanel', () => {
       expect(edits).to.deep.equal([]);
     });
 
-    it('is a plain chat, and says why, while the workspace is not allowed', async () => {
-      const { ai, requests, turns, runTurn } = toolAi();
-      await mount(
-        ai,
-        { kind: 'grounding-off', remote: true, reads: true, onAllow: () => undefined },
-        undefined,
-        undefined,
-        { tools: { ai: { runTurn }, workspace: () => null, context: () => ({ today: 'd' }) } },
-      );
-      expect(host.querySelector('.db-ai-ask-notice')?.textContent).to.contain(
-        'the notes it reads would be sent to it',
-      );
-      await ask('hi');
-      expect(turns).to.have.length(0);
-      expect(requests).to.have.length(1);
-      expect(host.querySelector('.db-ai-ask-steps')).to.equal(null);
+    describe('in the open workspace', () => {
+      const model = {
+        id: 'm',
+        label: 'Writer',
+        isDefault: true,
+        local: true,
+        contextWindow: 16_384,
+      };
+      const provider = { name: 'Gezel', version: null, mode: 'hosted' as const };
+      const access = (
+        more: Partial<NonNullable<AiAskPanelProps['access']>> = {},
+      ): NonNullable<AiAskPanelProps['access']> => ({
+        status: { kind: 'ready', provider, model, activeRequests: 0 },
+        workspaceId: 'ws',
+        workspaceName: 'School',
+        chatFolder: 'Chats',
+        openSettings: () => undefined,
+        current: () => true,
+        ...more,
+      });
+      const reopen = (workspaceId: string) =>
+        act(async () =>
+          holder.current!.restore(
+            [
+              {
+                id: 1,
+                question: 'Can you make a note on the history of cars?',
+                answer:
+                  'I proposed “History of Automobiles”.\n\nAccepted: created [History of Automobiles](../Unfiled/History%20of%20Automobiles.md).',
+                status: 'done',
+                truncated: false,
+                knowledge: null,
+                facts: null,
+                error: null,
+              },
+            ],
+            { workspaceId, path: 'Chats/Cars.md' },
+          ),
+        );
+
+      it('always works in the workspace, for AI on this device or elsewhere, with no choice of sources', async () => {
+        for (const local of [true, false]) {
+          const { ai, requests, turns, runTurn } = toolAi();
+          await mount(ai, null, undefined, undefined, {
+            access: access({
+              status: { kind: 'ready', provider, model: { ...model, local }, activeRequests: 0 },
+            }),
+            tools: {
+              ai: { runTurn },
+              workspace: () => workspace,
+              context: () => ({ today: 'd', openNote: 'Gezel Todo.md' }),
+            },
+          });
+          expect(host.querySelector('select')).to.equal(null);
+          const header = host.querySelector('.db-ask-access')?.textContent ?? '';
+          expect(header).to.contain('School · ');
+          expect(header.includes('the notes it reads leave this device')).to.equal(!local);
+          expect(host.textContent).to.contain('AI can search notes and read tasks');
+          await ask('Tick off formatting');
+          await settle();
+          expect(requests).to.have.length(0);
+          expect(turns).to.have.length(1);
+          // The whole workspace's tools, told which note is open.
+          expect(turns[0]?.tools.map((tool) => tool.name)).to.include.members([
+            'search_notes',
+            'read_note',
+            'edit_note',
+            'create_note',
+          ]);
+          expect(turns[0]?.context).to.equal(
+            'Today is d.\nThe person has this note open: Gezel Todo.md',
+          );
+          await act(async () => button('New chat')!.click());
+        }
+      });
+
+      it('waits while the workspace is prepared, and chats from passages where tools are not offered', async () => {
+        const { ai, requests } = fakeAi();
+        await mount(
+          ai,
+          { kind: 'not-ready', message: 'Preparing this workspace for Ask…', wait: true },
+          undefined,
+          undefined,
+          { access: access() },
+        );
+        expect(host.querySelector('textarea')?.disabled).to.equal(true);
+        await mount(ai, null, undefined, undefined, { access: access() });
+        expect(host.textContent).to.contain('AI can use relevant passages');
+        await ask('When do aphids come?');
+        expect(requests[0]?.workspacePassages).to.deep.equal([passage]);
+      });
+
+      it('goes on from a reopened chat, so a follow-up knows the note it made', async () => {
+        const { ai, turns, runTurn } = toolAi();
+        await mount(ai, null, undefined, undefined, {
+          access: access(),
+          tools: { ai: { runTurn }, workspace: () => workspace, context: () => ({ today: 'd' }) },
+        });
+        await reopen('ws');
+        expect(host.textContent).to.not.contain('Earlier messages won’t be sent');
+        await ask('Keep working on it');
+        await settle();
+        expect(turns[0]?.history.map((message) => [message.role, message.content])).to.deep.equal([
+          ['user', 'Can you make a note on the history of cars?'],
+          [
+            'assistant',
+            'I proposed “History of Automobiles”.\n\nAccepted: created [History of Automobiles](../Unfiled/History%20of%20Automobiles.md).',
+          ],
+        ]);
+
+        // A chat saved in another workspace stays out of this one's context.
+        await act(async () => button('New chat')!.click());
+        await reopen('elsewhere');
+        expect(host.textContent).to.contain('Earlier messages won’t be sent');
+        await ask('Keep working on it');
+        await settle();
+        expect(turns[1]?.history).to.deep.equal([]);
+      });
     });
   });
 

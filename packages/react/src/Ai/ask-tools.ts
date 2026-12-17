@@ -46,6 +46,11 @@ const SOURCE_TEXT_CHARACTERS = 4_000;
 
 const text = { type: 'string' } as const;
 
+const NEW_NOTE = {
+  title: text,
+  markdown: { ...text, description: "The note's content." },
+} as const;
+
 export const ASK_TOOLS: readonly AiTurnTool[] = [
   {
     name: 'read_note',
@@ -137,8 +142,7 @@ export const ASK_TOOLS: readonly AiTurnTool[] = [
     parameters: {
       type: 'object',
       properties: {
-        title: text,
-        markdown: { ...text, description: "The note's content." },
+        ...NEW_NOTE,
         folder: { ...text, description: 'Folder to put it in. Omit for the Unfiled drawer.' },
       },
       required: ['title', 'markdown'],
@@ -201,6 +205,16 @@ export type AskStep =
     }
   | { readonly kind: 'list'; readonly folder: string | null; readonly count: number }
   | { readonly kind: 'tasks' }
+  /** Read part of an article from a knowledge catalog (`read_reference`). */
+  | {
+      readonly kind: 'reference';
+      readonly title: string;
+      readonly catalog: string;
+      readonly continued: boolean;
+      readonly more: boolean;
+    }
+  /** Listed catalog articles on a subject (`search_references`). */
+  | { readonly kind: 'references'; readonly query: string; readonly hits: number }
   | { readonly kind: 'staged'; readonly changeId: string }
   | { readonly kind: 'failed'; readonly tool: string; readonly message: string };
 
@@ -213,6 +227,13 @@ export interface AskSources {
     lineEnd: number;
     text: string;
   }): number;
+  /**
+   * The source number for a passage from one of the person's knowledge
+   * catalogs, new or already given. It keeps its catalog, so the person sees
+   * where it came from. `characters` keeps more of it than a passage's usual
+   * share, for a page of an article the model read whole.
+   */
+  reference(passage: AiChatEvidence, characters?: number): number;
   /** Everything shown to the model this turn, in source-number order. */
   evidence(): AiChatEvidence[];
 }
@@ -231,6 +252,19 @@ export function createAskSources(catalogId: string): AskSources {
         catalogId: WORKSPACE_KNOWLEDGE_CATALOG_ID,
         text: source.text.slice(0, SOURCE_TEXT_CHARACTERS),
         ...(uri ? { uri } : {}),
+      });
+      keys.set(key, evidence.length);
+      return evidence.length;
+    },
+    reference(passage, characters = SOURCE_TEXT_CHARACTERS) {
+      const key = `reference:${passage.catalogId}:${passage.uri ?? passage.title}:${passage.text.slice(0, 200)}`;
+      const known = keys.get(key);
+      if (known !== undefined) return known;
+      evidence.push({
+        title: passage.title,
+        catalogId: passage.catalogId,
+        text: passage.text.slice(0, Math.min(characters, READ_PAGE_CHARACTERS)),
+        ...(passage.uri ? { uri: passage.uri } : {}),
       });
       keys.set(key, evidence.length);
       return evidence.length;
@@ -289,7 +323,8 @@ async function current(context: AskToolContext, entry: AskNote) {
     context.scopeKey,
   );
   const saved = await context.workspace.read(entry.path);
-  if (context.current?.() === false) throw new ToolProblem('This is outside the chosen sources.');
+  if (context.current?.() === false)
+    throw new ToolProblem('The workspace or model changed during this turn.');
   if (saved === null && staged === null) {
     throw new ToolProblem(`${entry.path} could not be read. It may have been moved or deleted.`);
   }
@@ -491,7 +526,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
       throw new ToolProblem(`${entry.path} is already in ${folder}.`);
     }
     const mentions = await context.workspace.mentions(entry.path).catch(() => 0);
-    if (context.current?.() === false) throw new ToolProblem('This is outside the chosen sources.');
+    if (context.current?.() === false)
+      throw new ToolProblem('The workspace or model changed during this turn.');
     const change = context.changes.stage({
       kind: 'move',
       workspace: context.workspace.catalogId,

@@ -11,6 +11,11 @@ import {
   parseAiFactCheckRequest,
   parseAiKnowledgeState,
   parseAiKnowledgeAction,
+  parseAiKnowledgeQuery,
+  parseAiKnowledgeArticlePage,
+  parseAiKnowledgeArticleRequest,
+  parseAiKnowledgeArticles,
+  parseAiChatKnowledge,
   parseAiError,
   parseAiModelDownloadInfoList,
   parseAiModelInstallEvent,
@@ -390,6 +395,46 @@ const aiApi: DocBlocksHostAiAPI = {
         parseAiKnowledgeState,
       );
     },
+    async find(value) {
+      const query = parseAiKnowledgeQuery(value);
+      if (query === null) return { ok: false, error: aiFailure('That search is too long.') };
+      // Null is an answer here (no catalog is enabled), so it is boxed to get past
+      // a parser for which null means unreadable.
+      const result = parseKnowledgeResult(
+        await ipcRenderer.invoke('ai:knowledge:find', query),
+        (value) => {
+          if (value === null) return { found: null };
+          const found = parseAiChatKnowledge(value);
+          return found ? { found } : null;
+        },
+        'DocBlocks received catalog passages it could not read.',
+      );
+      return result.ok ? { ok: true, value: result.value.found } : result;
+    },
+    async search(value) {
+      const query = parseAiKnowledgeQuery(value);
+      if (query === null) return { ok: false, error: aiFailure('That search is too long.') };
+      // Null is an answer here (the provider cannot list articles), boxed as `find`'s is.
+      const result = parseKnowledgeResult(
+        await ipcRenderer.invoke('ai:knowledge:search', query),
+        (value) => {
+          if (value === null) return { articles: null };
+          const articles = parseAiKnowledgeArticles(value);
+          return articles ? { articles } : null;
+        },
+        'DocBlocks received catalog articles it could not read.',
+      );
+      return result.ok ? { ok: true, value: result.value.articles } : result;
+    },
+    async read(value) {
+      const request = parseAiKnowledgeArticleRequest(value);
+      if (!request) return { ok: false, error: aiFailure('That is not a catalog article.') };
+      return parseKnowledgeResult(
+        await ipcRenderer.invoke('ai:knowledge:read', request),
+        parseAiKnowledgeArticlePage,
+        'DocBlocks received a catalog article it could not read.',
+      );
+    },
     async update(value) {
       const action = parseAiKnowledgeAction(value);
       if (!action) return { ok: false, error: aiFailure('Invalid knowledge catalog action.') };
@@ -509,7 +554,7 @@ const aiApi: DocBlocksHostAiAPI = {
       if (record.requestId !== requestId) return;
       const event = parseAiChatEvent(record.event);
       if (!event) {
-        const error = aiFailure('DocBlocks received a response it could not read.');
+        const error = aiFailure('DocBlocks received a response it could not read. Try again.');
         void ipcRenderer.invoke('ai:chat:cancel', requestId).catch(() => undefined);
         deliver({ kind: 'error', error });
         finish({ ok: false, error });
@@ -524,7 +569,7 @@ const aiApi: DocBlocksHostAiAPI = {
     ipcRenderer.on('ai:chat:event', listener);
     ipcRenderer.invoke('ai:chat:start', requestId, request).catch((cause: unknown) => {
       if (finished) return;
-      const error = aiFailure('DocBlocks could not start the AI request.', cause);
+      const error = aiFailure('DocBlocks could not start the AI request. Try again.', cause);
       deliver({ kind: 'error', error });
       finish({ ok: false, error });
     });
@@ -584,7 +629,7 @@ const aiApi: DocBlocksHostAiAPI = {
       if (!record) return;
       const event = parseAiTurnEvent(record.event);
       if (!event) {
-        const error = aiFailure('DocBlocks received a response it could not read.');
+        const error = aiFailure('DocBlocks received a response it could not read. Try again.');
         void ipcRenderer.invoke('ai:turn:cancel', requestId).catch(() => undefined);
         deliver({ kind: 'error', error });
         finish({ ok: false, error });
@@ -636,7 +681,7 @@ const aiApi: DocBlocksHostAiAPI = {
     ipcRenderer.on('ai:turn:tool-cancel', onToolCancel);
     ipcRenderer.invoke('ai:turn:start', requestId, request).catch((cause: unknown) => {
       if (finished) return;
-      const error = aiFailure('DocBlocks could not start the AI request.', cause);
+      const error = aiFailure('DocBlocks could not start the AI request. Try again.', cause);
       deliver({ kind: 'error', error });
       finish({ ok: false, error });
     });

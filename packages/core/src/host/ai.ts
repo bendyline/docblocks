@@ -39,6 +39,12 @@ export type AiErrorCode =
   | 'workspace-not-registered'
   /** The host does not implement this operation at all. */
   | 'unsupported'
+  /**
+   * The host refused the request itself before any model saw it: a shape or
+   * size its wire policy does not accept. Always a bug in the app that built
+   * it, never something the person did or a fault of their model.
+   */
+  | 'invalid-request'
   | 'budget-exceeded'
   | 'rate-limited'
   | 'timeout'

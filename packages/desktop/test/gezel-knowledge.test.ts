@@ -4,7 +4,10 @@ import { AppKnowledgeQuerySchema } from '@bendyline/gezel/app-models';
 import { v1KnowledgeRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-knowledge';
 import { AI_WIRE_LIMITS, parseAiWorkspacePassages } from '@bendyline/docblocks/host';
 import {
+  gezelArticleClient,
   gezelKnowledgeState,
+  readGezelArticle,
+  searchGezelArticles,
   updateGezelKnowledge,
   withGezelKnowledge,
 } from '../main/ai/gezel-knowledge.js';
@@ -646,5 +649,66 @@ describe('Gezel knowledge for cited drafts', () => {
     });
     const plain = await withGezelKnowledge(app(two), messages, new AbortController().signal);
     expect(plain.messages[0].content).not.to.contain('"cite"');
+  });
+  // An app SDK from before Gezel listed articles has no such calls; Ask then
+  // offers the passages it is given and nothing to read further.
+  it('lists and reads articles only with an SDK that has the calls, naming each catalog', async () => {
+    expect(gezelArticleClient(app(async () => ({ reranked: true, passages: [] })))).to.equal(null);
+    const uri = 'knowledge://wiki/pnw/78146';
+    const asked: unknown[] = [];
+    const withArticles = {
+      knowledge: {
+        state: async () => ({
+          catalogs: [{ id: 'pnw', name: 'Pacific Northwest', enabled: true }],
+        }),
+        articles: async (input: unknown) => {
+          asked.push(input);
+          return {
+            articles: [
+              {
+                uri,
+                catalogId: 'pnw',
+                title: 'Yakima, Washington',
+                description: 'City in Washington',
+              },
+            ],
+          };
+        },
+        article: async (input: { uri: string }) => {
+          asked.push(input);
+          return {
+            uri: input.uri,
+            catalogId: 'pnw',
+            title: 'Yakima, Washington',
+            text: 'History.',
+            offset: 0,
+            nextOffset: null,
+            totalCharacters: 8,
+          };
+        },
+      },
+    } as unknown as GezelApp;
+    const client = gezelArticleClient(withArticles);
+    if (!client) throw new Error('expected article calls');
+    const signal = new AbortController().signal;
+    expect(
+      await searchGezelArticles(withArticles, client, 'history of Yakima', signal),
+    ).to.deep.equal([
+      {
+        uri,
+        catalogId: 'pnw',
+        catalogName: 'Pacific Northwest',
+        title: 'Yakima, Washington',
+        description: 'City in Washington',
+      },
+    ]);
+    expect(await readGezelArticle(client, { uri, maxCharacters: 8000 }, signal)).to.include({
+      text: 'History.',
+      nextOffset: null,
+    });
+    expect(asked).to.deep.equal([
+      { query: 'history of Yakima', maxResults: 20 },
+      { uri, maxCharacters: 8000 },
+    ]);
   });
 });

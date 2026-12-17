@@ -1,19 +1,14 @@
-import type { AiStatus, AiErrorCode } from '@bendyline/docblocks/host';
-import type { AskWorkspace } from './ask-workspace.js';
+import type { AiError, AiStatus, AiErrorCode } from '@bendyline/docblocks/host';
 
-export type AskScope = 'chat' | 'note' | 'workspace';
-export interface AskNoteSnapshot {
-  path: string;
-  catalogId: string;
-  text: string;
-}
-
+/**
+ * What Ask works with: the open workspace, always. Every chat can search and
+ * read it and propose changes, which the person accepts one by one; there is
+ * no narrower choice, so a chat never loses sight of a note it made.
+ */
 export interface AskAccess {
   status: AiStatus | null;
   workspaceId: string | null;
   workspaceName: string;
-  allowed: boolean;
-  note: { path: string; snapshot: () => AskNoteSnapshot | null } | null;
   chatFolder: string | null;
   openSettings: () => void;
   newDocument?: () => void;
@@ -21,10 +16,27 @@ export interface AskAccess {
   current: () => boolean;
 }
 
-export function askProblem(code: AiErrorCode): string {
+/** For a failure nothing explains. */
+export const ASK_FAILED =
+  'AI couldn’t finish this request. Try again or choose another model in AI settings.';
+
+/**
+ * What to tell the person about a failed request. The host's own sentence
+ * comes first: it is written for people, and it often knows more than the
+ * code does (the computer is short of memory, the engine is still starting,
+ * the model cannot work on notes, DocBlocks built a request it refused). Every
+ * other AI feature shows it as it is. Ask words a code itself only where its
+ * context changes the meaning, and for a host that sent no sentence.
+ */
+export function askProblem(error: Pick<AiError, 'code' | 'message'>): string {
+  // The host's sentences for this are about a selection; in Ask, the chat is what grew.
+  if (error.code === 'budget-exceeded')
+    return 'This is more than the model can handle at once. Start a new chat or ask about a smaller section.';
+  return error.message.trim() || problemFor(error.code);
+}
+
+function problemFor(code: AiErrorCode): string {
   switch (code) {
-    case 'budget-exceeded':
-      return 'This is more than the model can handle at once. Start a new chat or ask about a smaller section.';
     case 'model-unavailable':
     case 'model-download-failed':
     case 'runtime-missing':
@@ -40,8 +52,10 @@ export function askProblem(code: AiErrorCode): string {
     case 'timeout':
     case 'rate-limited':
       return 'AI is busy. Wait a moment and try again.';
+    case 'invalid-request':
+      return 'DocBlocks couldn’t send this to the AI because of a problem in DocBlocks itself, not your model or settings. Use Report issue to let us know.';
     default:
-      return 'AI couldn’t finish this request. Try again or choose another model in AI settings.';
+      return ASK_FAILED;
   }
 }
 
@@ -53,7 +67,7 @@ export function askBlocker(status: AiStatus | null): string | null {
       ? 'AI is off. You can still write and save notes without it.'
       : 'AI is unavailable on this device. You can still write and save notes.';
   }
-  if (status.kind === 'error') return askProblem(status.error.code);
+  if (status.kind === 'error') return askProblem(status.error);
   if (status.kind === 'connecting')
     return status.step === 'awaiting-approval'
       ? 'Finish connecting in AI settings.'
@@ -68,38 +82,4 @@ export function askBlocker(status: AiStatus | null): string | null {
       return 'Choose an available model in AI settings.';
   }
   return null;
-}
-
-/** No index or storage handle. Even a guessed path can only resolve to this immutable snapshot. */
-export function singleNoteWorkspace(note: AskNoteSnapshot): AskWorkspace {
-  const { path, text, catalogId } = note;
-  const title = path
-    .split('/')
-    .pop()!
-    .replace(/\.[^.]+$/u, '');
-  return {
-    catalogId,
-    notes: () => [{ path, title, modified: '', words: text.split(/\s+/u).length }],
-    folders: () => [],
-    read: async (wanted) => (wanted === path ? text : null),
-    tasks: () => null,
-    mentions: async () => 0,
-    async findByWords(query, limit) {
-      const needle = query.toLowerCase();
-      const hits = [];
-      for (const [i, line] of text.split('\n').entries()) {
-        if (hits.length >= limit) break;
-        if (line.toLowerCase().includes(needle))
-          hits.push({
-            path,
-            title,
-            headings: [],
-            lineStart: i + 1,
-            lineEnd: i + 1,
-            snippet: line.slice(0, 500),
-          });
-      }
-      return hits;
-    },
-  };
 }

@@ -32,6 +32,9 @@ import {
   gezelKnowledgeState,
   updateGezelKnowledge,
   withGezelKnowledge,
+  gezelArticleClient,
+  readGezelArticle,
+  searchGezelArticles,
 } from './gezel-knowledge.js';
 import { gezelTurnRunner } from './gezel-turns.js';
 
@@ -225,6 +228,16 @@ function adaptImages(images: DesktopEmbeddingImages): ProviderImages {
   };
 }
 
+/** Article listing and reading, where the installed Gezel app SDK offers them. */
+function articleCalls(app: GezelApp): Pick<AiProviderConnection, 'searchArticles' | 'readArticle'> {
+  const client = gezelArticleClient(app);
+  if (!client) return {};
+  return {
+    searchArticles: (query, signal) => searchGezelArticles(app, client, query, signal),
+    readArticle: (request, signal) => readGezelArticle(client, request, signal),
+  };
+}
+
 function adaptConnection(
   connection: DesktopEmbeddingConnection,
   knowledgeUnavailable: string | null,
@@ -251,6 +264,16 @@ function adaptConnection(
           knowledgeState: (signal: AbortSignal) => gezelKnowledgeState(connection.app, signal),
           updateKnowledge: (action: AiKnowledgeAction, signal: AbortSignal) =>
             updateGezelKnowledge(connection.app, action, signal),
+          // As a chat request's passages are found, numbered for citing, so a
+          // turn with tools is held to the same relevance bar.
+          ...articleCalls(connection.app),
+          findKnowledge: async (query: string, signal: AbortSignal) =>
+            (
+              await withGezelKnowledge(connection.app, [{ role: 'user', content: query }], signal, {
+                query,
+                citations: true,
+              })
+            ).knowledge,
         }),
     async prepare(model, onProgress) {
       await connection.models.prepare(model, {

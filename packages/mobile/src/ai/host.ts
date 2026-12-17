@@ -43,6 +43,7 @@ import {
   downloadFailure,
   failure,
   interruptedDownload,
+  invalidRequest,
   MobileAiError,
   nativeBusy,
   notify,
@@ -481,8 +482,7 @@ export function createMobileAi(options: MobileAiOptions) {
         let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
           const request = parseAiChatRequest(raw);
-          if (!request)
-            throw new MobileAiError('budget-exceeded', 'This AI request is invalid or too large.');
+          if (!request) throw invalidRequest();
           await reserveChat(controller, queued);
           await refresh();
           checkCancelled(controller.signal);
@@ -690,8 +690,7 @@ export function createMobileAi(options: MobileAiOptions) {
         };
         try {
           const request = parseAiTurnRequest(raw);
-          if (!request)
-            throw new MobileAiError('budget-exceeded', 'This AI request is invalid or too large.');
+          if (!request) throw invalidRequest();
           // One conversation at a time, chats and turns alike: the phone has one engine.
           await reserveChat(controller, queued);
           await refresh();

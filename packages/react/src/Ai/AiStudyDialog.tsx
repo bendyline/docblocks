@@ -349,7 +349,9 @@ export function AiStudyDialog({
       <p className="db-ai-study-stage" aria-live="polite">
         {stageLabel(stage)}
       </p>
-      {generation && <AiGenerationStatus state={generation} characters={0} />}
+      {generation && (
+        <AiGenerationStatus state={generation} characters={0} model={model?.label ?? null} />
+      )}
       <AiKnowledgeIndicator knowledge={knowledge} />
     </div>
   );

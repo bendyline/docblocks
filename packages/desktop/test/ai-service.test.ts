@@ -302,6 +302,71 @@ describe('AI catalog lifecycle', () => {
     expect(await service.knowledgeState('owner')).to.deep.equal({ ok: true, value: state });
     expect(reads).to.equal(2);
   });
+  it('finds catalog passages for a turn, and none where the provider offers no search', async () => {
+    const { service, connector } = await readyService();
+    expect(await service.findKnowledge('owner', 'Spokane')).to.deep.equal({
+      ok: true,
+      value: null,
+    });
+    const found = {
+      outcome: 'used' as const,
+      sources: [{ catalogId: 'pnw', name: 'Pacific Northwest', titles: ['Spokane'] }],
+      evidence: [{ title: 'Spokane', catalogId: 'pnw', text: 'On the Spokane River.' }],
+    };
+    const queries: string[] = [];
+    connector.connection.findKnowledge = async (query) => {
+      queries.push(query);
+      return found;
+    };
+    expect(await service.findKnowledge('owner', 'Spokane')).to.deep.equal({
+      ok: true,
+      value: found,
+    });
+    expect(queries).to.deep.equal(['Spokane']);
+  });
+  it('lists articles only where the provider can also read them, and checks what comes back', async () => {
+    const { service, connector } = await readyService();
+    expect(await service.searchArticles('owner', 'Yakima')).to.deep.equal({
+      ok: true,
+      value: null,
+    });
+    const article = {
+      uri: 'knowledge://wiki/pnw/78146',
+      catalogId: 'pnw',
+      catalogName: 'Pacific Northwest',
+      title: 'Yakima, Washington',
+      description: null,
+    };
+    connector.connection.searchArticles = async () => [article];
+    // A list of articles nothing could read is no list.
+    expect(await service.searchArticles('owner', 'Yakima')).to.deep.equal({
+      ok: true,
+      value: null,
+    });
+    const page = {
+      uri: article.uri,
+      catalogId: 'pnw',
+      title: article.title,
+      text: 'History.',
+      offset: 0,
+      nextOffset: null,
+      totalCharacters: 8,
+    };
+    connector.connection.readArticle = async () => page;
+    expect(await service.searchArticles('owner', 'Yakima')).to.deep.equal({
+      ok: true,
+      value: [article],
+    });
+    expect(
+      await service.readArticle('owner', { uri: article.uri, maxCharacters: 8000 }),
+    ).to.deep.equal({ ok: true, value: page });
+    // A page longer than asked for, or an article that is not a catalog's, never crosses IPC.
+    expect(
+      (await service.readArticle('owner', { uri: article.uri, maxCharacters: 4 })).ok,
+    ).to.equal(false);
+    connector.connection.searchArticles = async () => [{ ...article, uri: 'file:///etc/passwd' }];
+    expect((await service.searchArticles('owner', 'Yakima')).ok).to.equal(false);
+  });
   it('runs a catalog action while a state read is pending', async () => {
     const { service, connector } = await readyService();
     const gate = deferred();
@@ -535,7 +600,9 @@ describe('desktop AI service: connection', () => {
     expect(status.kind).to.equal('error');
     if (status.kind === 'error') {
       expect(status.retryable).to.equal(true);
-      expect(status.error.message).to.equal('The AI connection was declined.');
+      expect(status.error.message).to.equal(
+        'The AI connection was declined. Connect again in Settings to use AI.',
+      );
       expect(status.error.detail).to.equal('provider said user_denied');
     }
   });

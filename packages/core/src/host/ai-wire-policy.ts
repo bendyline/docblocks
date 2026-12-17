@@ -120,6 +120,7 @@ const ERROR_CODES: ReadonlySet<string> = new Set([
   'runtime-missing',
   'workspace-not-registered',
   'unsupported',
+  'invalid-request',
   'budget-exceeded',
   'rate-limited',
   'timeout',

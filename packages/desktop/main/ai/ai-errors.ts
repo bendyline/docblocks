@@ -29,24 +29,30 @@ export class AiHostError extends Error {
   }
 }
 
+/**
+ * Each says what happened and, where the person can do something about it,
+ * what to do next. The renderer shows these as they are.
+ */
 const USER_MESSAGES: Record<AiErrorCode, string> = {
   'provider-unavailable': 'AI is unavailable. Check AI settings and try again.',
-  'approval-denied': 'The AI connection was declined.',
+  'approval-denied': 'The AI connection was declined. Connect again in Settings to use AI.',
   'approval-timeout': 'AI did not receive an answer in time. Try connecting again.',
   'approval-expired': 'The connection request expired. Try connecting again.',
   'approval-required': 'Reconnect your AI app in Settings.',
   'inference-disabled': 'Turn on connected apps in your AI app to use it with DocBlocks.',
   'already-connected': 'Remove DocBlocks from Connected Apps in your AI app, then connect again.',
   'model-unavailable': 'The selected model is unavailable. Choose a different model.',
-  'model-download-failed': 'AI could not download the model.',
+  'model-download-failed': 'AI could not download the model. Check your connection and try again.',
   'runtime-missing': 'AI support is not included in this build of DocBlocks.',
   'workspace-not-registered': 'This workspace is unavailable to AI.',
   unsupported: 'Update your AI app and try again.',
+  'invalid-request':
+    'DocBlocks could not send this to the AI because of a problem in DocBlocks itself, not your model or settings. Use Report issue to let us know.',
   'budget-exceeded': 'Too many AI requests are running. Wait for one to finish, then try again.',
   'rate-limited': 'AI is busy. Try again in a moment.',
-  timeout: 'AI stopped responding.',
+  timeout: 'AI stopped responding. Try again in a moment.',
   cancelled: 'The request was cancelled.',
-  unknown: 'AI could not complete this request.',
+  unknown: 'AI could not complete this request. Try again, or choose another model in Settings.',
 };
 
 /** Provider codes whose meaning is exact. Anything absent falls back to status. */
@@ -232,6 +238,43 @@ function diagnosticFor(error: unknown): string | null {
   return clue.length <= DIAGNOSTIC_CHARACTERS
     ? clue
     : `${clue.slice(0, DIAGNOSTIC_CHARACTERS - 1).trimEnd()}…`;
+}
+
+/** Fields a refusal's log line names, at most. */
+const REFUSAL_FIELDS = 24;
+
+/**
+ * The shape of a refused request, for a log: field names, booleans' values and
+ * lists' lengths. Never text, which can be the person's notes.
+ */
+function shapeOf(value: unknown): string {
+  if (typeof value !== 'object' || value === null) return typeof value;
+  if (Array.isArray(value)) return `list of ${value.length}`;
+  const fields = Object.entries(value)
+    .slice(0, REFUSAL_FIELDS)
+    .map(([key, field]) => {
+      const name = key.replace(/[^\w-]/gu, '').slice(0, 40) || '?';
+      if (typeof field === 'boolean') return `${name}=${field}`;
+      if (Array.isArray(field)) return `${name}[${field.length}]`;
+      return name;
+    })
+    .sort();
+  return fields.join(', ') || 'no fields';
+}
+
+/**
+ * A request the wire policy refused, answered on its own stream. A handler
+ * that throws reaches the renderer as a bare message Electron wraps, which
+ * every caller can only call `unknown`; an error event keeps the code.
+ */
+export function refusedRequest(
+  kind: 'chat' | 'turn',
+  value: unknown,
+): { readonly error: AiError; readonly log: string } {
+  return {
+    error: aiError('invalid-request'),
+    log: `[ai] refused a ${kind} request the wire policy does not accept (${shapeOf(value)})`,
+  };
 }
 
 /** Translate anything thrown by the provider, the SDK, or this host. */

@@ -41,7 +41,13 @@ import { hasChartableData, type LocatedTable } from './chart-sources.js';
 import { contextMenuOnTable, locateContextMenuTable } from './table-target.js';
 import { AiGenerationStatus, type AiGenerationState } from './AiGenerationStatus.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
-import { factCheckRequest, factsNeedReview, useAiKnowledge, useFactCheck } from './ai-knowledge.js';
+import {
+  asksForStory,
+  factCheckRequest,
+  factsNeedReview,
+  useAiKnowledge,
+  useFactCheck,
+} from './ai-knowledge.js';
 import { citationsToFootnotes, stripCitationMarkers } from './knowledge-citations.js';
 import { AiReportButton } from './AiOutputReport.js';
 import { draftCapacityNotice } from './draft-capacity.js';
@@ -699,6 +705,10 @@ export function AiDraftDialog({
   const generatedDraftRef = useRef('');
   const carriedEditsRef = useRef(false);
   const [originalRequest, setOriginalRequest] = useState<AiChatRequest | null>(null);
+  // Whether the instructions behind the current draft asked for a story, whose details are
+  // invented on purpose and never fact-checked. Set at Generate, so a later edit to the
+  // instructions cannot relabel a draft they did not produce.
+  const [story, setStory] = useState(false);
   const [incomplete, setIncomplete] = useState(false);
   const [prefixCharacters, setPrefixCharacters] = useState(0);
   const [running, setRunning] = useState(false);
@@ -723,7 +733,7 @@ export function AiDraftDialog({
         .join('\n\n') ?? '',
     [originalRequest],
   );
-  const facts = useFactCheck(ai, running ? null : draft, knowledge, factsGiven, citable);
+  const facts = useFactCheck(ai, running || story ? null : draft, knowledge, factsGiven, citable);
   const draftRequest = useMemo(
     () => ({
       ...buildDraftRequest({
@@ -889,8 +899,9 @@ export function AiDraftDialog({
     }
     carriedEditsRef.current = false;
     setOriginalRequest(draftRequest);
+    setStory(asksForStory(instructions));
     start(draftRequest);
-  }, [running, draftRequest, model, draft, confirmAction, start]);
+  }, [running, draftRequest, model, draft, confirmAction, start, instructions]);
 
   const continueDraft = () => {
     if (running || !incomplete || !draft || !continuationRequest || capacity?.blocked) return;
@@ -906,7 +917,10 @@ export function AiDraftDialog({
     if (!replacement) return;
     // An unfinished draft is confirmed below as reviewed by the person, so it is not asked twice.
     const factCheck =
-      !incomplete && ai.checkFacts && factCheckRequest(replacement, knowledge, factsGiven, citable);
+      !incomplete &&
+      !story &&
+      ai.checkFacts &&
+      factCheckRequest(replacement, knowledge, factsGiven, citable);
     if (factCheck) {
       // Checked afresh: the indicator may still be waiting out an edit.
       const previousRequest = requestRef.current;
@@ -994,6 +1008,7 @@ export function AiDraftDialog({
     knowledge,
     factsGiven,
     citable,
+    story,
   ]);
 
   const dialog = (
@@ -1018,6 +1033,7 @@ export function AiDraftDialog({
                 <AiGenerationStatus
                   state={generation}
                   characters={Math.max(0, (draft?.length ?? 0) - prefixCharacters)}
+                  model={model?.label ?? null}
                 />
               )}
               <AiKnowledgeIndicator knowledge={knowledge} />

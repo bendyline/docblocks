@@ -525,10 +525,11 @@ test('AI drafts show the knowledge they drew on, flag unsourced details, and cit
       const insert = dialog.getByRole('button', { name: 'Insert', exact: true });
       await expect(insert).toBeEnabled({ timeout: ANSWER_TIMEOUT_MS });
 
-      // The catalog was searched for the request and its subject, not the
-      // whole prompt, and the model was asked to cite passages by number.
+      // The catalog was searched for what the request is about and the
+      // document's subject, not the asking or the whole prompt, and the model
+      // was asked to cite passages by number.
       expect(fake.retrievals[0]).toMatchObject({
-        query: 'Add a sentence about when the wiki moved.\nTeam wiki migration',
+        query: 'when the wiki moved\nTeam wiki migration',
       });
       expect(fake.chats[0].messages[0].content).toContain('"cite":"[1]"');
 
@@ -656,7 +657,8 @@ test('Ask answers from notes, opens the note an answer cites, and saves the chat
 
       await openAiMenuItem(window, 'Ask AI…');
       const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
-      await panel.getByRole('combobox', { name: 'Ask sources' }).selectOption('workspace');
+      // Every chat works in the open workspace: there is no choice of sources.
+      await expect(panel.getByRole('combobox')).toHaveCount(0);
       await panel.getByRole('textbox', { name: 'Message' }).fill('What helped the insects?');
       await panel.getByRole('button', { name: 'Ask', exact: true }).click();
       await expect(panel.locator('.db-ai-ask-answer')).toContainText('Neem oil helped', {
@@ -799,7 +801,7 @@ test('Ask reads a note for itself and proposes an edit that Accept writes', asyn
       await expect(settings.getByTestId('semantic-search-coverage')).toContainText('ready:', {
         timeout: 60_000,
       });
-      // With tool turns the switch covers whole notes, and says so.
+      // The settings say Ask always works in the open workspace, whatever the switch.
       await expect(
         settings.getByRole('checkbox', { name: 'Use this workspace in AI answers' }),
       ).toBeChecked();
@@ -809,7 +811,6 @@ test('Ask reads a note for itself and proposes an edit that Accept writes', asyn
 
       await openAiMenuItem(window, 'Ask AI…');
       const panel = window.getByRole('complementary', { name: 'Ask', exact: true });
-      await panel.getByRole('combobox', { name: 'Ask sources' }).selectOption('workspace');
       await panel
         .getByRole('textbox', { name: 'Message' })
         .fill('Tick off formatting on my Gezel todo list');

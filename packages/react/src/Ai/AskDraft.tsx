@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AiFactCheck, DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
-import { factCheckRequest } from './ai-knowledge.js';
+import { asksForStory, factCheckRequest } from './ai-knowledge.js';
 import { AiFactsIndicator } from './AiKnowledgeIndicator.js';
 import type { AskTurn } from './workspace-ask.js';
 import { editable, validDraft, type Draft, type DraftRevision } from './ask-draft.js';
@@ -85,10 +85,12 @@ export function AskDraft({
   if (text === null) return null;
   const task = draft.kind === 'task' || draft.kind === 'create-task';
   const journal = draft.kind === 'journal' || draft.kind === 'add-journal-entry';
+  // A note's title is checked as the heading it is: "Day 1: Hot Drink Bar" names
+  // the note, it states nothing, and its words stay labels in the body.
   const body = task
     ? [text, draft.due, draft.category, draft.notes].filter(Boolean).join('\n')
     : draft.kind === 'create-note'
-      ? [draft.title, text].join('\n')
+      ? [`# ${draft.title}`, text].join('\n')
       : text;
   return (
     <div className="db-ai-proposal-preview">
@@ -168,7 +170,8 @@ export function AskDraft({
               : 'No changes to save.'}
         </p>
       ) : (
-        review && <DraftFacts review={review} text={body} />
+        // A story's details are invented on purpose: nothing to check, nothing to say.
+        review && !asksForStory(review.turn.question) && <DraftFacts review={review} text={body} />
       )}
     </div>
   );

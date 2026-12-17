@@ -26,6 +26,8 @@ import {
   HOST_WIRE_LIMITS,
   isBoundedString,
   parseAiChatKnowledge,
+  parseAiKnowledgeArticlePage,
+  parseAiKnowledgeArticles,
   parseAiChatProgress,
   parseAiKnowledgeState,
   providerTurnPartialTranscript,
@@ -42,6 +44,9 @@ import { createAiDeviceProbe } from './ai-device.js';
 import type {
   AiChatEvent,
   AiChatKnowledge,
+  AiKnowledgeArticle,
+  AiKnowledgeArticlePage,
+  AiKnowledgeArticleRequest,
   AiChatMessage,
   AiChatProgress,
   AiChatRequest,
@@ -132,6 +137,18 @@ export interface ProviderChatChunk {
 export interface AiProviderConnection {
   knowledgeState?(signal: AbortSignal): Promise<unknown>;
   updateKnowledge?(action: AiKnowledgeAction, signal: AbortSignal): Promise<void>;
+  /**
+   * Passages from enabled catalogs for `query`, held to the relevance bar a
+   * chat request's are. Null when no catalog is enabled.
+   */
+  findKnowledge?(query: string, signal: AbortSignal): Promise<AiChatKnowledge | null>;
+  /** Articles in enabled catalogs for `query`, best first; absent where the provider cannot list them. */
+  searchArticles?(query: string, signal: AbortSignal): Promise<readonly AiKnowledgeArticle[]>;
+  /** One page of an article from an enabled catalog; absent where the provider cannot read one. */
+  readArticle?(
+    request: AiKnowledgeArticleRequest,
+    signal: AbortSignal,
+  ): Promise<AiKnowledgeArticlePage>;
   /** Why this connection offers no knowledge catalogs, in words for people. */
   readonly knowledgeUnavailable?: string;
   /** On-device image generation, when the provider offers it to this app. */
@@ -499,6 +516,48 @@ export class AiService {
     }).finally(() => this.knowledgeStateReads.delete(owner));
     this.knowledgeStateReads.set(owner, read);
     return read;
+  }
+
+  /**
+   * Catalog passages for `query`, for a turn with tools: its request names no
+   * knowledge query, so the renderer asks first and offers what comes back.
+   * Null when the provider offers no catalogs or none is enabled.
+   */
+  findKnowledge(owner: string, query: string): Promise<AiResult<AiChatKnowledge | null>> {
+    return this.withKnowledge(owner, async (connection, signal) =>
+      connection.findKnowledge ? connection.findKnowledge(query, signal) : null,
+    );
+  }
+
+  /**
+   * Articles for a turn's model to choose from: null where the provider cannot
+   * list them, so the turn offers the passages alone and no way to read more.
+   */
+  searchArticles(
+    owner: string,
+    query: string,
+  ): Promise<AiResult<readonly AiKnowledgeArticle[] | null>> {
+    return this.withKnowledge(owner, async (connection, signal) => {
+      if (!connection.searchArticles || !connection.readArticle) return null;
+      const articles = parseAiKnowledgeArticles(await connection.searchArticles(query, signal));
+      if (!articles)
+        throw new AiHostError('unknown', 'The AI provider returned invalid catalog articles.');
+      return articles;
+    });
+  }
+
+  /** One page of an article a turn's model chose to read. */
+  readArticle(
+    owner: string,
+    request: AiKnowledgeArticleRequest,
+  ): Promise<AiResult<AiKnowledgeArticlePage>> {
+    return this.withKnowledge(owner, async (connection, signal) => {
+      if (!connection.readArticle) throw knowledgeUnsupported(connection);
+      const page = parseAiKnowledgeArticlePage(await connection.readArticle(request, signal));
+      if (!page || page.text.length > request.maxCharacters)
+        throw new AiHostError('unknown', 'The AI provider returned an invalid catalog article.');
+      return page;
+    });
   }
 
   async updateKnowledge(owner: string, action: AiKnowledgeAction): Promise<AiResult<null>> {
@@ -1063,7 +1122,7 @@ export class AiService {
         // After the text is counted, so the first words switch to the stall limit.
         armIdle();
       }
-      if (chat.ending === 'timeout') throw new AiHostError('timeout', 'AI stopped responding.');
+      if (chat.ending === 'timeout') throw new AiHostError('timeout', aiError('timeout').message);
       if (chat.ending === 'teardown') {
         throw new AiHostError('cancelled', 'The AI connection was closed.');
       }

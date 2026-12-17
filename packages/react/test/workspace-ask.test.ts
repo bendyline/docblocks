@@ -168,6 +168,17 @@ describe('Ask', () => {
     expect(notified).to.be.greaterThan(2);
   });
 
+  it('does not fact-check a story it was asked to write, even from the notes', async () => {
+    const { ai, checks } = fakeAi();
+    const session = createWorkspaceAskSession();
+    session.configure({ ai, findPassages: async () => [passage] });
+    await session.ask('Write a bedtime story about the aphids in the rose bed');
+    const [answered] = session.getSnapshot().turns;
+    expect(answered).to.deep.include({ status: 'done', facts: null });
+    expect(answered?.knowledge?.outcome).to.equal('used');
+    expect(checks).to.have.length(0);
+  });
+
   it('chats with the model when no note matches, and checks nothing it did not source', async () => {
     const { ai, requests, checks } = fakeAi('Hello! How can I help?', { outcome: 'none' });
     const session = createWorkspaceAskSession();
