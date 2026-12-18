@@ -1,17 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Gezel's package folder, its package name, and the DocBlocks workspace that imports it. */
 export const GEZEL_PACKAGES = [
-  ['core', '@bendyline/gezel'],
-  ['app-sdk', '@bendyline/gezel-app-sdk'],
-  ['inference', '@bendyline/gezel-inference'],
+  ['core', '@bendyline/gezel', 'packages/desktop'],
+  ['app-sdk', '@bendyline/gezel-app-sdk', 'packages/desktop'],
+  ['inference', '@bendyline/gezel-inference', 'packages/desktop'],
+  // The app kit: the React package's AI interface and the desktop's AI host
+  // and bridge. npm hoists it to the root, where both resolve it.
+  ['app-kit', '@bendyline/gezel-app-kit', '.'],
 ] as const;
 
 export const repoRoot = path.resolve(import.meta.dirname, '..');
 
-function locations(root: string) {
-  const modules = path.join(root, 'packages/desktop/node_modules');
-  return { modules, saved: path.join(modules, '.docblocks-gezel') };
+/** Where a linked package sits: the node_modules of the workspace that imports it. */
+export function installedGezelPath(root: string, name: string): string {
+  const entry = GEZEL_PACKAGES.find(([, packageName]) => packageName === name);
+  if (!entry) throw new Error(`${name} is not a linked Gezel package`);
+  return path.join(root, entry[2], 'node_modules', name);
+}
+
+/** One place for installed copies saved while linked, and the link's source marker. */
+function savedRoot(root: string): string {
+  return path.join(root, 'packages/desktop/node_modules/.docblocks-gezel');
 }
 
 function stat(file: string): fs.Stats | null {
@@ -26,12 +37,12 @@ function stat(file: string): fs.Stats | null {
 /** Explicit opt-in. Preserve installed packages so unlink needs no installer. */
 export function linkGezel(root = repoRoot, source = path.resolve(root, '../gezel')): void {
   const sourceRoot = fs.realpathSync(source);
-  const { modules, saved } = locations(root);
+  const saved = savedRoot(root);
   const plan = GEZEL_PACKAGES.map(([dir, name]) => {
     const target = path.join(sourceRoot, 'packages', dir);
     const manifest = JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8'));
     if (manifest.name !== name) throw new Error(`Expected ${name} at ${target}`);
-    const installed = path.join(modules, name);
+    const installed = installedGezelPath(root, name);
     const backup = path.join(saved, name);
     const current = stat(installed);
     if (
@@ -72,12 +83,12 @@ export function linkGezel(root = repoRoot, source = path.resolve(root, '../gezel
 
 /** Resolve what Electron actually loads, including workspace-local npm shadows. */
 export function linkedGezelRoot(root = repoRoot, required = false): string | null {
-  const { modules, saved } = locations(root);
+  const saved = savedRoot(root);
   const links = GEZEL_PACKAGES.map(([dir, name]) => ({
     dir,
     name,
-    installed: path.join(modules, name),
-    linked: stat(path.join(modules, name))?.isSymbolicLink() ?? false,
+    installed: installedGezelPath(root, name),
+    linked: stat(installedGezelPath(root, name))?.isSymbolicLink() ?? false,
   }));
   // npm install can replace every link while leaving our saved-copy marker.
   // The installed packages, not that historical marker, decide what to build.
@@ -104,12 +115,12 @@ export function linkedGezelRoot(root = repoRoot, required = false): string | nul
 }
 
 export function unlinkGezel(root = repoRoot): void {
-  const { modules, saved } = locations(root);
+  const saved = savedRoot(root);
   const marker = path.join(saved, 'source.json');
   if (!stat(marker)) throw new Error('No Gezel links were created by npm run link:gezel.');
   const source: string = JSON.parse(fs.readFileSync(marker, 'utf8'));
   const plan = GEZEL_PACKAGES.map(([dir, name]) => {
-    const installed = path.join(modules, name);
+    const installed = installedGezelPath(root, name);
     const current = stat(installed);
     const linked = current?.isSymbolicLink() ?? false;
     if (

@@ -308,11 +308,9 @@ describe('mobile tool turns', () => {
     assert.ok(result.ok);
     assert.equal(result.value.finishReason, 'cancelled');
     assert.equal(result.value.complete, false);
-    // What the turn had done comes back once the embedding passes a stopped
-    // turn's own result through; the pinned SDK answers the stop with an
-    // abort instead, so an empty transcript is accepted here until it moves.
-    if (result.value.append.length > 0)
-      assert.deepEqual(result.value.append, transcript.slice(0, 2));
+    // The embedding passes a stopped turn's own result through, so what the
+    // turn had done comes back.
+    assert.deepEqual(result.value.append, transcript.slice(0, 2));
     assert.ok(cancelled, 'the running tool heard the stop');
   });
 

@@ -43,8 +43,10 @@ version edit.
 The text AI connector uses `connectDesktopEmbedding` from the App SDK host
 entry point. Gezel owns stored-grant adoption, consent gating, private fallback,
 model preparation, Apple model readiness, download observation, evidence
-serialization, native verification, and host-environment restoration. DocBlocks
-retains its provider-neutral `AiService`, renderer ownership, wire limits,
+serialization, native verification, and host-environment restoration. The
+state machine, renderer ownership, wire limits and IPC bridge are Gezel's app
+kit (`@bendyline/gezel-app-kit`, bundled into main and the preload); DocBlocks
+retains its error wording and model policy (`main/ai/ai-host.ts`),
 preferences, owner-only token file (`main/ai/ai-credentials.ts` explains why not the keychain), editor prompts/transactions, and MAS seal
 verification. `knowledgeContext` receives the host's prompt/message limits and
 the request's knowledge query; drafts ask for numbered citations, which
@@ -60,13 +62,15 @@ agent orchestration, MCP server or complete community catalog. `afterPack`
 checks that the full service did not return and that runtime assets remain.
 
 The desktop pins published releases exactly: `@bendyline/gezel-inference`
-`1.1.9` and `@bendyline/gezel-app-sdk` `1.2.9` at runtime, plus Gezel core
-`1.3.9` as a dev dependency that tsup bundles into main. The inference package
-brings its matching client, catalog and knowledge packages. Inference `1.1.9`
-selects native release `0.1.66`. Mobile runs the same core and App SDK, which
-its published Capacitor plugin pins exactly. These are the first releases with
-tool turns (`runTurn`, `POST /v1/turns`), which Ask uses to read notes and
-propose changes.
+`1.1.12` and `@bendyline/gezel-app-sdk` `1.2.13` at runtime, plus Gezel core
+`1.3.12` and the app kit `1.0.0` as dev dependencies that tsup bundles into main
+(the kit into the preload as well). The inference package brings its matching
+client, catalog and knowledge packages. Inference `1.1.12` selects native
+release `0.1.68`. The app kit names the App SDK as an exact peer, so the two
+move together; `@bendyline/docblocks-react` depends on the same kit release.
+Mobile runs the same core and App SDK, which its published Capacitor plugin
+pins exactly. Tool turns (`runTurn`, `POST /v1/turns`), which Ask uses to read
+notes and propose changes, need App SDK `1.2.9` or later.
 
 Kokoro narration uses Gezel core's `planKokoroSpeech` export
 from `@bendyline/gezel/kokoro`, which preserves word/source ranges for the
@@ -228,7 +232,7 @@ installed app, and a check that lives inside that same app could not add to
 it. Packaging is where hashes and signatures are verified. A failed check tells
 the person to reinstall DocBlocks; a source build says to restage instead.
 
-The inference pin `1.1.9` selects native release `0.1.66`.
+The inference pin `1.1.12` selects native release `0.1.68`.
 Signed MAS build and runtime qualification remain separate release gates.
 See [the native release handoff](../../docs/desktop-ai-native-release.md).
 

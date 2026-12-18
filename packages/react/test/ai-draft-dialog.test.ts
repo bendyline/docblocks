@@ -200,7 +200,7 @@ describe('AiDraftDialog', () => {
   });
 
   it('shows which knowledge a draft drew on, and only for the current draft', async () => {
-    const indicator = () => document.querySelector('.db-ai-knowledge');
+    const indicator = () => document.querySelector('.gk-sources');
     const pnw = {
       kind: 'knowledge',
       knowledge: {

@@ -88,7 +88,9 @@ npm run unlink:squisq       # restore registry versions
 npm run test:mcp:linked     # build sibling sources, link, verify provenance/API, test MCP
 npm run check:squisq-linked # require sibling links and verify MCP registry parity
 
-# Gezel parallel dev — links desktop SDK, inference, and core to ../gezel
+# Gezel parallel dev — links desktop SDK, inference, and core, and the app kit
+# (the React package's AI interface, the desktop's AI host and bridge), to
+# ../gezel. The kit names the App SDK as an exact peer: move their pins together.
 npm run link:gezel          # preserve registry copies and create local links
 npm run check:gezel-linked  # show actual paths and verify built entry points
 npm run build:gezel-linked  # rebuild SDK/inference runtime dependencies under a read lease
@@ -372,14 +374,29 @@ Renderer code calls `getDocBlocksHost()` / `isElectronHost()` from `@bendyline/d
 
 `packages/core/src/host/ai.ts` (`DocBlocksHostAiAPI`) names no provider;
 `packages/react` renders it (`AiSettingsControls`, shown when
-`hostSupports('aiAssist')`) and never learns what is behind it. On desktop,
-`main/ipc-ai.ts` adapts `main/ai/ai-service.ts` — a provider-neutral state
-machine — to the renderer. `main/ai/gezel-connector.ts` delegates consent,
+`hostSupports('aiAssist')`) and never learns what is behind it.
+`AiSettingsControls` is Gezel's app kit (`@bendyline/gezel-app-kit/react`,
+whose `AiHost` port `DocBlocksHostAiAPI` satisfies as it stands) in
+DocBlocks' labels and styles: `docblocks.css` draws the kit's `gk-*` classes
+beside DocBlocks' own rules, and the image settings are DocBlocks' own section
+inside it. The knowledge catalog settings (`AiKnowledgeSettings`, in DocBlocks'
+`Dialog`), the sources indicator, the `[n]` citation helpers, `chatOnce`,
+`useAiKnowledge` and Ask's reference tools are the kit's too. Change those in
+the kit, the words here. On desktop the host is the kit's as well:
+`main/ai/ai-host.ts` builds `createKitHost` with DocBlocks' error wording, model
+policy (docbench ranking, never recommending Nanbeige, Apple's measured score),
+the request body docbench sends (`buildChatCompletionBody` from core), its
+device check and image adapter, and `main/ipc-ai.ts` serves it with the kit's
+bridge (`registerAiHostIpc`, prefix `ai`), adding only the device check, the
+fact check and images. The preload is the kit's `createAiHostBridge` plus
+those three. `main/ai/gezel-connector.ts` delegates consent,
 standalone/private fallback, and model preparation to the SDK's
-`connectDesktopEmbedding`. `main/ai/gezel-knowledge.ts` passes the host's budgets,
-the request's `knowledgeQuery`, and (for drafts only) `citations: 'numbered'`
-to the SDK's `knowledgeContext`; Gezel owns retrieval validation, ranking,
-citations, and evidence serialization. Each chat reports what knowledge it used
+`connectDesktopEmbedding` and returns that connection as it stands, catalogs
+withheld (with `knowledgeUnavailable`) where the hosted service cannot search
+them. The kit's host passes the host's budgets, the request's
+`knowledgeQuery`, and (for drafts only) `citations: 'numbered'` to the SDK's
+`knowledgeContext`; Gezel owns retrieval validation, ranking, citations, and
+evidence serialization. Each chat reports what knowledge it used
 as a `knowledge` event. Drafts are checked against their passages and the
 person's own text by `main/ai/fact-check.ts`, which runs Gezel's model-free
 `groundText` from `@bendyline/gezel/grounding` behind `host.ai.checkFacts`.
@@ -421,8 +438,10 @@ cannot cross the context bridge. What surrounds Gezel's `runTurn` call (the
 request, the events, the finish reasons, a failed turn's transcript) is
 `providerTurnRunner` in `packages/core/src/host/ai-provider-turns.ts`, shared by
 both hosts that run turns; each passes it the call itself, typed against the
-SDK it pins (`main/ai/gezel-turns.ts` on desktop, `src/ai/host.ts` on mobile),
-so a change to Gezel's turn contract fails that host's typecheck. A model offers
+SDK it pins (on desktop the app kit's host, on mobile `src/ai/host.ts`), so a
+change to Gezel's turn contract fails that host's typecheck. The phone keeps
+its own host: one engine with queued conversations, retries while native is
+busy, and suspend and resume, none of which the kit's desktop-shaped host has. A model offers
 tool turns only when the provider's listing says so (`tool_loop`, read by
 `providerModelToolTurns`): an installed Gezel older than the pinned SDK lists
 none, a phone lists it only for a llama.cpp model with an 8K+ window, and Ask

@@ -3411,7 +3411,8 @@ body.db-resizing-sidebar * {
   display: none;
 }
 
-.db-settings-fieldset {
+.db-settings-fieldset,
+.gk-settings {
   /* A fieldset's default minimum is its content's min-content width, so one
      wide row (a model with its download progress, at Android's larger text)
      pushed the whole section past a phone-width panel. */
@@ -3421,12 +3422,15 @@ body.db-resizing-sidebar * {
   padding: 0;
 }
 
-.db-settings-fieldset + .db-settings-fieldset {
+.db-settings-fieldset + .db-settings-fieldset,
+.db-settings-fieldset + .gk-settings,
+.gk-settings + .db-settings-fieldset {
   margin-top: 16px;
 }
 
 /* No UA inline padding: the legend lines up with the content beneath it. */
-.db-settings-legend {
+.db-settings-legend,
+.gk-legend {
   padding: 0;
   font-size: 14px;
   font-weight: 600;
@@ -3434,7 +3438,9 @@ body.db-resizing-sidebar * {
   margin-bottom: 8px;
 }
 
-.db-settings-hint {
+.db-settings-hint,
+.gk-hint {
+  display: block;
   font-size: 12px;
   color: var(--db-text-muted);
   margin: 0 0 6px;
@@ -3443,7 +3449,8 @@ body.db-resizing-sidebar * {
 
 /* A status line stays mounted while empty so later changes are announced, but
    it should not leave a gap. */
-.db-settings-hint:empty {
+.db-settings-hint:empty,
+.gk-hint:empty {
   margin: 0;
 }
 
@@ -3480,7 +3487,8 @@ body.db-resizing-sidebar * {
   padding: 2px 0;
 }
 
-.db-settings-checkbox {
+.db-settings-checkbox,
+.gk-checkbox {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3490,7 +3498,8 @@ body.db-resizing-sidebar * {
   cursor: pointer;
 }
 
-.db-settings-checkbox input[type='checkbox'] {
+.db-settings-checkbox input[type='checkbox'],
+.gk-checkbox input[type='checkbox'] {
   margin: 0;
   cursor: pointer;
   accent-color: var(--db-accent);
@@ -3527,7 +3536,8 @@ body.db-resizing-sidebar * {
   cursor: pointer;
 }
 
-.db-settings-select {
+.db-settings-select,
+.gk-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3536,14 +3546,17 @@ body.db-resizing-sidebar * {
   font-size: 13px;
 }
 
-.db-settings-select-header {
+.db-settings-select-header,
+.gk-field-label,
+.gk-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
 }
 
-.db-settings-select-input {
+.db-settings-select-input,
+.gk-select {
   width: 100%;
   padding: 6px 8px;
   font: inherit;
@@ -3557,7 +3570,8 @@ body.db-resizing-sidebar * {
   appearance: auto;
 }
 
-.db-settings-select-input:focus-visible {
+.db-settings-select-input:focus-visible,
+.gk-select:focus-visible {
   border-color: var(--db-accent);
 }
 
@@ -3665,7 +3679,8 @@ body.db-resizing-sidebar * {
   margin-left: var(--db-workspace-settings-indent);
 }
 
-.db-settings-text {
+.db-settings-text,
+.gk-knowledge-search {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -3697,7 +3712,8 @@ body.db-resizing-sidebar * {
   margin-top: 16px;
 }
 
-.db-settings-text-input {
+.db-settings-text-input,
+.gk-input {
   box-sizing: border-box;
   width: 100%;
   padding: 6px 8px;
@@ -3710,7 +3726,8 @@ body.db-resizing-sidebar * {
   outline: none;
 }
 
-.db-settings-text-input:focus-visible {
+.db-settings-text-input:focus-visible,
+.gk-input:focus-visible {
   border-color: var(--db-accent);
 }
 
@@ -3891,7 +3908,8 @@ body.db-resizing-sidebar * {
   gap: 6px;
 }
 
-.db-settings-action {
+.db-settings-action,
+.gk-button {
   margin-top: 4px;
   padding: 7px 12px;
   border: 1px solid var(--db-accent);
@@ -3903,35 +3921,41 @@ body.db-resizing-sidebar * {
   cursor: pointer;
 }
 
-.db-settings-action:hover:not(:disabled) {
+.db-settings-action:hover:not(:disabled),
+.gk-button--primary:hover:not(:disabled) {
   border-color: var(--db-accent-hover);
   background: var(--db-accent-hover);
 }
 
-.db-settings-action:focus-visible {
+.db-settings-action:focus-visible,
+.gk-button:focus-visible {
   outline: 2px solid var(--db-focus, var(--db-accent));
   outline-offset: 2px;
 }
 
-.db-settings-action:disabled {
+.db-settings-action:disabled,
+.gk-button:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-/* The quieter of two actions — Disconnect beside a primary Connect. */
-.db-settings-action--secondary {
+/* The quieter of two actions — Disconnect beside a primary Connect. The app
+   kit's buttons are quiet unless marked primary. */
+.db-settings-action--secondary,
+.gk-button:not(.gk-button--primary) {
   border-color: var(--db-input-border);
   background: transparent;
   color: var(--db-text);
 }
 
-.db-settings-action--secondary:hover:not(:disabled) {
+.db-settings-action--secondary:hover:not(:disabled),
+.gk-button:not(.gk-button--primary):hover:not(:disabled) {
   border-color: var(--db-accent);
   background: var(--db-bg-subtle);
 }
 
 /* A one-time code the person types into Gezel: easy to read and to select. */
-.db-settings-ai-code {
+.gk-code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 15px;
   letter-spacing: 0.12em;
@@ -3939,39 +3963,40 @@ body.db-resizing-sidebar * {
   user-select: all;
 }
 
-.db-settings-ai-error {
+.db-settings-ai-error,
+.gk-hint--error {
   color: var(--db-danger);
 }
 
 /* A caution, not an error: the model works, it just reviews less well. */
-.db-settings-ai-docbench-warning {
+.gk-hint--warning {
   padding-left: 8px;
   border-left: 2px solid var(--db-accent);
   color: var(--db-text-secondary);
 }
 
-.db-settings-ai-models {
+.gk-model-downloads {
   margin-top: 8px;
 }
 
 /* "Add recommended model (…)" leads; "Pick a model…" sits beside it, or below when the label is long. */
-.db-settings-ai-model-actions {
+.gk-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
 }
 
-.db-settings-ai-model-actions .db-settings-action {
+.gk-actions .gk-button {
   max-width: 100%;
   text-align: left;
 }
 
-.db-settings-ai-model-actions + .db-settings-hint {
+.gk-actions + .gk-hint {
   margin-top: 8px;
 }
 
-.db-settings-ai-model-downloads {
+.gk-download-picker {
   margin-top: 10px;
   padding: 12px;
   border: 1px solid var(--db-border);
@@ -3979,11 +4004,12 @@ body.db-resizing-sidebar * {
   background: var(--db-bg-subtle);
 }
 
-.db-settings-ai-model-downloads .db-settings-select {
+.gk-download-picker .gk-field {
   margin-top: 0;
 }
 
-.db-settings-ai-download-progress {
+.db-settings-ai-download-progress,
+.gk-download-progress {
   display: grid;
   gap: 6px;
   margin-top: 12px;
@@ -3991,7 +4017,8 @@ body.db-resizing-sidebar * {
   font-size: 12px;
 }
 
-.db-settings-ai-download-progress progress {
+.db-settings-ai-download-progress progress,
+.gk-download-progress progress {
   width: 100%;
   height: 8px;
   accent-color: var(--db-accent);
@@ -8664,7 +8691,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
 
 /* Knowledge indicator: whether the person's knowledge catalogs informed the
    output. A pill that opens to list the cited articles, or to say why none. */
-.db-ai-knowledge {
+.db-ai-knowledge,
+.gk-sources {
   max-width: 100%;
   margin: 6px 0;
   color: var(--db-text-secondary);
@@ -8672,7 +8700,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   font-weight: 400;
 }
 
-.db-ai-knowledge > summary {
+.db-ai-knowledge > summary,
+.gk-sources > summary {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -8685,71 +8714,85 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   list-style: none;
 }
 
-.db-ai-knowledge > summary::-webkit-details-marker {
+.db-ai-knowledge > summary::-webkit-details-marker,
+.gk-sources > summary::-webkit-details-marker {
   display: none;
 }
 
 /* A long catalog name truncates; the icon never shrinks to make room. */
-.db-ai-knowledge > summary svg {
+.db-ai-knowledge > summary svg,
+.gk-sources > summary svg {
   flex: none;
 }
 
-.db-ai-knowledge > summary:hover {
+.db-ai-knowledge > summary:hover,
+.gk-sources > summary:hover {
   background: var(--db-bg-hover);
 }
 
-.db-ai-knowledge > summary:focus-visible {
+.db-ai-knowledge > summary:focus-visible,
+.gk-sources > summary:focus-visible {
   outline: 2px solid var(--db-focus);
   outline-offset: 2px;
 }
 
-.db-ai-knowledge--used > summary {
+.db-ai-knowledge--used > summary,
+.gk-sources--used > summary {
   border-color: var(--db-accent);
   background: var(--db-badge-bg);
   color: var(--db-badge-text);
 }
 
-.db-ai-knowledge--used > summary:hover {
+.db-ai-knowledge--used > summary:hover,
+.gk-sources--used > summary:hover {
   color: var(--db-badge-text-hover);
 }
 
-.db-ai-knowledge-names {
+.db-ai-knowledge-names,
+.gk-sources-names {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.db-ai-knowledge-count {
+.db-ai-knowledge-count,
+.gk-sources-count {
   flex: none;
   /* Its leading space separates the words for reading; the gap spaces the pill. */
   white-space: nowrap;
 }
 
 .db-ai-knowledge p,
-.db-ai-knowledge ul {
+.db-ai-knowledge ul,
+.gk-sources p,
+.gk-sources ul {
   margin: 6px 0 0;
   color: var(--db-text-muted);
 }
 
-.db-ai-knowledge ul {
+.db-ai-knowledge ul,
+.gk-sources ul {
   padding-left: 18px;
   color: var(--db-text-secondary);
 }
 
 /* A run can cite many articles; a list scrolls rather than pushing the actions away. */
-.db-ai-knowledge-source {
+.db-ai-knowledge-source,
+.gk-sources-source {
   max-height: 8.5em;
   overflow: auto;
 }
 
-.db-ai-knowledge .db-ai-knowledge-catalog {
+.db-ai-knowledge .db-ai-knowledge-catalog,
+.gk-sources .gk-sources-catalog {
   color: var(--db-text-secondary);
   font-weight: 600;
 }
 
 /* A cited workspace note: its title opens it where that is safe; its place follows. */
-.db-ai-knowledge .db-ai-knowledge-note {
+.db-ai-knowledge .db-ai-knowledge-note,
+.gk-sources .gk-sources-note {
   padding: 0;
   border: none;
   background: none;
@@ -8760,12 +8803,14 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   cursor: pointer;
 }
 
-.db-ai-knowledge .db-ai-knowledge-note:focus-visible {
+.db-ai-knowledge .db-ai-knowledge-note:focus-visible,
+.gk-sources .gk-sources-note:focus-visible {
   outline: 2px solid var(--db-focus);
   outline-offset: 1px;
 }
 
-.db-ai-knowledge-where {
+.db-ai-knowledge-where,
+.gk-sources-where {
   color: var(--db-text-muted);
   overflow-wrap: anywhere;
 }
@@ -9349,7 +9394,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin: 4px 0;
 }
 .db-ai-proposal-preview > .db-ai-note,
-.db-ai-proposal-preview > .db-ai-knowledge {
+.db-ai-proposal-preview > .db-ai-knowledge,
+.db-ai-proposal-preview > .gk-sources {
   display: block;
   margin: 6px 0;
 }
@@ -9717,20 +9763,23 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   margin-right: auto;
 }
 
-.db-settings-ai-knowledge-actions {
+.db-settings-ai-knowledge-actions,
+.gk-knowledge .gk-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.db-settings-ai-knowledge progress {
+.db-settings-ai-knowledge progress,
+.gk-knowledge progress {
   max-width: 100%;
 }
 
 /* Knowledge catalogs: the downloaded ones sit together in one bin, each row a
    disclosure that starts collapsed; adding one happens in its own dialog. */
-.db-knowledge-bin {
+.db-knowledge-bin,
+.gk-knowledge-bin {
   margin-top: 10px;
   border: 1px solid var(--db-border);
   border-radius: 6px;
@@ -9738,7 +9787,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   overflow-wrap: anywhere;
 }
 
-.db-knowledge-bin-header {
+.db-knowledge-bin-header,
+.gk-knowledge-bin-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -9747,14 +9797,16 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   border-bottom: 1px solid var(--db-border);
 }
 
-.db-knowledge-bin-title {
+.db-knowledge-bin-title,
+.gk-knowledge-bin-title {
   margin: 0;
   color: var(--db-text);
   font-size: 13px;
   font-weight: 600;
 }
 
-.db-knowledge-bin-count {
+.db-knowledge-bin-count,
+.gk-knowledge-bin-count {
   min-width: 18px;
   box-sizing: border-box;
   padding: 0 6px;
@@ -9767,27 +9819,32 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   text-align: center;
 }
 
-.db-knowledge-bin-header .db-settings-action {
+.db-knowledge-bin-header .db-settings-action,
+.gk-knowledge-bin-header .gk-button {
   margin: 0 0 0 auto;
   padding: 4px 10px;
 }
 
-.db-knowledge-bin .db-knowledge-bin-empty {
+.db-knowledge-bin .db-knowledge-bin-empty,
+.gk-knowledge-bin .gk-knowledge-bin-empty {
   margin: 0;
   padding: 12px;
 }
 
-.db-knowledge-bin-list {
+.db-knowledge-bin-list,
+.gk-knowledge-bin-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.db-knowledge-item + .db-knowledge-item {
+.db-knowledge-item + .db-knowledge-item,
+.gk-knowledge-item + .gk-knowledge-item {
   border-top: 1px solid var(--db-border);
 }
 
-.db-knowledge-item-toggle {
+.db-knowledge-item-toggle,
+.gk-knowledge-item-toggle {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -9803,21 +9860,25 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   cursor: pointer;
 }
 
-.db-knowledge-item:last-child .db-knowledge-item-toggle:not([aria-expanded='true']) {
+.db-knowledge-item:last-child .db-knowledge-item-toggle:not([aria-expanded='true']),
+.gk-knowledge-item:last-child .gk-knowledge-item-toggle:not([aria-expanded='true']) {
   border-radius: 0 0 5px 5px;
 }
 
-.db-knowledge-item-toggle:hover {
+.db-knowledge-item-toggle:hover,
+.gk-knowledge-item-toggle:hover {
   background: var(--db-bg-hover);
 }
 
-.db-knowledge-item-toggle:focus-visible {
+.db-knowledge-item-toggle:focus-visible,
+.gk-knowledge-item-toggle:focus-visible {
   outline: 2px solid var(--db-focus, var(--db-accent));
   outline-offset: -2px;
 }
 
 /* Points right while collapsed, down while open. */
-.db-knowledge-item-caret {
+.db-knowledge-item-caret,
+.gk-knowledge-item-caret {
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
@@ -9828,37 +9889,52 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   transition: transform 120ms ease;
 }
 
-.db-knowledge-item-caret--open {
+.db-knowledge-item-caret--open,
+.gk-knowledge-item-caret--open {
   transform: rotate(45deg);
 }
 
-.db-knowledge-item-name {
+.db-knowledge-item-name,
+.gk-knowledge-item-name {
   flex: 1 1 auto;
   min-width: 0;
   font-weight: 600;
 }
 
-.db-knowledge-item-summary {
+.db-knowledge-item-summary,
+.gk-knowledge-item-summary {
   flex: 0 1 auto;
   color: var(--db-text-muted);
   font-size: 12px;
   text-align: right;
 }
 
-.db-knowledge-item-summary--error {
+.db-knowledge-item-summary--error,
+.gk-knowledge-item-summary--error {
   color: var(--db-danger);
 }
 
 /* Indented to line up with the catalog name, past the caret. */
-.db-knowledge-item-body {
+.db-knowledge-item-body,
+.gk-knowledge-item-body {
   padding: 0 12px 12px 30px;
 }
 
-.db-knowledge-item-body p {
+.db-knowledge-item-body p,
+.gk-knowledge-item-body p {
   margin: 0 0 6px;
 }
 
-.db-knowledge-item-body [role='group'] {
+/* The kit's removal confirmation is a fieldset; it draws no frame of its own. */
+.gk-confirm {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.db-knowledge-item-body [role='group'],
+.gk-knowledge-item-body .gk-confirm {
   margin-top: 10px;
 }
 
@@ -9881,15 +9957,18 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   font-size: 13px;
 }
 
-.db-knowledge-add-dialog .db-dialog-footer .db-settings-action {
+.db-knowledge-add-dialog .db-dialog-footer .db-settings-action,
+.db-knowledge-add-dialog .db-dialog-footer .gk-button {
   margin-top: 0;
 }
 
-.db-knowledge-search {
+.db-knowledge-search,
+.gk-knowledge-search {
   margin-bottom: 8px;
 }
 
-.db-knowledge-catalog-list {
+.db-knowledge-catalog-list,
+.gk-knowledge-catalog-list {
   display: grid;
   flex: 1 1 auto;
   align-content: start;
@@ -9902,7 +9981,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   list-style: none;
 }
 
-.db-knowledge-catalog {
+.db-knowledge-catalog,
+.gk-knowledge-catalog {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -9914,40 +9994,47 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   overflow-wrap: anywhere;
 }
 
-.db-knowledge-catalog-text {
+.db-knowledge-catalog-text,
+.gk-knowledge-catalog-text {
   flex: 1 1 240px;
   min-width: 0;
 }
 
-.db-knowledge-catalog-name {
+.db-knowledge-catalog-name,
+.gk-knowledge-catalog-name {
   display: block;
   margin-bottom: 2px;
   color: var(--db-text);
   font-size: 13px;
 }
 
-.db-knowledge-catalog p {
+.db-knowledge-catalog p,
+.gk-knowledge-catalog p {
   margin: 0 0 4px;
 }
 
-.db-knowledge-catalog-action {
+.db-knowledge-catalog-action,
+.gk-knowledge-catalog-action {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
 }
 
-.db-knowledge-catalog-action .db-settings-action {
+.db-knowledge-catalog-action .db-settings-action,
+.gk-knowledge-catalog-action .gk-button {
   margin-top: 0;
 }
 
-.db-knowledge-catalog-action progress {
+.db-knowledge-catalog-action progress,
+.gk-knowledge-catalog-action progress {
   width: 96px;
   max-width: 100%;
   accent-color: var(--db-accent);
 }
 
-.db-knowledge-catalog-added {
+.db-knowledge-catalog-added,
+.gk-knowledge-catalog-added {
   color: var(--db-accent-deep);
   font-size: 12px;
   font-weight: 600;
@@ -10512,7 +10599,8 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   white-space: pre;
 }
 
-.db-ai-link-button {
+.db-ai-link-button,
+.gk-link-button {
   padding: 0;
   border: 0;
   background: none;
@@ -11561,7 +11649,8 @@ button.db-git-file-row:hover {
   .db-shell-sidebar-resizer,
   .db-sidebar-collapse-preview,
   .db-export-chip,
-  .db-git-progress-bar > span {
+  .db-git-progress-bar > span,
+  .gk-knowledge-item-caret {
     transition: none;
   }
 

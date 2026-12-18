@@ -128,7 +128,7 @@ describe('interface font preference', () => {
           '.db-ai-image-code',
           '.db-ai-selection-preview blockquote, .db-ai-review-excerpt blockquote',
           '.db-conflict-preview',
-          '.db-settings-ai-code',
+          '.gk-code',
           '.db-settings-textarea',
           '.db-share-link',
         ].sort(),

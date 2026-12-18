@@ -1,99 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AI_WIRE_LIMITS } from '@bendyline/docblocks/host';
+import { mergeAiKnowledge } from '@bendyline/gezel-app-kit';
 import type {
-  AiChatEvidence,
   AiChatKnowledge,
   AiFactCheck,
   AiFactCheckRequest,
   DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
 
-type ChatApi = Pick<DocBlocksHostAiAPI, 'chat'>;
+export { mergeAiKnowledge };
 
-/**
- * What several requests in one run drew on, as one indicator: any citation
- * wins, then any search, so a repair call cannot hide the first call's sources.
- */
-export function mergeAiKnowledge(
-  current: AiChatKnowledge | null,
-  next: AiChatKnowledge,
-): AiChatKnowledge {
-  if (!current) return next;
-  if (current.outcome !== 'used' || next.outcome !== 'used') {
-    if (current.outcome === 'used') return current;
-    if (next.outcome === 'used') return next;
-    return current.outcome === 'none' ? current : next;
-  }
-  const sources = current.sources.map((source) => ({ ...source, titles: [...source.titles] }));
-  for (const source of next.sources) {
-    const existing = sources.find((entry) => entry.catalogId === source.catalogId);
-    if (!existing) {
-      sources.push({ ...source, titles: [...source.titles] });
-      continue;
-    }
-    for (const title of source.titles) {
-      if (!existing.titles.includes(title)) existing.titles.push(title);
-    }
-  }
-  const evidence = [...current.evidence];
-  for (const passage of next.evidence) {
-    if (!evidence.some((known) => known.text === passage.text)) evidence.push(passage);
-  }
-  return { outcome: 'used', sources, evidence };
-}
-
-function sameEvidence(a: readonly AiChatEvidence[], b: readonly AiChatEvidence[]): boolean {
-  return a.length === b.length && a.every((passage, index) => passage.text === b[index]?.text);
-}
-
-/**
- * Whether `next` keeps the run's `[n]` numbers meaning one passage each. A
- * continuation that retrieves different passages numbers them from 1 again.
- */
-function numberingHolds(current: AiChatKnowledge | null, next: AiChatKnowledge): boolean {
-  return (
-    current?.outcome !== 'used' ||
-    next.outcome !== 'used' ||
-    sameEvidence(current.evidence, next.evidence)
-  );
-}
-
-/**
- * Track what knowledge catalogs added to a run of requests. Send the run's
- * requests through the returned `ai`; `reset` starts a new run, and anything a
- * superseded run reports afterwards is ignored.
- */
-export function useAiKnowledge(ai: ChatApi) {
-  const [run, setRun] = useState<{ knowledge: AiChatKnowledge | null; citable: boolean }>({
-    knowledge: null,
-    citable: true,
-  });
-  const runRef = useRef(0);
-  const helpers = useMemo(() => {
-    const tapped: ChatApi = {
-      chat(request, onEvent) {
-        const started = runRef.current;
-        return ai.chat(request, (event) => {
-          if (event.kind === 'knowledge' && started === runRef.current) {
-            setRun((current) => ({
-              knowledge: mergeAiKnowledge(current.knowledge, event.knowledge),
-              citable: current.citable && numberingHolds(current.knowledge, event.knowledge),
-            }));
-          }
-          onEvent(event);
-        });
-      },
-    };
-    const reset = () => {
-      runRef.current += 1;
-      setRun({ knowledge: null, citable: true });
-    };
-    // `ai` and `reset` stay stable across renders, for effect and callback deps.
-    return { ai: tapped, reset };
-  }, [ai]);
-  // `citable`: every `[n]` in the run's output means one known passage.
-  return { knowledge: run.knowledge, citable: run.citable, ...helpers };
-}
+export { useAiKnowledge } from '@bendyline/gezel-app-kit/react';
 
 /**
  * A fact check of `text` against what its run was shown, or null when the

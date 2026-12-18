@@ -5,6 +5,7 @@ import path from 'node:path';
 import { buildLinkedGezel, gezelBuildPackages } from '../../../scripts/build-linked-gezel.js';
 import {
   GEZEL_PACKAGES,
+  installedGezelPath,
   linkGezel,
   linkedGezelRoot,
   repoRoot,
@@ -33,7 +34,7 @@ describe('local Gezel links', () => {
     );
   }
 
-  const installed = (name: string) => path.join(root, 'packages/desktop/node_modules', name);
+  const installed = (name: string) => installedGezelPath(root, name);
   const saved = (name: string) =>
     path.join(root, 'packages/desktop/node_modules/.docblocks-gezel', name);
 
@@ -221,6 +222,7 @@ describe('local Gezel links', () => {
       '@bendyline/gezel-client',
       '@bendyline/gezel-app-sdk',
       '@bendyline/gezel-inference',
+      '@bendyline/gezel-app-kit',
     ]);
   });
 

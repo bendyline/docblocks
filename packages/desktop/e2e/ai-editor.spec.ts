@@ -131,7 +131,7 @@ async function pairWithGezel(window: Page, fake: FakeGezel): Promise<void> {
   // Nothing registers with the installed Gezel until the person asks.
   expect(fake.registrations).toBe(0);
   await connect.click();
-  await expect(section.locator('.db-settings-ai-code')).toHaveText(FAKE_GEZEL_CODE);
+  await expect(section.locator('.gk-code')).toHaveText(FAKE_GEZEL_CODE);
   fake.approve();
   await expect
     .poll(() => aiStatus(window), { timeout: 30_000 })
@@ -533,7 +533,7 @@ test('AI drafts show the knowledge they drew on, flag unsourced details, and cit
       });
       expect(fake.chats[0].messages[0].content).toContain('"cite":"[1]"');
 
-      const knowledge = dialog.locator('.db-ai-knowledge--used');
+      const knowledge = dialog.locator('.gk-sources--used');
       await expect(knowledge.locator('summary')).toHaveText('Knowledge: Team Wikis · 1 article');
       const facts = dialog.locator('.db-ai-facts');
       await expect(facts.locator('summary')).toHaveText('1 statement to check');
@@ -610,9 +610,7 @@ test('AI drafts draw on workspace notes found by meaning and cite them', async (
       const evidence = String(fake.chats[0]?.messages[0]?.content ?? '');
       expect(evidence).toContain('Aphids and beetles damaged the roses');
       expect(evidence).toMatch(/knowledge:\/\/local\/ws-[0-9a-f]{16}\/garden\/roses\.md#line=/u);
-      await expect(dialog.locator('.db-ai-knowledge--used summary')).toContainText(
-        'This workspace',
-      );
+      await expect(dialog.locator('.gk-sources--used summary')).toContainText('This workspace');
 
       await insert.click();
       await expect(dialog).toBeHidden();

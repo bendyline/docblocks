@@ -1,25 +1,19 @@
 /** Gezel owns connection, model preparation, and engine lifecycle; DocBlocks owns its host policy. */
 import path from 'node:path';
-import type { ChatCompletionChunk, GezelApp } from '@bendyline/gezel-app-sdk';
 import type {
   DesktopEmbeddingConnection,
   DesktopEmbeddingImages,
   HostOptions,
   HostServiceModule,
-  ModelProgress,
 } from '@bendyline/gezel-app-sdk/host';
-import type { AiKnowledgeAction, AiProgress } from '@bendyline/docblocks/host';
-import { buildChatCompletionBody, parseAiChatProgress } from '@bendyline/docblocks/host';
+import type {
+  KitConnectOptions,
+  KitConnection,
+  KitConnector,
+  KitDetection,
+} from '@bendyline/gezel-app-kit/host';
 import { AiHostError } from './ai-errors.js';
 import type { ProviderImages } from './ai-image-service.js';
-import type {
-  AiConnectOptions,
-  AiConnector,
-  AiDetection,
-  AiProviderConnection,
-  ProviderChatChunk,
-  ProviderChatRequest,
-} from './ai-service.js';
 import { DAMAGED_NATIVE_REASON, type GezelNativeHost } from './gezel-native-host.js';
 import { MAS_NATIVE_EXECUTABLES } from './gezel-mas-native.js';
 import {
@@ -28,15 +22,6 @@ import {
   withoutUv,
   type NativeFileManifest,
 } from './gezel-staged-native.js';
-import {
-  gezelKnowledgeState,
-  updateGezelKnowledge,
-  withGezelKnowledge,
-  gezelArticleClient,
-  readGezelArticle,
-  searchGezelArticles,
-} from './gezel-knowledge.js';
-import { gezelTurnRunner } from './gezel-turns.js';
 
 type GezelSdkModule = typeof import('@bendyline/gezel-app-sdk');
 type GezelHostSdkModule = typeof import('@bendyline/gezel-app-sdk/host');
@@ -92,88 +77,30 @@ export function knowledgeRuntimeInstalled(
   }
 }
 
-function nonNegativeInteger(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+/**
+ * A connection as the kit's host takes it: the SDK's own, with its image
+ * surface for DocBlocks' image service, and without catalogs where the hosted
+ * service cannot search them (`knowledgeUnavailable` says why).
+ */
+export interface GezelAiConnection extends KitConnection {
+  readonly images?: DesktopEmbeddingImages;
 }
-function toProviderChunk(chunk: ChatCompletionChunk): ProviderChatChunk {
-  const progress = parseAiChatProgress(chunk.gezel_progress);
-  const choice = chunk.choices[0];
-  const reason = choice?.finish_reason ?? null;
-  const promptTokens = nonNegativeInteger(chunk.usage?.prompt_tokens);
-  const completionTokens = nonNegativeInteger(chunk.usage?.completion_tokens);
-  return {
-    ...(progress ? { progress } : {}),
-    text: typeof choice?.delta?.content === 'string' ? choice.delta.content : '',
-    finishReason: reason === 'length' ? 'length' : reason === null ? null : 'stop',
-    model: typeof chunk.model === 'string' && chunk.model ? chunk.model : null,
-    usage:
-      promptTokens !== null && completionTokens !== null
-        ? { promptTokens, completionTokens }
-        : null,
-  };
-}
-function modelProgress(progress: ModelProgress): AiProgress {
-  const { bytesWritten, totalBytes } = progress;
-  const percent =
-    progress.percent ??
-    (bytesWritten !== undefined && totalBytes !== undefined && totalBytes > 0
-      ? (bytesWritten / totalBytes) * 100
-      : null);
-  return { phase: progress.phase, message: progress.message, percent };
-}
-async function streamFrom(
-  app: GezelApp,
-  request: ProviderChatRequest,
-  signal: AbortSignal,
-  knowledge: boolean,
-): Promise<AsyncIterable<ProviderChatChunk>> {
-  // Workspace passages ground a request even where Gezel offers no catalogs.
-  const workspacePassages = request.workspacePassages?.length
-    ? request.workspacePassages
-    : undefined;
-  // A request may opt out, as a transcript tidy that must add nothing does.
-  const catalogs = knowledge && request.searchKnowledge !== false;
-  const context =
-    catalogs || workspacePassages
-      ? await withGezelKnowledge(app, request.messages, signal, {
-          contextWindow: request.contextWindow,
-          maxTokens: request.maxTokens,
-          query: request.knowledgeQuery,
-          citations: request.knowledgeCitations === true,
-          catalogs,
-          ...(workspacePassages ? { workspacePassages } : {}),
-        })
-      : { messages: [...request.messages], knowledge: null };
-  // The body is shared with the docbench task pack, so a benchmark sends what this sends.
-  const opened = app.chat(
-    {
-      ...buildChatCompletionBody({ ...request, messages: context.messages }),
-      stream: true,
-      stream_options: { include_usage: true, include_progress: true },
-    },
-    { signal },
-  );
-  const { knowledge: cited } = context;
-  if (!cited) {
-    const stream = await opened;
-    return (async function* () {
-      for await (const chunk of stream) yield toProviderChunk(chunk);
-    })();
-  }
-  // Report what was cited at once: loading a large model can take minutes
-  // before the stream opens. A failure to open still surfaces when it is read.
-  opened.catch(() => undefined);
-  return (async function* () {
-    yield { knowledge: cited, text: '', finishReason: null, model: null, usage: null };
-    for await (const chunk of await opened) yield toProviderChunk(chunk);
-  })();
+
+/** The connection the kit's host runs on, catalogs withheld where they would find nothing. */
+export function gezelAiConnection(
+  connection: DesktopEmbeddingConnection,
+  knowledgeUnavailable: string | null,
+): GezelAiConnection {
+  if (!knowledgeUnavailable) return connection;
+  const { knowledge: _withheld, ...rest } = connection;
+  return { ...rest, knowledgeUnavailable };
 }
 
 /** The aspect ratios DocBlocks offers, all of which Gezel accepts. */
 const IMAGE_ASPECTS = new Set(['1:1', '4:3', '3:4', '16:9', '9:16'] as const);
 type GezelAspect = NonNullable<Parameters<DesktopEmbeddingImages['generate']>[0]['aspectRatio']>;
 
-function adaptImages(images: DesktopEmbeddingImages): ProviderImages {
+export function adaptImages(images: DesktopEmbeddingImages): ProviderImages {
   return {
     // A Gezel daemon that predates styles refuses with `styles_unsupported`.
     styles: {
@@ -228,87 +155,14 @@ function adaptImages(images: DesktopEmbeddingImages): ProviderImages {
   };
 }
 
-/** Article listing and reading, where the installed Gezel app SDK offers them. */
-function articleCalls(app: GezelApp): Pick<AiProviderConnection, 'searchArticles' | 'readArticle'> {
-  const client = gezelArticleClient(app);
-  if (!client) return {};
-  return {
-    searchArticles: (query, signal) => searchGezelArticles(app, client, query, signal),
-    readArticle: (request, signal) => readGezelArticle(client, request, signal),
-  };
-}
-
-function adaptConnection(
-  connection: DesktopEmbeddingConnection,
-  knowledgeUnavailable: string | null,
-): AiProviderConnection {
-  const turns = gezelTurnRunner(connection.app);
-  // The hosted service loads whatever it is asked for; only a listed, ready
-  // model is one DocBlocks offered.
-  const assertHostedModelReady = async (id: string, signal: AbortSignal) => {
-    if (connection.mode !== 'hosted') return;
-    const model = await connection.models.inspect(id, { signal });
-    if (!model || model.availability !== 'available')
-      throw new AiHostError(
-        'model-unavailable',
-        model?.unavailable_reason ?? 'That model is not available in DocBlocks.',
-      );
-  };
-  return {
-    mode: connection.mode,
-    ...(connection.images ? { images: adaptImages(connection.images) } : {}),
-    listModels: () => connection.models.list(),
-    ...(knowledgeUnavailable
-      ? { knowledgeUnavailable }
-      : {
-          knowledgeState: (signal: AbortSignal) => gezelKnowledgeState(connection.app, signal),
-          updateKnowledge: (action: AiKnowledgeAction, signal: AbortSignal) =>
-            updateGezelKnowledge(connection.app, action, signal),
-          // As a chat request's passages are found, numbered for citing, so a
-          // turn with tools is held to the same relevance bar.
-          ...articleCalls(connection.app),
-          findKnowledge: async (query: string, signal: AbortSignal) =>
-            (
-              await withGezelKnowledge(connection.app, [{ role: 'user', content: query }], signal, {
-                query,
-                citations: true,
-              })
-            ).knowledge,
-        }),
-    async prepare(model, onProgress) {
-      await connection.models.prepare(model, {
-        onProgress: (progress) => onProgress(modelProgress(progress)),
-      });
-    },
-    async installModel(model, signal, onProgress) {
-      await connection.models.prepare(model, {
-        allowDownload: true,
-        signal,
-        onProgress: (progress) => onProgress(modelProgress(progress)),
-      });
-      onProgress({ phase: 'ready', message: 'Model is ready.', percent: 100 });
-    },
-    async streamChat(request, signal) {
-      await assertHostedModelReady(request.model, signal);
-      return streamFrom(connection.app, request, signal, knowledgeUnavailable === null);
-    },
-    async runTurn(request, hooks, signal) {
-      await assertHostedModelReady(request.model, signal);
-      return turns(request, hooks, signal);
-    },
-    revoke: () => connection.revoke(),
-    close: () => connection.close(),
-  };
-}
-
-export class GezelConnector implements AiConnector {
+export class GezelConnector implements KitConnector<GezelAiConnection> {
   readonly providerName = 'Gezel';
   private sdk: Promise<GezelSdkModule> | null = null;
   private hostSdk: Promise<GezelHostSdkModule> | null = null;
   private service: Promise<HostServiceModule> | null = null;
   constructor(private readonly options: GezelConnectorOptions) {}
 
-  async detect(): Promise<AiDetection> {
+  async detect(): Promise<KitDetection> {
     const canHost = this.canHost();
     const unavailable = this.options.hostNative?.unavailableReason;
     const host = { canHost, ...(unavailable ? { hostUnavailableReason: unavailable } : {}) };
@@ -326,7 +180,7 @@ export class GezelConnector implements AiConnector {
     };
   }
 
-  async connect(options: AiConnectOptions): Promise<AiProviderConnection> {
+  async connect(options: KitConnectOptions): Promise<GezelAiConnection> {
     const sdk = await this.hostModule();
     if (typeof sdk.connectDesktopEmbedding !== 'function')
       throw new AiHostError('runtime-missing', 'Update DocBlocks and its AI runtime together.');
@@ -360,7 +214,7 @@ export class GezelConnector implements AiConnector {
       { interactive: options.interactive },
     );
     const knowledgeRuntime = this.options.knowledgeRuntime ?? knowledgeRuntimeInstalled;
-    return adaptConnection(
+    return gezelAiConnection(
       connection,
       connection.mode === 'hosted' && !knowledgeRuntime() ? HOSTED_KNOWLEDGE_UNAVAILABLE : null,
     );

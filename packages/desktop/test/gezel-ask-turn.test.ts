@@ -19,11 +19,10 @@ import {
   parseAiTurnEvent,
   parseWorkspacePassageUri,
   type AiPreferences,
-  type AiResult,
-  type AiTurnCompletion,
   type AiTurnMessage,
   type DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
+import type { KitModelEntry } from '@bendyline/gezel-app-kit/host';
 import {
   acceptChange,
   createChangeStore,
@@ -34,13 +33,11 @@ import {
 } from '@bendyline/docblocks-react/ai';
 
 import {
-  AiService,
+  createDocBlocksAiHost,
   DEFAULT_AI_PREFERENCES,
-  type AiConnector,
-  type AiProviderConnection,
-} from '../main/ai/ai-service.js';
-import type { ProviderModelEntry } from '../main/ai/ai-models.js';
-import { gezelTurnRunner } from '../main/ai/gezel-turns.js';
+  type DocBlocksAiHost,
+} from '../main/ai/ai-host.js';
+import type { GezelAiConnection } from '../main/ai/gezel-connector.js';
 
 type Chunk = Record<string, unknown> | '[DONE]';
 type RunTurn = NonNullable<DocBlocksHostAiAPI['runTurn']>;
@@ -87,34 +84,18 @@ const calls = (id: string, name: string, args: Record<string, unknown>): Chunk[]
   '[DONE]',
 ];
 
-/** The host API's `runTurn` over the service, as the preload bridge builds it over IPC. */
-function hostRunTurn(service: AiService): RunTurn {
-  let next = 0;
-  return (request, handlers) => {
-    const key = `test:${(next += 1)}`;
-    let settle: (result: AiResult<AiTurnCompletion>) => void = () => undefined;
-    const done = new Promise<AiResult<AiTurnCompletion>>((resolve) => {
-      settle = resolve;
-    });
-    service.startTurn(
-      key,
-      request,
-      (sent) => {
+/** The host API's `runTurn` over DocBlocks' host, events read strictly as the preload reads them. */
+function hostRunTurn(host: DocBlocksAiHost): RunTurn {
+  return (request, handlers) =>
+    host.runTurn(request, {
+      onEvent(sent) {
         // Events cross to the renderer as plain data and are read strictly there.
         const event = parseAiTurnEvent(JSON.parse(JSON.stringify(sent)));
         if (!event) throw new Error(`The renderer could not read ${JSON.stringify(sent)}`);
         handlers.onEvent(event);
-        if (event.kind === 'done') settle({ ok: true, value: event.completion });
-        else if (event.kind === 'error') settle({ ok: false, error: event.error });
       },
-      (call, signal) =>
-        handlers.onToolCall({
-          ...call,
-          onCancel: (listener) => signal.addEventListener('abort', listener, { once: true }),
-        }),
-    );
-    return { done, cancel: () => service.cancelTurn(key) };
-  };
+      onToolCall: (call) => handlers.onToolCall(call),
+    });
 }
 
 describe("Ask's tool turn through Gezel's route", function () {
@@ -123,7 +104,7 @@ describe("Ask's tool turn through Gezel's route", function () {
   this.timeout(30_000);
   let home: string | null = null;
   let stop: (() => Promise<void>) | null = null;
-  let service: AiService | null = null;
+  let service: DocBlocksAiHost | null = null;
 
   afterEach(async () => {
     await service?.dispose();
@@ -166,29 +147,29 @@ describe("Ask's tool turn through Gezel's route", function () {
       token: running.clientToken,
       fetch: running.fetch,
     });
-    const connection: AiProviderConnection = {
+    // The SDK's app client is the connection's, as `connectDesktopEmbedding` makes it.
+    const connection: GezelAiConnection = {
       mode: 'hosted',
-      listModels: async () => (await app.models()).data as readonly ProviderModelEntry[],
-      streamChat: async () => {
-        throw new Error('not used');
+      app,
+      models: {
+        list: async () => (await app.models()).data as readonly KitModelEntry[],
+        prepare: async () => undefined,
       },
-      runTurn: gezelTurnRunner(app),
-      revoke: async () => undefined,
       close: async () => undefined,
-    } as unknown as AiProviderConnection;
-    const connector: AiConnector = {
-      providerName: 'Gezel',
-      detect: async () => ({ installed: false, running: false, version: null, canHost: true }),
-      connect: async () => connection,
-      forget: async () => undefined,
     };
     const preferences: AiPreferences = { ...DEFAULT_AI_PREFERENCES, enabled: true, model: MODEL };
-    service = new AiService({
-      connector,
+    service = createDocBlocksAiHost({
+      connector: {
+        providerName: 'Gezel',
+        detect: async () => ({ installed: false, running: false, version: null, canHost: true }),
+        connect: async () => connection,
+        forget: async () => undefined,
+      },
       preferences: { read: async () => preferences, write: async () => undefined },
+      deviceFit: async () => ({ kind: 'unknown' }) as never,
     });
     await service.start();
-    for (let turn = 0; turn < 50 && (await service.getStatus()).kind !== 'ready'; turn += 1) {
+    for (let turn = 0; turn < 50 && (await service.status()).kind !== 'ready'; turn += 1) {
       await new Promise<void>((resolve) => setTimeout(resolve, 10));
     }
     return { service, prompts };
@@ -214,7 +195,7 @@ describe("Ask's tool turn through Gezel's route", function () {
 
   it('offers the model tool turns, and Gezel accepts every Ask tool', async () => {
     const { service: ai } = await connected([says('Hello.')]);
-    const status = await ai.getStatus();
+    const status = await ai.status();
     expect(status.kind === 'ready' && status.model?.toolTurns).to.deep.include({
       supported: true,
       transcript: 'wire',

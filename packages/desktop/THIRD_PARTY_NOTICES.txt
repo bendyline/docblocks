@@ -6,7 +6,7 @@ Run `npm run generate:notices` from the repository root.
 Packages present in the emitted renderer Vite/Rollup module graph, plus the copied harper.js and IronCalc WebAssembly engines, Electron itself, and the production dependencies copied beside the bundled main process.
 
 Inventory source: package-lock.json and packages/desktop/dist/renderer/THIRD_PARTY_COMPONENTS.json.
-Components: 272.
+Components: 273.
 
 The copied IronCalc formula engine and its selected upstream MIT license ship inside the renderer at `ironcalc/`.
 Electron's own license and Chromium third-party notices are copied as `licenses/ELECTRON_LICENSE.txt` and `licenses/ELECTRON_THIRD_PARTY_NOTICES.html` in the application resources directory.
@@ -19,11 +19,12 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
-| @bendyline/gezel | 1.3.11 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-app-sdk | 1.2.12 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-catalog | 1.3.12 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-client | 1.3.11 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-inference | 1.1.11 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel | 1.3.12 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-app-kit | 1.0.0 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-app-sdk | 1.2.13 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-catalog | 1.3.13 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-client | 1.3.12 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-inference | 1.1.12 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/gezel-knowledge | 1.2.15 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/gezk | 1.0.9 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/squisq | 2.15.0 | MIT | https://github.com/bendyline/squisq |
@@ -309,8 +310,8 @@ The following locked packages declare a license identifier but publish no packag
 | onnxruntime-node | 1.30.0 | MIT | https://www.npmjs.com/package/onnxruntime-node |
 
 ==============================================================================
-Components: @bendyline/gezel-app-sdk@1.2.12, @bendyline/gezel-catalog@1.3.12, @bendyline/gezel-client@1.3.11, @bendyline/gezel-inference@1.1.11, @bendyline/gezel-knowledge@1.2.15, @bendyline/gezel@1.3.11, @bendyline/gezk@1.0.9
-Source files: node_modules/@bendyline/gezel-app-sdk/LICENSE, node_modules/@bendyline/gezel-catalog/LICENSE, node_modules/@bendyline/gezel-client/LICENSE, node_modules/@bendyline/gezel-knowledge/LICENSE, node_modules/@bendyline/gezel/LICENSE, node_modules/@bendyline/gezk/LICENSE, packages/desktop/node_modules/@bendyline/gezel-inference/LICENSE
+Components: @bendyline/gezel-app-kit@1.0.0, @bendyline/gezel-app-sdk@1.2.13, @bendyline/gezel-catalog@1.3.13, @bendyline/gezel-client@1.3.12, @bendyline/gezel-inference@1.1.12, @bendyline/gezel-knowledge@1.2.15, @bendyline/gezel@1.3.12, @bendyline/gezk@1.0.9
+Source files: node_modules/@bendyline/gezel-app-kit/LICENSE, node_modules/@bendyline/gezel-app-sdk/LICENSE, node_modules/@bendyline/gezel-catalog/LICENSE, node_modules/@bendyline/gezel-client/LICENSE, node_modules/@bendyline/gezel-inference/LICENSE, node_modules/@bendyline/gezel-knowledge/LICENSE, node_modules/@bendyline/gezel/LICENSE, node_modules/@bendyline/gezk/LICENSE
 ==============================================================================
 MIT License
 

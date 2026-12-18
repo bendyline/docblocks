@@ -6,7 +6,7 @@ Run `npm run generate:notices` from the repository root.
 Resolved runtime and optional dependency closure declared by packages/react/package.json. Peer dependencies are supplied by the consuming application and are not included.
 
 Inventory source: package-lock.json.
-Components: 392.
+Components: 393.
 
 This notice is included in the published npm tarball. Transitive packages installed by npm also retain their package-local license files.
 
@@ -15,6 +15,7 @@ This notice is included in the published npm tarball. Transitive packages instal
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
 | @antfu/install-pkg | 2.1.0 | MIT | https://github.com/antfu-collective/install-pkg |
+| @bendyline/gezel-app-kit | 1.0.0 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/gezel-knowledge | 1.2.15 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/gezel-retrieval | 1.0.3 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/gezk | 1.0.9 | MIT | https://github.com/bendyline/gezel |
@@ -449,8 +450,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/gezel-knowledge@1.2.15, @bendyline/gezel-retrieval@1.0.3, @bendyline/gezk@1.0.9
-Source files: node_modules/@bendyline/gezel-knowledge/LICENSE, node_modules/@bendyline/gezel-retrieval/LICENSE, node_modules/@bendyline/gezk/LICENSE
+Components: @bendyline/gezel-app-kit@1.0.0, @bendyline/gezel-knowledge@1.2.15, @bendyline/gezel-retrieval@1.0.3, @bendyline/gezk@1.0.9
+Source files: node_modules/@bendyline/gezel-app-kit/LICENSE, node_modules/@bendyline/gezel-knowledge/LICENSE, node_modules/@bendyline/gezel-retrieval/LICENSE, node_modules/@bendyline/gezk/LICENSE
 ==============================================================================
 MIT License
 

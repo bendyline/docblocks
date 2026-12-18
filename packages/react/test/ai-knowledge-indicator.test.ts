@@ -43,7 +43,7 @@ describe('AiKnowledgeIndicator', () => {
     expect(host.querySelector('summary')?.textContent).to.contain('2 sources');
     const items = [...host.querySelectorAll('li')].map((item) => item.textContent);
     expect(items).to.deep.equal(['Aphid', 'Rose bed › Pests · garden/rose bed.md, lines 3–9']);
-    expect(host.querySelector('.db-ai-knowledge-note')).to.equal(null);
+    expect(host.querySelector('.gk-sources-note')).to.equal(null);
 
     const opened: WorkspacePassageReference[] = [];
     act(() =>
@@ -54,7 +54,7 @@ describe('AiKnowledgeIndicator', () => {
         }),
       ),
     );
-    const open = host.querySelector<HTMLButtonElement>('.db-ai-knowledge-note');
+    const open = host.querySelector<HTMLButtonElement>('.gk-sources-note');
     expect(open?.textContent).to.equal('Rose bed › Pests');
     act(() => open?.click());
     expect(opened).to.deep.equal([

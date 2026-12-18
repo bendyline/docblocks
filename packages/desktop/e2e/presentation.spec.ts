@@ -180,7 +180,7 @@ test('designs Custom summaries in View › Summaries and exports a timed MP4', a
     const section = settingsDialog.getByRole('group', { name: 'AI assistance' });
     await section.getByRole('checkbox', { name: 'Use AI features' }).check();
     await section.getByRole('button', { name: 'Connect to Gezel' }).click();
-    await expect(section.locator('.db-settings-ai-code')).toHaveText(FAKE_GEZEL_CODE);
+    await expect(section.locator('.gk-code')).toHaveText(FAKE_GEZEL_CODE);
     fake.approve();
     await expect
       .poll(() =>

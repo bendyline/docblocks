@@ -7,7 +7,19 @@ import {
   parseAiTurnEvent,
 } from '@bendyline/docblocks/host';
 
-import { selectModel, toAiModelDownloadList, toAiModelList } from '../main/ai/ai-models.js';
+import { selectModel } from '@bendyline/gezel-app-kit';
+import {
+  toAiModelDownloadList as kitDownloadList,
+  toAiModelList as kitModelList,
+  type KitModelEntry,
+} from '@bendyline/gezel-app-kit/host';
+import { DOCBLOCKS_MODEL_POLICY } from '../main/ai/ai-host.js';
+
+/** The app kit's listing, with DocBlocks' model policy, as its AI host reads it. */
+const toAiModelList = (entries: readonly object[]) =>
+  kitModelList(entries as readonly KitModelEntry[], { policy: DOCBLOCKS_MODEL_POLICY });
+const toAiModelDownloadList = (entries: readonly object[]) =>
+  kitDownloadList(entries as readonly KitModelEntry[], { policy: DOCBLOCKS_MODEL_POLICY });
 import { aiError, AiHostError, refusedRequest, toAiError } from '../main/ai/ai-errors.js';
 
 describe('desktop AI model listing', () => {
