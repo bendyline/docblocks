@@ -266,3 +266,154 @@ export async function loadFileSource(
     return null;
   }
 }
+
+/** Cell text as a table shows it, header row first. */
+export interface TableCells {
+  readonly headers: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+/**
+ * The table a person pointed at, as a source charts can draw: or why it
+ * cannot be one.
+ */
+export type LocatedTable =
+  | { readonly status: 'found'; readonly source: TableDataSource }
+  | {
+      readonly status: 'unavailable';
+      readonly reason: 'no-heading' | 'not-chartable' | 'charted-section' | 'not-found';
+    };
+
+interface TableEntry {
+  readonly cells: TableCells;
+  readonly start: number;
+  readonly end: number;
+  /** The source id it would have, or null before the first heading. */
+  readonly id: string | null;
+}
+
+/** Every top-level table in `markdown`, in document order, with the source id it would have. */
+function tableEntries(markdown: string): TableEntry[] {
+  let blocks: Block[];
+  try {
+    blocks = flattenBlocks(markdownToDoc(parseMarkdown(markdown)).blocks);
+  } catch {
+    return [];
+  }
+  const entries: TableEntry[] = [];
+  for (const block of blocks) {
+    const named = Boolean(block.sourceHeading) && !block.accessoryBlock;
+    const tables = (block.contents ?? []).filter(
+      (node): node is MarkdownTable => node.type === 'table',
+    );
+    tables.forEach((table, index) => {
+      const start = table.position?.start.offset;
+      const end = table.position?.end.offset;
+      if (typeof start !== 'number' || typeof end !== 'number') return;
+      entries.push({
+        cells: tableCells(table),
+        start,
+        end,
+        id: !named
+          ? null
+          : index === 0
+            ? `table:${block.id}`
+            : `table:${block.id}#${String(index + 1)}`,
+      });
+    });
+  }
+  return entries.sort((a, b) => a.start - b.start);
+}
+
+function resolve(markdown: string, entry: TableEntry | undefined): LocatedTable {
+  if (!entry) return { status: 'unavailable', reason: 'not-found' };
+  if (entry.id === null) return { status: 'unavailable', reason: 'no-heading' };
+  const source = findDataSources(markdown).find(
+    (candidate): candidate is TableDataSource =>
+      candidate.kind === 'table' && candidate.id === entry.id,
+  );
+  if (source) return { status: 'found', source };
+  const { headers, rows } = entry.cells;
+  return {
+    status: 'unavailable',
+    reason: chartable(headers, rows) ? 'charted-section' : 'not-chartable',
+  };
+}
+
+/** A cell's text reduced to its letters and digits, so rendering differences do not matter. */
+function cellKey(cell: string): string {
+  return cell
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/** How much of `shown` matches `entry`, 0–1; 0 when their shapes differ. */
+function cellMatch(shown: TableCells, entry: TableCells): number {
+  if (shown.rows.length !== entry.rows.length || shown.headers.length !== entry.headers.length) {
+    return 0;
+  }
+  const pairs = [
+    [shown.headers, entry.headers],
+    ...shown.rows.map((row, index) => [row, entry.rows[index] ?? []] as const),
+  ];
+  let total = 0;
+  let same = 0;
+  for (const [a, b] of pairs) {
+    a.forEach((cell, index) => {
+      total++;
+      if (cellKey(cell) === cellKey(b[index] ?? '')) same++;
+    });
+  }
+  return total === 0 ? 0 : same / total;
+}
+
+/** The least share of cells that must match for a shown table to be a written one. */
+const MIN_CELL_MATCH = 0.7;
+
+/**
+ * The written table a rendered one shows: the one whose cells match, of the
+ * same shape. `ordinal` (which table it is on the page, from 0) breaks a tie
+ * between tables that read the same.
+ */
+export function locateTableByCells(markdown: string, shown: TableCells, ordinal = 0): LocatedTable {
+  const entries = tableEntries(markdown);
+  let best: { entry: TableEntry; score: number; distance: number } | undefined;
+  entries.forEach((entry, index) => {
+    const score = cellMatch(shown, entry.cells);
+    if (score < MIN_CELL_MATCH) return;
+    const distance = Math.abs(index - ordinal);
+    if (
+      !best ||
+      score > best.score + 1e-9 ||
+      (Math.abs(score - best.score) <= 1e-9 && distance < best.distance)
+    ) {
+      best = { entry, score, distance };
+    }
+  });
+  return resolve(markdown, best?.entry);
+}
+
+/** The written table that holds character `offset` of `markdown` (a caret in Source view). */
+export function locateTableAtOffset(markdown: string, offset: number): LocatedTable {
+  return resolve(
+    markdown,
+    tableEntries(markdown).find((entry) => offset >= entry.start && offset <= entry.end),
+  );
+}
+
+/** What a person reads when the table they pointed at cannot be charted. */
+export function unavailableTableMessage(
+  reason: Extract<LocatedTable, { status: 'unavailable' }>['reason'],
+): string {
+  switch (reason) {
+    case 'no-heading':
+      return 'Add a heading above this table to analyze it. A chart names the section that holds its data.';
+    case 'not-chartable':
+      return 'This table has nothing to chart. It needs at least three rows and a column of numbers.';
+    case 'charted-section':
+      return 'A chart already draws this section’s data. Move the table into a section of its own to analyze it.';
+    case 'not-found':
+      return 'DocBlocks could not find this table in the document. Switch to Write view and try again.';
+  }
+}

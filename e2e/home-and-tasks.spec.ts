@@ -65,15 +65,14 @@ test('Quick Jot adds tasks once Home sets up a tasks folder, and Home lists what
   const home = page.getByRole('region', { name: 'Home' });
   await expect(home.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/:home$/);
-  // The only workspace has its card, unmarked: there is no other to tell it from.
-  const workspaces = home.getByRole('region', { name: 'Workspaces', exact: true });
-  await expect(workspaces.getByRole('heading', { level: 3 })).toHaveText(['My Documents']);
+  // Switching only needs a section when there is a choice.
+  await expect(home.getByRole('region', { name: 'Workspaces', exact: true })).toHaveCount(0);
   // Home no longer has a capture row of its own: Quick Jot in the left pane is it.
   await expect(page.getByLabel('Add a task or jot something down')).toHaveCount(0);
-  // Until a tasks folder exists, a jot can become a document but not a task.
+  // Task setup is deferred until the first explicit use.
   await quickJot(page).getByLabel('Jot something down').fill('Probe');
   await expect(quickJot(page).getByRole('button', { name: JOT_BUTTONS.document })).toBeVisible();
-  await expect(quickJot(page).getByRole('button', { name: JOT_BUTTONS.task })).toHaveCount(0);
+  await expect(quickJot(page).getByRole('button', { name: JOT_BUTTONS.task })).toBeVisible();
   await quickJot(page).getByLabel('Jot something down').fill('');
 
   await setUpFromHome(page, 'tasks');
@@ -289,16 +288,8 @@ test("Home's search box and the search pane share one query across workspaces", 
   const box = home.getByRole('searchbox', { name: 'Search all workspaces' });
   await expect(box).toBeVisible({ timeout: 15_000 });
 
-  // The first character shows the pane, and typing carries on in Home's box.
-  const pane = page.locator('.db-search-panel');
-  const input = pane.locator('.db-search-input');
-  await box.click();
-  await page.keyboard.type('W');
-  await expect(input).toBeVisible();
-  await expect(input).toHaveValue('W');
-  await expect(box).toBeFocused();
-  await page.keyboard.type('elcome to DocBlocks');
-  await expect(input).toHaveValue('Welcome to DocBlocks');
+  const pane = home.locator('.db-search-panel');
+  await box.fill('Welcome to DocBlocks');
   await expect(box).toBeFocused();
   // It searches every workspace.
   const results = pane.getByRole('tree', { name: 'Search results' });
@@ -306,13 +297,18 @@ test("Home's search box and the search pane share one query across workspaces", 
     timeout: 30_000,
   });
 
-  // The two fields are one query: typing in the pane shows in Home's box.
-  await input.fill('Welcome');
-  await expect(box).toHaveValue('Welcome');
-
-  // Enter in Home's box moves to the pane's field.
   await box.press('Enter');
+  await expect(pane.locator('.db-search-document').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+  await box.fill('Welcome');
+  await home.getByRole('button', { name: 'Search options' }).click();
+  const input = page.locator('.db-search-input');
+  await expect(input).toHaveValue('Welcome');
   await expect(input).toBeFocused();
+  await input.fill('Welcome to DocBlocks');
+  await expect(box).toHaveValue('Welcome to DocBlocks');
 });
 
 test("a workspace's landing lists its recently edited documents", async ({ page }) => {
@@ -419,7 +415,9 @@ test('a task in another workspace is ticked off from Home', async ({ page }) => 
   await expect(elsewhere.getByRole('checkbox', { name: /Renew library card/ })).toHaveCount(0);
   // Written just now, so it leads that workspace's recently edited documents.
   const recent = elsewhere.getByRole('list', { name: 'Recently edited in My Documents' });
-  await expect(recent.getByRole('button').first()).toHaveText('Renew library card');
+  await expect(recent.getByRole('button').first()).toHaveAccessibleName(
+    /Renew library card.*Tasks\/Done\/Renew library card\.md/,
+  );
 
   // The workspace's name opens it, at its own Home.
   await elsewhere.getByRole('button', { name: 'Open My Documents' }).click();

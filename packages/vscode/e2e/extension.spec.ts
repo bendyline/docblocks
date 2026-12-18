@@ -1,4 +1,5 @@
 import type { FrameLocator, Locator, Page } from '@playwright/test';
+import { openFromExplorer } from './default-editor.js';
 import { expect, test } from './test.js';
 
 /**
@@ -93,10 +94,7 @@ async function openFileInDocBlocks(page: Page, fileName: string) {
 }
 
 async function openFileByDefault(page: Page, fileName: string) {
-  const explorer = page.locator('.explorer-folders-view');
-  const file = explorer.getByText(fileName);
-  await expect(file).toBeVisible({ timeout: 10_000 });
-  await file.click();
+  await openFromExplorer(page, fileName);
   await page.waitForTimeout(3_000);
 }
 

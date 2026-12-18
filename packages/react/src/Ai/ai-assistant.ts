@@ -18,6 +18,7 @@ import {
   splitReviewParts,
 } from './review-parts.js';
 import { reviewKnowledgeQuery } from './review-knowledge.js';
+import { searchTopic } from './search-topic.js';
 import { quoteOccurrences, type ExcerptRange } from './review-locate.js';
 import {
   inSideInformation,
@@ -62,8 +63,9 @@ const FACTS_RULE =
   'or "disputed", so do you. ';
 
 /**
- * What to search knowledge catalogs for: the request and its subject, not the
- * whole prompt, whose document text would otherwise drown the request out.
+ * What to search knowledge catalogs for: the request's subject (`searchTopic`)
+ * and the document's, not the whole prompt, whose document text would
+ * otherwise drown the request out.
  */
 function knowledgeQuery(...parts: string[]): { knowledgeQuery?: string } {
   const query = parts
@@ -102,7 +104,7 @@ export function buildDraftRequest(options: {
     return {
       purpose: 'write',
       temperature: 0.35,
-      ...knowledgeQuery(instructions, options.selectedText),
+      ...knowledgeQuery(searchTopic(instructions), options.selectedText),
       ...CITED,
       messages: [
         {
@@ -151,7 +153,7 @@ export function buildDraftRequest(options: {
   return {
     purpose: 'write',
     temperature: 0.7,
-    ...knowledgeQuery(instructions, documentTitle(options.documentSource)),
+    ...knowledgeQuery(searchTopic(instructions), documentTitle(options.documentSource)),
     ...CITED,
     messages: [
       {

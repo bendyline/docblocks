@@ -243,6 +243,7 @@ export {
 } from './wire-policy.js';
 
 export * from './ai-knowledge.js';
+export * from './ai-turns.js';
 export * from './ai-images.js';
 export {
   AI_SUGGESTION_MIN_BYTES,
@@ -263,11 +264,29 @@ export {
 export {
   providerModelDocbench,
   providerModelIsSystem,
+  providerModelLaunchWindow,
   providerModelRanking,
+  providerModelToolTurns,
   sortModelDownloads,
   type ProviderModelRanking,
   type ProviderModelRatings,
 } from './ai-provider-models.js';
+export {
+  providerTurnEvent,
+  providerTurnPartialTranscript,
+  providerTurnRunner,
+  type ProviderTurnEvent,
+  type ProviderTurnHooks,
+  type ProviderTurnInput,
+  type ProviderTurnMessage,
+  type ProviderTurnOptions,
+  type ProviderTurnRequest,
+  type ProviderTurnResult,
+  type ProviderTurnRunner,
+  type ProviderTurnTool,
+  type ProviderTurnToolContext,
+  type ProviderTurnWireEvent,
+} from './ai-provider-turns.js';
 
 import type { DocBlocksHostAPI, HostEnvironment } from './types.js';
 import {

@@ -9,6 +9,7 @@
  */
 
 import type { FrameLocator, Page } from '@playwright/test';
+import { openFromExplorer } from './default-editor.js';
 import { expect, test } from './test.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,13 +58,8 @@ test.describe('DocBlocks markdown editor — full bootstrap', () => {
   });
 
   test('opens test-doc.md by default and renders fixture content', async ({ page }) => {
-    // Locate file in explorer
-    const explorer = page.locator('.explorer-folders-view');
-    const testFile = explorer.getByText('test-doc.md');
-    await expect(testFile).toBeVisible({ timeout: 10_000 });
-
     // Markdown files should default into DocBlocks.
-    await testFile.click();
+    await openFromExplorer(page, 'test-doc.md');
     await page.waitForTimeout(2_500);
 
     // Webview mount
@@ -129,8 +125,7 @@ test.describe('DocBlocks markdown editor — full bootstrap', () => {
     );
 
     try {
-      const explorer = page.locator('.explorer-folders-view');
-      await explorer.getByText('test-doc.md').click();
+      await openFromExplorer(page, 'test-doc.md');
       const sourceEditor = await getWebviewContent(page);
       const link = sourceEditor.getByRole('link', { name: 'Open linked document' });
       await expect(link).toBeVisible({ timeout: 15_000 });

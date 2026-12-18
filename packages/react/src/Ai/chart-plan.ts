@@ -142,12 +142,22 @@ export function chartCandidates(
   );
 }
 
+export interface ChartMenuOptions {
+  /**
+   * The most scatter plots the menu holds. A table of related scores (a
+   * benchmark's) correlates everywhere, and twenty "higher review goes with
+   * higher writing" plots would crowd out the bar chart a reader came for.
+   */
+  readonly maxScatter?: number;
+}
+
 /** Menu items for a source's candidates: facts computed, best first, varied. */
 export function chartMenu(
   candidates: readonly ChartCandidate[],
   table: { readonly headers: readonly string[]; readonly rows: readonly (readonly string[])[] },
   size: number,
   rowNoun?: string,
+  options: ChartMenuOptions = {},
 ): ChartMenuItem[] {
   const scored = candidates
     .flatMap((candidate) => {
@@ -155,20 +165,25 @@ export function chartMenu(
       return facts ? [{ candidate: { ...candidate, score: facts.score }, facts }] : [];
     })
     .sort((a, b) => b.candidate.score - a.candidate.score);
+  const maxScatter = options.maxScatter ?? Number.POSITIVE_INFINITY;
+  const scatters = (list: readonly (typeof scored)[number][]) =>
+    list.filter((entry) => entry.candidate.recipe.family === 'scatter').length;
+  const fits = (list: readonly (typeof scored)[number][], entry: (typeof scored)[number]) =>
+    entry.candidate.recipe.family !== 'scatter' || scatters(list) < maxScatter;
   // At most two of a kind over the same label column first, so a menu of
   // ten bar charts by region leaves room for a trend or a scatter.
   const picked: typeof scored = [];
   const seen = new Map<string, number>();
   for (const entry of scored) {
     const key = `${entry.candidate.recipe.family}:${entry.candidate.recipe.label}`;
-    if ((seen.get(key) ?? 0) >= 2) continue;
+    if ((seen.get(key) ?? 0) >= 2 || !fits(picked, entry)) continue;
     seen.set(key, (seen.get(key) ?? 0) + 1);
     picked.push(entry);
     if (picked.length >= size) break;
   }
   for (const entry of scored) {
     if (picked.length >= size) break;
-    if (!picked.includes(entry)) picked.push(entry);
+    if (!picked.includes(entry) && fits(picked, entry)) picked.push(entry);
   }
   return picked.map((entry, index) => ({ id: `C${String(index + 1)}`, ...entry }));
 }

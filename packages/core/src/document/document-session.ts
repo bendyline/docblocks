@@ -22,10 +22,20 @@ import type {
 } from './types.js';
 import { isFileSystemMoveStateError } from '../filesystem/move-error.js';
 import { DocumentLineage, type DocumentParting, type DocumentVersionOrigin } from './lineage.js';
-import type { DocumentRecoveryJournal, DocumentRecoveryRecord } from './recovery-journal.js';
+import type {
+  DocumentRecoveryJournal,
+  DocumentRecoveryRecord,
+  DocumentRecoveryWrite,
+} from './recovery-journal.js';
+import type { OwnedDocumentRecoveryOverflow } from './recovery-overflow.js';
 import { mergeText } from './three-way-merge.js';
 
 type SessionListener = () => void;
+
+/** Newest first, as the journal lists its records. */
+function newestDraftFirst(left: DocumentRecoveryRecord, right: DocumentRecoveryRecord): number {
+  return right.updatedAt - left.updatedAt || right.revision - left.revision;
+}
 
 const DEFAULT_AUTO_SAVE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000] as const;
 const DEFAULT_AUTO_MERGE_IDLE_MS = 1_500;
@@ -90,6 +100,11 @@ export class DocumentSession {
   private readonly autoSaveRetryDelaysMs: readonly number[];
   private readonly recoveryJournal: DocumentRecoveryJournal | null;
   private recoveredRecords: DocumentRecoveryRecord[] = [];
+  /** Drafts too large for the journal; see DocumentSessionOptions.recoveryOverflow. */
+  private readonly recoveryOverflow: OwnedDocumentRecoveryOverflow | null;
+  private recoveredOverflowRecords: DocumentRecoveryRecord[] = [];
+  /** Documents whose drafts this session keeps in the overflow store, not the journal. */
+  private readonly overflowTargets = new Set<string>();
   private readonly listeners = new Set<SessionListener>();
   private readonly eventListeners = new Set<DocumentSessionEventListener>();
   private readonly autoMergeEnabled: boolean;
@@ -139,7 +154,10 @@ export class DocumentSession {
     this.autoSaveRetryDelaysMs = normalizeRetryDelays(
       options.autoSaveRetryDelaysMs ?? DEFAULT_AUTO_SAVE_RETRY_DELAYS_MS,
     );
-    this.recoveryJournal = options.recoveryJournal?.forOwner(crypto.randomUUID()) ?? null;
+    // One owner for both stores, so a draft is one branch wherever it is kept.
+    const recoveryOwner = crypto.randomUUID();
+    this.recoveryJournal = options.recoveryJournal?.forOwner(recoveryOwner) ?? null;
+    this.recoveryOverflow = options.recoveryOverflow?.forOwner(recoveryOwner) ?? null;
     this.autoMergeEnabled = options.autoMergeEnabled ?? true;
     this.autoMergeIdleMs = Math.max(0, options.autoMergeIdleMs ?? DEFAULT_AUTO_MERGE_IDLE_MS);
     this.concurrentSaveGraceMs = Math.max(
@@ -833,6 +851,9 @@ export class DocumentSession {
         this.emit();
         return null;
       }
+      // Drafts in the overflow store are read before the document opens; the
+      // journal's are read synchronously below.
+      const overflowDrafts = next.target ? await this.listOverflowDrafts(next.target.key) : [];
 
       this.generation += 1;
       this.externalSequence = -1;
@@ -851,7 +872,7 @@ export class DocumentSession {
       this.haltDrain = false;
       this.lifecycle = 'open';
       this.frozen = false;
-      const recoveryState = this.restoreRecoverySnapshot();
+      const recoveryState = this.restoreRecoverySnapshot(overflowDrafts);
       if (recoveryState === 'dirty') this.scheduleAutoSave();
       this.emit();
       return this.snapshot;
@@ -997,11 +1018,13 @@ export class DocumentSession {
         this.conflict = null;
         this.haltDrain = false;
       }
-      this.recoveryJournal?.acknowledge({
+      const acknowledgement = {
         targetKey: target.key,
         generation,
         persistedRevision: this.persistedRevision,
-      });
+      };
+      this.recoveryJournal?.acknowledge(acknowledgement);
+      this.recoveryOverflow?.acknowledge(acknowledgement);
       this.acknowledgeRecoveredRecords();
       this.emit();
     }
@@ -1023,21 +1046,25 @@ export class DocumentSession {
    * been read. A matching baseline is safe to resume as dirty; a changed
    * baseline becomes an explicit conflict and is never auto-overwritten.
    */
-  private restoreRecoverySnapshot(): 'none' | 'dirty' | 'conflict' {
+  private restoreRecoverySnapshot(
+    overflowDrafts: readonly DocumentRecoveryRecord[] = [],
+  ): 'none' | 'dirty' | 'conflict' {
     this.recoveredRecords = [];
-    if (!this.target || !this.recoveryJournal) return 'none';
-    const records = this.recoveryJournal.list(this.target.key);
-    const recovered = records[0];
+    this.recoveredOverflowRecords = [];
+    if (!this.target) return 'none';
+    const journaled = this.recoveryJournal?.list(this.target.key) ?? [];
+    // The newest draft wins, whichever store kept it.
+    const recovered = [...journaled, ...overflowDrafts].sort(newestDraftFirst)[0];
     if (!recovered) return 'none';
 
     // Interrupted recovery can leave the same branch under several owners.
     // Capture those exact records now so resolving it retires every copy, but
     // never a distinct draft or an owner's later edit.
-    this.recoveredRecords = records.filter(
-      (record) =>
-        record.content === recovered.content &&
-        record.persistedContent === recovered.persistedContent,
-    );
+    const sameBranch = (record: DocumentRecoveryRecord) =>
+      record.content === recovered.content &&
+      record.persistedContent === recovered.persistedContent;
+    this.recoveredRecords = journaled.filter(sameBranch);
+    this.recoveredOverflowRecords = overflowDrafts.filter(sameBranch);
 
     if (recovered.content === this.content) {
       this.acknowledgeRecoveredRecords();
@@ -1061,7 +1088,9 @@ export class DocumentSession {
     this.conflict = {
       recoveredDraft: true,
       recoveredDraftCapturedAt: Math.min(
-        ...this.recoveredRecords.map((record) => record.updatedAt),
+        ...[...this.recoveredRecords, ...this.recoveredOverflowRecords].map(
+          (record) => record.updatedAt,
+        ),
       ),
       targetKey: this.target.key,
       localContent: recovered.content,
@@ -1075,28 +1104,66 @@ export class DocumentSession {
   }
 
   private writeRecoverySnapshot(): void {
-    if (!this.target || !this.recoveryJournal) return;
+    if (!this.target || (!this.recoveryJournal && !this.recoveryOverflow)) return;
     if (this.persistedRevision >= this.revision && (!this.conflict || this.holdingSavedText())) {
       return;
     }
-    this.recoveryJournal.write({
-      targetKey: this.target.key,
+    const key = this.target.key;
+    const draft: DocumentRecoveryWrite = {
+      targetKey: key,
       generation: this.generation,
       revision: this.revision,
       content: this.content,
       persistedContent: this.persistedContent,
-    });
+    };
+    // The journal keeps every keystroke synchronously; a draft it cannot hold
+    // goes to the overflow store, written at most once a second.
+    if (this.recoveryJournal?.canHold(draft)) {
+      const result = this.recoveryJournal.write(draft);
+      const tooLarge =
+        result.status === 'rejected' &&
+        (result.reason === 'record-too-large' || result.reason === 'quota-exceeded');
+      if (!tooLarge || !this.recoveryOverflow) {
+        // Back in the journal: a larger, older draft must not outlive this one.
+        if (this.overflowTargets.delete(key)) this.recoveryOverflow?.discard(key);
+        return;
+      }
+    }
+    if (!this.recoveryOverflow) return;
+    if (!this.overflowTargets.has(key)) {
+      this.overflowTargets.add(key);
+      // Nor may the journal's smaller, older one be offered in its place.
+      this.recoveryJournal?.discard(key);
+    }
+    this.recoveryOverflow.write(draft);
   }
 
   private discardRecoverySnapshot(): void {
     if (!this.target) return;
     this.recoveryJournal?.discard(this.target.key);
+    this.recoveryOverflow?.discard(this.target.key);
+    this.overflowTargets.delete(this.target.key);
     this.acknowledgeRecoveredRecords();
   }
 
   private acknowledgeRecoveredRecords(): void {
     for (const record of this.recoveredRecords) this.recoveryJournal?.acknowledgeRecord(record);
+    for (const record of this.recoveredOverflowRecords) {
+      this.recoveryOverflow?.acknowledgeRecord(record);
+    }
     this.recoveredRecords = [];
+    this.recoveredOverflowRecords = [];
+  }
+
+  /** The overflow store's drafts of a document; none when it is absent or cannot be read. */
+  private async listOverflowDrafts(targetKey: string): Promise<DocumentRecoveryRecord[]> {
+    if (!this.recoveryOverflow) return [];
+    try {
+      return await this.recoveryOverflow.list(targetKey);
+    } catch {
+      // Recovery is best effort: a store that cannot be read must not keep a document closed.
+      return [];
+    }
   }
 
   private detach(): void {

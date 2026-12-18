@@ -42,6 +42,158 @@ export type AiKnowledgeAction =
 export interface AiKnowledgeAPI {
   state(): Promise<AiResult<AiKnowledgeState>>;
   update(action: AiKnowledgeAction): Promise<AiResult<null>>;
+  /**
+   * Passages from the person's enabled catalogs that bear on `query`, held to
+   * the bar a chat request's passages are, in the order to cite them. Null
+   * when no catalog is enabled. For a turn with tools, whose request names no
+   * knowledge query: the caller numbers the passages and offers them itself.
+   * Absent on hosts that cannot.
+   */
+  find?(query: string): Promise<AiResult<AiChatKnowledge | null>>;
+  /**
+   * The articles in enabled catalogs that bear on `query`, best first, as a
+   * title and a line each, for a model to choose what to read (`read`). Not
+   * held to the relevance bar: the page wanted may rank below the passages
+   * `find` admits. Null where the provider cannot list articles (and so
+   * cannot `read` one either); empty when none bears on the query.
+   */
+  search?(query: string): Promise<AiResult<readonly AiKnowledgeArticle[] | null>>;
+  /** One page of an article from an enabled catalog. */
+  read?(request: AiKnowledgeArticleRequest): Promise<AiResult<AiKnowledgeArticlePage>>;
+}
+
+/** How many articles a list offers, and how much of one article a page may hold. */
+export const AI_KNOWLEDGE_ARTICLE_LIMITS = Object.freeze({
+  articles: 20,
+  descriptionCharacters: 400,
+  pageCharacters: 24_000,
+  uriCharacters: 2_048,
+});
+
+/** An article in one of the person's catalogs, as a list a model chooses from names it. */
+export interface AiKnowledgeArticle {
+  /** Its `knowledge://` reference, without a passage fragment. */
+  readonly uri: string;
+  readonly catalogId: string;
+  /** The catalog's display name, or its id when the provider did not name it. */
+  readonly catalogName: string;
+  readonly title: string;
+  readonly description: string | null;
+}
+
+/** One article to read from `offset` (characters into its Markdown), at most `maxCharacters`. */
+export interface AiKnowledgeArticleRequest {
+  readonly uri: string;
+  readonly offset?: number;
+  readonly maxCharacters: number;
+}
+
+/** A page of one article. `nextOffset` is null on its last page. */
+export interface AiKnowledgeArticlePage {
+  readonly uri: string;
+  readonly catalogId: string;
+  readonly title: string;
+  readonly text: string;
+  readonly offset: number;
+  readonly nextOffset: number | null;
+  readonly totalCharacters: number;
+}
+
+const offsetValue = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** A catalog article's reference: never a person's own (`knowledge://local/…`), never a passage. */
+const articleUri = (value: unknown): value is string =>
+  isBoundedString(value, AI_KNOWLEDGE_ARTICLE_LIMITS.uriCharacters, 1) &&
+  value.startsWith('knowledge://') &&
+  !value.startsWith('knowledge://local/') &&
+  !value.includes('#');
+
+export function parseAiKnowledgeArticles(value: unknown): AiKnowledgeArticle[] | null {
+  if (!Array.isArray(value) || value.length > AI_KNOWLEDGE_ARTICLE_LIMITS.articles) return null;
+  const articles: AiKnowledgeArticle[] = [];
+  for (const raw of value) {
+    if (
+      !record(raw) ||
+      !exact(raw, ['uri', 'catalogId', 'catalogName', 'title', 'description']) ||
+      !articleUri(raw.uri) ||
+      !label(raw.catalogId) ||
+      !label(raw.catalogName) ||
+      !label(raw.title) ||
+      !(
+        raw.description === null ||
+        isBoundedString(raw.description, AI_KNOWLEDGE_ARTICLE_LIMITS.descriptionCharacters)
+      )
+    )
+      return null;
+    articles.push({
+      uri: raw.uri,
+      catalogId: raw.catalogId,
+      catalogName: raw.catalogName,
+      title: raw.title,
+      description: raw.description,
+    });
+  }
+  return articles;
+}
+
+export function parseAiKnowledgeArticleRequest(value: unknown): AiKnowledgeArticleRequest | null {
+  if (!record(value)) return null;
+  const keys =
+    value.offset === undefined ? ['uri', 'maxCharacters'] : ['uri', 'offset', 'maxCharacters'];
+  if (
+    !exact(value, keys) ||
+    !articleUri(value.uri) ||
+    !(value.offset === undefined || offsetValue(value.offset)) ||
+    !offsetValue(value.maxCharacters) ||
+    value.maxCharacters < 1 ||
+    value.maxCharacters > AI_KNOWLEDGE_ARTICLE_LIMITS.pageCharacters
+  )
+    return null;
+  return {
+    uri: value.uri,
+    ...(value.offset === undefined ? {} : { offset: value.offset }),
+    maxCharacters: value.maxCharacters,
+  };
+}
+
+export function parseAiKnowledgeArticlePage(value: unknown): AiKnowledgeArticlePage | null {
+  if (
+    !record(value) ||
+    !exact(value, [
+      'uri',
+      'catalogId',
+      'title',
+      'text',
+      'offset',
+      'nextOffset',
+      'totalCharacters',
+    ]) ||
+    !articleUri(value.uri) ||
+    !label(value.catalogId) ||
+    !label(value.title) ||
+    !isBoundedString(value.text, AI_KNOWLEDGE_ARTICLE_LIMITS.pageCharacters) ||
+    !offsetValue(value.offset) ||
+    !(value.nextOffset === null || offsetValue(value.nextOffset)) ||
+    !offsetValue(value.totalCharacters)
+  )
+    return null;
+  return {
+    uri: value.uri,
+    catalogId: value.catalogId,
+    title: value.title,
+    text: value.text,
+    offset: value.offset,
+    nextOffset: value.nextOffset,
+    totalCharacters: value.totalCharacters,
+  };
+}
+
+/** A catalog search the renderer may ask for: one bounded, non-blank query. */
+export function parseAiKnowledgeQuery(value: unknown): string | null {
+  return isBoundedString(value, AI_WIRE_LIMITS.knowledgeQueryCharacters, 1) && value.trim()
+    ? value
+    : null;
 }
 
 /** A reference passage a provider gave the model, as a host receives it. */

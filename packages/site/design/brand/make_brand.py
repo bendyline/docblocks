@@ -71,11 +71,14 @@ def clean_paper(src: Path, dest: Path) -> None:
 def main() -> None:
     # One line, never stacked: the trademark is the single word DOCBLOCKS, and
     # the USPTO reads a two-line "DOC / BLOCKS" lockup as two words.
-    light = wordmark_svg(["DOCBLOCKS"], WORDMARK_LIGHT)
-    dark = wordmark_svg(["DOCBLOCKS"], WORDMARK_DARK)
+    write(SITE_IMAGES / "docblocks.svg", wordmark_svg(["DOCBLOCKS"], WORDMARK_LIGHT))
+    write(SITE_IMAGES / "docblocks-dark.svg", wordmark_svg(["DOCBLOCKS"], WORDMARK_DARK))
+
+    # The app menu and the site's boot splash show only the app icon's D, to
+    # save width: transparent, trimmed like the glyph, in the wordmarks' paints.
     for folder in (SITE_IMAGES, DESKTOP_RENDERER):
-        write(folder / "docblocks.svg", light)
-        write(folder / "docblocks-dark.svg", dark)
+        write(folder / "docblocks-mark.svg", icon_svg(["D"], WORDMARK_LIGHT, None, fill=0.98))
+        write(folder / "docblocks-mark-dark.svg", icon_svg(["D"], WORDMARK_DARK, None, fill=0.98))
 
     # docb.lk keeps its own lockup; the period is part of the address.
     write(BRAND / "docblk.svg", wordmark_svg(["DOC", "B.LK"], WORDMARK_LIGHT, title="docb.lk"))

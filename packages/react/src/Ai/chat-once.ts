@@ -9,19 +9,11 @@
  * can use it without loading the editor.
  */
 
-import type {
-  AiChatEvent,
-  AiChatRequest,
-  AiError,
-  DocBlocksHostAiAPI,
-} from '@bendyline/docblocks/host';
+import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
+
+export { chatOnce, type ChatOutcome } from '@bendyline/gezel-app-kit';
 
 export type ChatApi = Pick<DocBlocksHostAiAPI, 'chat'>;
-
-export type ChatOutcome =
-  | { readonly kind: 'ok'; readonly text: string; readonly truncated: boolean }
-  | { readonly kind: 'cancelled' }
-  | { readonly kind: 'error'; readonly error: AiError };
 
 /**
  * What a person can do about a reply that could not be used. These failures
@@ -29,43 +21,3 @@ export type ChatOutcome =
  * for the model that will be asked again, not for the person.
  */
 export const TRY_AGAIN = 'Try again; a larger model may do better.';
-
-/**
- * Run one chat to completion; aborting `signal` cancels it. `onEvent` sees the
- * call's progress and deltas, for a status line; the reply comes from `done`.
- */
-export async function chatOnce(
-  ai: ChatApi,
-  request: AiChatRequest,
-  signal?: AbortSignal,
-  onEvent?: (event: AiChatEvent) => void,
-): Promise<ChatOutcome> {
-  if (signal?.aborted) return { kind: 'cancelled' };
-  const handle = ai.chat(request, onEvent ?? (() => undefined));
-  const abort = () => handle.cancel();
-  signal?.addEventListener('abort', abort, { once: true });
-  // `onEvent` may abort while `chat` is still emitting, before the listener existed.
-  if (signal?.aborted) abort();
-  try {
-    const result = await handle.done;
-    if (signal?.aborted) return { kind: 'cancelled' };
-    if (!result.ok) {
-      return result.error.code === 'cancelled'
-        ? { kind: 'cancelled' }
-        : { kind: 'error', error: result.error };
-    }
-    if (result.value.finishReason === 'cancelled') return { kind: 'cancelled' };
-    return {
-      kind: 'ok',
-      text: result.value.text,
-      truncated: result.value.finishReason === 'length',
-    };
-  } catch (error: unknown) {
-    return {
-      kind: 'error',
-      error: { code: 'unknown', message: error instanceof Error ? error.message : String(error) },
-    };
-  } finally {
-    signal?.removeEventListener('abort', abort);
-  }
-}

@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
 import type { AiChatProgress } from '@bendyline/docblocks/host';
 
+import { modelShortName } from './model-name.js';
+
 export interface AiGenerationState {
   progress: AiChatProgress | null;
   startedAt: number;
   lastActivityAt: number;
 }
 
-const LABELS: Record<AiChatProgress['phase'], string> = {
-  starting: 'Waiting for model…',
-  queued: 'Waiting for an available model…',
-  loading_model: 'Loading model…',
-  prefill: 'Processing input (prefill)…',
-  reasoning: 'Thinking…',
-  generating: 'Writing…',
+/** Each phase in words, naming the AI where its name is known rather than calling it "model". */
+const LABELS: Record<AiChatProgress['phase'], (name: string | null) => string> = {
+  starting: (name) => `Waiting for ${name ?? 'model'}…`,
+  queued: (name) => (name ? `Waiting for ${name} to be free…` : 'Waiting for an available model…'),
+  loading_model: (name) => `Loading ${name ?? 'model'}…`,
+  prefill: () => 'Processing input (prefill)…',
+  reasoning: () => 'Thinking…',
+  generating: () => 'Writing…',
 };
 
 function duration(milliseconds: number): string {
@@ -26,9 +29,12 @@ function duration(milliseconds: number): string {
 export function AiGenerationStatus({
   state,
   characters,
+  model,
 }: {
   state: AiGenerationState;
   characters: number;
+  /** The label of the model answering, when the caller knows it. */
+  model?: string | null;
 }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -37,7 +43,8 @@ export function AiGenerationStatus({
   }, []);
 
   const progress = state.progress;
-  const label = progress ? LABELS[progress.phase] : 'Waiting for response…';
+  const name = model?.trim() ? modelShortName(model) : null;
+  const label = progress ? LABELS[progress.phase](name) : 'Waiting for response…';
   // This measures prompt processing, never completion of the entire response.
   const percent = progress?.phase === 'prefill' ? progress.percent : null;
   const details = [`${duration(now - state.startedAt)} elapsed`];

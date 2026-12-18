@@ -19,10 +19,10 @@ test.describe('Text-entry dialogs on touch devices', () => {
   test.skip(({ isMobile }) => isMobile !== true, 'touch-emulating projects only');
 
   test('open high and keep the field and actions above the keyboard', async ({ page }) => {
-    // The first-run choice to paste something opens a dialog that takes typing.
     await page.goto('/');
+    // The split-pane welcome screen also offers drag and drop on wide tablets.
     await page
-      .getByRole('button', { name: /^Paste or (?:drop something|choose a file)$/ })
+      .getByRole('button', { name: /^Paste (?:text|or drop something)$/ })
       .click({ timeout: 30_000 });
     const dialog = page.getByRole('dialog', { name: 'Start from something you have' });
     await expect(dialog).toBeVisible();

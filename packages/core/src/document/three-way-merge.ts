@@ -501,3 +501,26 @@ export function mergeText(
   for (let line = cursor; line < baseLines.length; line += 1) merged.push(baseLines[line]!);
   return { clean: true, merged: merged.join('') };
 }
+
+/** One changed region between two texts, as line indexes into each. */
+export type LineHunk = Readonly<Hunk>;
+
+/**
+ * Where two texts differ, line by line, for showing a change to a person.
+ * Null when they differ by more than this is willing to compare, in which
+ * case a caller shows the two texts whole.
+ */
+export function lineHunks(
+  base: string,
+  other: string,
+): {
+  readonly baseLines: string[];
+  readonly otherLines: string[];
+  readonly hunks: LineHunk[];
+} | null {
+  const baseLines = base.replace(/\r\n?/gu, '\n').split('\n');
+  const otherLines = other.replace(/\r\n?/gu, '\n').split('\n');
+  if (Math.max(baseLines.length, otherLines.length) > MAX_LINES) return null;
+  const hunks = diffLines(baseLines, otherLines);
+  return hunks ? { baseLines, otherLines, hunks } : null;
+}

@@ -310,6 +310,135 @@ describe('FileExplorer new item failures', () => {
 });
 
 /**
+ * New Folder creates inside the selected folder, and a folder stays selected
+ * after it is collapsed. The new folder used to land out of sight inside that
+ * collapsed folder; adding it again then said only "Directory already
+ * exists." with nothing on screen to show where.
+ */
+describe('FileExplorer new folder inside a selected folder', () => {
+  let container: HTMLElement;
+  let root: ReturnType<typeof createRoot>;
+  let provider: MemoryFileSystemProvider;
+
+  beforeEach(async () => {
+    provider = new MemoryFileSystemProvider('mem', 'Memory');
+    await provider.v2.createDirectory(parseWorkspacePath('Unfiled'), { mode: 'create' });
+    await provider.v2.writeFile(
+      parseWorkspacePath('Unfiled/waiting.md'),
+      new TextEncoder().encode('# Waiting'),
+      { mode: 'create' },
+    );
+    await provider.v2.writeFile(parseWorkspacePath('top.md'), new TextEncoder().encode('# Top'), {
+      mode: 'create',
+    });
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(FileExplorer, { provider }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    await provider.v2.dispose();
+  });
+
+  function row(path: string): HTMLElement | null {
+    return container.querySelector<HTMLElement>(`[role="treeitem"][data-path="${path}"]`);
+  }
+
+  /** Click a row and let its listing load. */
+  async function clickRow(path: string): Promise<void> {
+    await act(async () => {
+      row(path)!.click();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  }
+
+  /** Select Unfiled the way people do: open it, then close it again. */
+  async function selectCollapsedUnfiled(): Promise<void> {
+    await clickRow('Unfiled');
+    await clickRow('Unfiled');
+    expect(row('Unfiled')?.getAttribute('aria-selected')).to.equal('true');
+    expect(row('Unfiled')?.getAttribute('aria-expanded')).to.equal('false');
+  }
+
+  async function submitNewFolder(name: string): Promise<void> {
+    const newFolder = container.querySelector<HTMLButtonElement>('[aria-label="New Folder"]');
+    if (!newFolder) throw new Error('New Folder button missing');
+    if (!container.querySelector('.db-new-item-input')) await act(async () => newFolder.click());
+    const input = container.querySelector<HTMLInputElement>('.db-new-item-input');
+    if (!input) throw new Error('new item input missing');
+    await act(async () => typeInto(input, name));
+    const form = container.querySelector<HTMLFormElement>('.db-new-item-row');
+    await act(async () => {
+      form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  }
+
+  it('says which folder the new folder goes in', async () => {
+    await selectCollapsedUnfiled();
+    const newFolder = container.querySelector<HTMLButtonElement>('[aria-label="New Folder"]');
+    await act(async () => newFolder!.click());
+
+    const place = container.querySelector('.db-new-item-place');
+    expect(place?.textContent).to.equal('New folder goes in Unfiled');
+    const input = container.querySelector<HTMLInputElement>('.db-new-item-input');
+    expect(input?.getAttribute('aria-describedby')).to.equal(place?.id);
+  });
+
+  it('says nothing about place when the folder goes at the top', async () => {
+    const newFolder = container.querySelector<HTMLButtonElement>('[aria-label="New Folder"]');
+    await act(async () => newFolder!.click());
+
+    expect(container.querySelector('.db-new-item-place')).to.equal(null);
+    const input = container.querySelector<HTMLInputElement>('.db-new-item-input');
+    expect(input?.hasAttribute('aria-describedby')).to.equal(false);
+  });
+
+  it('opens the collapsed folder and selects the new one', async () => {
+    await selectCollapsedUnfiled();
+    await submitNewFolder('stores');
+
+    expect(await provider.exists('Unfiled/stores')).to.equal(true);
+    expect(row('Unfiled')?.getAttribute('aria-expanded')).to.equal('true');
+    expect(row('Unfiled/stores'), 'the new folder is on screen').to.not.equal(null);
+    expect(row('Unfiled/stores')?.getAttribute('aria-selected')).to.equal('true');
+  });
+
+  it('says where a clashing name is and shows it, keeping the folder selected', async () => {
+    await provider.v2.createDirectory(parseWorkspacePath('Unfiled/stores'), { mode: 'create' });
+    await selectCollapsedUnfiled();
+    await submitNewFolder('stores');
+
+    expect(container.querySelector('[role="alert"]')?.textContent).to.equal(
+      '“stores” already exists in Unfiled.',
+    );
+    expect(row('Unfiled/stores'), 'the one already there is on screen').to.not.equal(null);
+    expect(row('Unfiled')?.getAttribute('aria-selected')).to.equal('true');
+    expect(row('Unfiled/stores')?.getAttribute('aria-selected')).to.equal('false');
+
+    // A corrected name still goes in Unfiled, not inside the folder it clashed with.
+    await submitNewFolder('stores 2');
+    expect(await provider.exists('Unfiled/stores 2')).to.equal(true);
+    expect(await provider.exists('Unfiled/stores/stores 2')).to.equal(false);
+  });
+
+  it('names the top of the workspace when the clash is there', async () => {
+    await provider.v2.createDirectory(parseWorkspacePath('stores'), { mode: 'create' });
+    await submitNewFolder('stores');
+
+    expect(container.querySelector('[role="alert"]')?.textContent).to.equal(
+      '“stores” already exists at the top of this workspace.',
+    );
+  });
+});
+
+/**
  * In the shell, New File hands creation to the host (`onCreateDocument`), which
  * opens the document with the caret placed and keeps what is typed while it
  * opens. The form used to write the file and only select it: nothing had

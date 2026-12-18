@@ -116,6 +116,8 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // useLatestCallback takes useCallback's arguments; check its dependencies too.
+      'react-hooks/exhaustive-deps': ['warn', { additionalHooks: '(useLatestCallback)' }],
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },

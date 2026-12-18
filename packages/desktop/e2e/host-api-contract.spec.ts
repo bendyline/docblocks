@@ -294,6 +294,7 @@ test('preload exposes the complete typed host and reaches representative IPC han
     'models',
     'onStatus',
     'providerInstalled',
+    'runTurn',
     'setPreferences',
     'status',
   ]);

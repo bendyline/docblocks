@@ -135,6 +135,18 @@ default, because each other workspace's index walks that workspace.
   page is visible and the switch is on, backs off when the embedder fails, and
   sleeps until the index changes. Vectors are keyed by a hash of the exact
   embed input, so renamed files and unchanged passages are never re-embedded.
+  A workspace's first index is embedded as it is read, and so is any full
+  batch after it. A few passages after that are a document being edited: they
+  wait until the index has been quiet for 30 seconds, so the model is not held
+  in memory for as long as someone types.
+- **Desktop memory.** The model runs in a utility process that holds about
+  340 MB while loaded. It embeds one passage per inference (a batch is padded
+  to its longest passage, and ONNX Runtime keeps the largest working set it has
+  needed: batches of eight held about 720 MB and ran no faster). The process
+  exits 30 seconds after background indexing ends, or two minutes after a
+  search query. The shell asks for one embedding when the search pane or an
+  AI panel opens (`useWarmEmbedder`), so the model is loaded again by the time
+  a question has been typed.
 - **Queries** get 1.5 s to embed; past that, or when the embedder fails, the
   search runs on words alone.
 - **The switch** (Settings → Search → "Search by meaning") pauses embedding and
@@ -183,9 +195,23 @@ note in this workspace.`
   The conversation belongs to the shell, so it survives opening a cited note
   and switching workspaces. The panel says why answers do not draw on notes
   (search by meaning off, the model missing, or the workspace switched off
-  for AI answers) without stopping the chat.
+  for AI answers) without stopping the chat. Where the host and the chosen
+  model can run a turn with tools, the model searches and reads the notes
+  itself instead of being sent passages, by meaning when that search is ready
+  and by words either way, and proposes changes for the person to accept (see
+  `docs/home-and-folders.md`, Ask).
 - **Switch.** Settings → Search → "Use this workspace in AI answers", per
-  workspace: on by default for an on-device provider, off for a remote one.
+  workspace: on by default while what is sent stays on this device, off when
+  the provider is remote or the chosen model runs elsewhere
+  (`aiRunsRemotely`). It governs both paths: with it off, Ask sends no
+  passages and the model is given no workspace tools, so it cannot read a
+  note. With tool turns it covers whole notes, not passages, and no longer
+  waits on search by meaning; the setting's hint and the panel's notice say
+  so. The task list is deliberately outside it: with the switch off, each
+  question still carries the facts of the person's open tasks
+  (`Ai/task-context.ts`), so "what is due this week?" works while the notes
+  are kept back; in a tool turn the model reads the same facts with
+  `due_tasks`.
 
 ## Retrieval quality
 

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { z as z4 } from 'zod/v4';
 import {
   MCP_WIRE_LIMITS,
   parseArtifactRef,
@@ -332,7 +331,7 @@ export const mcpErrorDetailSchema = z
   .superRefine((value, context) => {
     if (value.operationLoad && value.operationLoad.active > value.operationLoad.capacity) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['operationLoad', 'active'],
         message: 'Active operation count cannot exceed capacity',
       });
@@ -349,15 +348,15 @@ export const mcpErrorResultSchema = z
   .strict();
 
 /**
- * Root-object output schema compatible with MCP SDK 1.29's object normalizer.
+ * Root-object output schema compatible with the MCP SDK's object normalizer.
  *
  * The SDK must see an object at the root, while clients must see the two exact
- * wire branches rather than independently-nullable fields. A Zod 4 object lets
- * us publish the branch schemas through standard JSON Schema `oneOf` metadata;
- * runtime validation still delegates to the original Zod 3 schemas so custom
- * exact-wire refinements remain authoritative.
+ * wire branches rather than independently-nullable fields. The branch schemas
+ * are published through standard JSON Schema `oneOf` metadata, and runtime
+ * validation delegates to those same branch schemas, so the custom exact-wire
+ * refinements (which JSON Schema cannot express) remain authoritative.
  */
-export function toolOutputSchema<T extends z.ZodTypeAny>(success: T) {
+export function toolOutputSchema<T extends z.ZodType>(success: T) {
   const successEnvelope = z
     .object({
       version: z.literal(1),
@@ -366,45 +365,21 @@ export function toolOutputSchema<T extends z.ZodTypeAny>(success: T) {
       error: z.null(),
     })
     .strict();
-  const errorEnvelope = z
-    .object({
-      version: z.literal(1),
-      kind: z.literal('error'),
-      result: z.null(),
-      error: mcpErrorDetailSchema,
-    })
-    .strict();
-  const publishedSuccess = z4
-    .object({
-      version: z4.literal(1),
-      kind: z4.literal('success'),
-      result: projectZod3Schema(success),
-      error: z4.null(),
-    })
-    .strict();
-  const publishedError = z4
-    .object({
-      version: z4.literal(1),
-      kind: z4.literal('error'),
-      result: z4.null(),
-      error: projectZod3Schema(mcpErrorDetailSchema),
-    })
-    .strict();
   const oneOf = [
-    jsonSchemaWithoutDialect(publishedSuccess),
-    jsonSchemaWithoutDialect(publishedError),
+    jsonSchemaWithoutDialect(successEnvelope),
+    jsonSchemaWithoutDialect(mcpErrorResultSchema),
   ];
 
-  return z4
+  return z
     .object({
-      version: z4.literal(1),
-      kind: z4.enum(['success', 'error']),
-      result: z4.unknown(),
-      error: z4.unknown(),
+      version: z.literal(1),
+      kind: z.enum(['success', 'error']),
+      result: z.unknown(),
+      error: z.unknown(),
     })
     .strict()
     .superRefine((value, context) => {
-      const branch = value.kind === 'success' ? successEnvelope : errorEnvelope;
+      const branch = value.kind === 'success' ? successEnvelope : mcpErrorResultSchema;
       const parsed = branch.safeParse(value);
       if (parsed.success) return;
       for (const issue of parsed.error.issues) {
@@ -884,29 +859,28 @@ export const applyInferredThemeResultSchema = z
   .strict();
 
 /** Core-owned success payload schemas for every advertised canonical MCP tool. */
-export const DOCBLOCKS_MCP_TOOL_RESULT_SCHEMAS: Readonly<
-  Record<DocBlocksMcpToolName, z.ZodTypeAny>
-> = Object.freeze({
-  list_roots: listRootsResultSchema,
-  get_conversion_report: conversionResultSchema,
-  convert_document: convertDocumentResultSchema,
-  create_document_bundle: conversionResultSchema,
-  save_artifact: saveArtifactResultSchema,
-  inspect_document: inspectionResultSchema,
-  preview_document: previewResultSchema,
-  compare_documents: comparisonResultSchema,
-  get_authoring_context: authoringContextResultSchema,
-  list_templates: listTemplatesResultSchema,
-  describe_template: describeTemplateResultSchema,
-  recommend_templates: recommendTemplatesResultSchema,
-  describe_theme: describeThemeResultSchema,
-  infer_theme_from_file: inferThemeResultSchema,
-  inspect_pptx_layouts: inspectPptxLayoutsResultSchema,
-  apply_inferred_theme: applyInferredThemeResultSchema,
-  list_formats: listFormatsResultSchema,
-  list_themes: listThemesResultSchema,
-  list_transform_styles: listTransformStylesResultSchema,
-});
+export const DOCBLOCKS_MCP_TOOL_RESULT_SCHEMAS: Readonly<Record<DocBlocksMcpToolName, z.ZodType>> =
+  Object.freeze({
+    list_roots: listRootsResultSchema,
+    get_conversion_report: conversionResultSchema,
+    convert_document: convertDocumentResultSchema,
+    create_document_bundle: conversionResultSchema,
+    save_artifact: saveArtifactResultSchema,
+    inspect_document: inspectionResultSchema,
+    preview_document: previewResultSchema,
+    compare_documents: comparisonResultSchema,
+    get_authoring_context: authoringContextResultSchema,
+    list_templates: listTemplatesResultSchema,
+    describe_template: describeTemplateResultSchema,
+    recommend_templates: recommendTemplatesResultSchema,
+    describe_theme: describeThemeResultSchema,
+    infer_theme_from_file: inferThemeResultSchema,
+    inspect_pptx_layouts: inspectPptxLayoutsResultSchema,
+    apply_inferred_theme: applyInferredThemeResultSchema,
+    list_formats: listFormatsResultSchema,
+    list_themes: listThemesResultSchema,
+    list_transform_styles: listTransformStylesResultSchema,
+  });
 
 /** Exact success/error envelopes consumed directly by MCP tool registration. */
 type DocBlocksMcpToolOutputSchema = ReturnType<typeof toolOutputSchema>;
@@ -969,117 +943,12 @@ export const materializationOptionsSchema = z.discriminatedUnion('ifExists', [
 function addExactWireIssue<T>(parsed: T | null, context: z.RefinementCtx): void {
   if (parsed !== null) return;
   context.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: 'custom',
     message: 'Value does not satisfy the exact DocBlocks MCP wire invariants',
   });
 }
 
-/** Project the Zod 3 subset used by tool outputs into Zod 4 for SDK JSON Schema publication. */
-function projectZod3Schema(schema: z.ZodTypeAny): z4.ZodType {
-  if (schema instanceof z.ZodEffects) return projectZod3Schema(schema.innerType());
-  if (schema instanceof z.ZodOptional) return projectZod3Schema(schema.unwrap()).optional();
-  if (schema instanceof z.ZodNullable) return projectZod3Schema(schema.unwrap()).nullable();
-  if (schema instanceof z.ZodString) {
-    let projected = z4.string();
-    for (const check of schema._def.checks) {
-      switch (check.kind) {
-        case 'min':
-          projected = projected.min(check.value);
-          break;
-        case 'max':
-          projected = projected.max(check.value);
-          break;
-        case 'length':
-          projected = projected.length(check.value);
-          break;
-        case 'regex':
-          projected = projected.regex(check.regex);
-          break;
-        default:
-          throw new Error(`Unsupported Zod string check in MCP output schema: ${check.kind}`);
-      }
-    }
-    return projected;
-  }
-  if (schema instanceof z.ZodNumber) {
-    let projected = z4.number();
-    for (const check of schema._def.checks) {
-      switch (check.kind) {
-        case 'min':
-          projected = check.inclusive ? projected.min(check.value) : projected.gt(check.value);
-          break;
-        case 'max':
-          projected = check.inclusive ? projected.max(check.value) : projected.lt(check.value);
-          break;
-        case 'int':
-          projected = projected.int();
-          break;
-        case 'multipleOf':
-          projected = projected.multipleOf(check.value);
-          break;
-        case 'finite':
-          // Zod 4 numbers reject infinities by default.
-          break;
-      }
-    }
-    return projected;
-  }
-  if (schema instanceof z.ZodBoolean) return z4.boolean();
-  if (schema instanceof z.ZodNull) return z4.null();
-  if (schema instanceof z.ZodAny) return z4.any();
-  if (schema instanceof z.ZodUnknown) return z4.unknown();
-  if (schema instanceof z.ZodNever) return z4.never();
-  if (schema instanceof z.ZodLiteral) {
-    const value: unknown = schema.value;
-    if (
-      typeof value === 'string' ||
-      typeof value === 'number' ||
-      typeof value === 'boolean' ||
-      typeof value === 'bigint' ||
-      value === null
-    ) {
-      return z4.literal(value);
-    }
-    throw new Error('Unsupported Zod literal in MCP output schema');
-  }
-  if (schema instanceof z.ZodEnum) {
-    const [first, ...rest] = schema.options;
-    if (first === undefined) throw new Error('Empty Zod enum in MCP output schema');
-    return z4.enum([first, ...rest]);
-  }
-  if (schema instanceof z.ZodArray) {
-    let projected = z4.array(projectZod3Schema(schema.element));
-    if (schema._def.minLength) projected = projected.min(schema._def.minLength.value);
-    if (schema._def.maxLength) projected = projected.max(schema._def.maxLength.value);
-    if (schema._def.exactLength) projected = projected.length(schema._def.exactLength.value);
-    return projected;
-  }
-  if (schema instanceof z.ZodObject) {
-    const sourceShape = schema.shape as z.ZodRawShape;
-    const shape = Object.fromEntries(
-      Object.entries(sourceShape).map(([key, value]) => [key, projectZod3Schema(value)]),
-    );
-    if (schema._def.unknownKeys === 'passthrough') return z4.looseObject(shape);
-    return z4.object(shape);
-  }
-  if (schema instanceof z.ZodDiscriminatedUnion) {
-    const options = schema.options as readonly z.ZodTypeAny[];
-    return projectUnion(options.map((option) => projectZod3Schema(option)));
-  }
-  if (schema instanceof z.ZodUnion) {
-    const options = schema.options as readonly z.ZodTypeAny[];
-    return projectUnion(options.map((option) => projectZod3Schema(option)));
-  }
-  throw new Error(`Unsupported Zod type in MCP output schema: ${schema._def.typeName}`);
-}
-
-function projectUnion(options: z4.ZodType[]): z4.ZodType {
-  const [first, second, ...rest] = options;
-  if (!first || !second) throw new Error('MCP output unions require at least two alternatives');
-  return z4.union([first, second, ...rest]);
-}
-
-function jsonSchemaWithoutDialect(schema: z4.ZodType): Record<string, unknown> {
-  const { $schema: _dialect, ...jsonSchema } = z4.toJSONSchema(schema, { target: 'draft-7' });
+function jsonSchemaWithoutDialect(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _dialect, ...jsonSchema } = z.toJSONSchema(schema, { target: 'draft-7' });
   return jsonSchema;
 }

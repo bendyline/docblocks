@@ -3,8 +3,16 @@
 DocBlocks desktop can generate an image from a description and insert it, and
 Illustrate can draw a **design graphic** — a poster, infographic or title card —
 for a passage. Images are rendered on the user's computer by Gezel's image
-engine, stable-diffusion.cpp's `sd-server`. Images are **desktop only**, and not
-in the Mac App Store build, which ships no image engine.
+engine, stable-diffusion.cpp's `sd-server`. Images are **desktop only**, in
+every desktop build: direct downloads, the Microsoft Store and the Mac App
+Store, which bundles the engine beside its text engines.
+
+| Desktop                | Engine draws through                                               |
+| ---------------------- | ------------------------------------------------------------------ |
+| Mac (Apple Silicon)    | Metal                                                              |
+| Windows x64            | Vulkan, which needs the graphics driver's `vulkan-1.dll`           |
+| Linux x64              | Vulkan with a bundled loader, CUDA on NVIDIA hosts, else processor |
+| Windows and Linux, ARM | the processor (CUDA on NVIDIA hosts)                               |
 
 DocBlocks never runs `sd-server` itself. It asks the AI connection it already
 has:
@@ -58,12 +66,19 @@ checks the PNG signature of a finished render.
   graphics card is an image problem and must not tear down the connection
   chat uses. It serializes nothing itself (Gezel queues renders) but caps
   renders in flight at two across windows.
-- `main/ai/gezel-connector.ts` asks the SDK for `images: true` (not on MAS)
+- `main/ai/gezel-connector.ts` asks the SDK for `images: true` in every build
   and adapts `connection.images` to the provider-neutral `ProviderImages`.
+  On MAS, `scripts/prepare-mas-gezel.cjs` moves `gezel-sd-server` into
+  `Contents/Helpers` and signs it with sandbox inheritance like the text
+  engines; it links ggml statically and embeds its Metal shaders, so it
+  brings no libraries.
 - `main/ipc-ai.ts` registers `ai:images:*` handlers keyed by
   `(webContents, requestId)` like chat; a renderer that navigates, reloads,
   crashes or closes has its renders and downloads cancelled.
-- `main/ai/graphics-driver.ts` checks for `vulkan-1.dll` on Windows x64.
+- `main/ai/graphics-driver.ts` checks for `vulkan-1.dll` on Windows x64, once
+  per launch. Nothing else is blocked: Linux x64's Vulkan build carries its
+  own `libvulkan.so.1` and sd.cpp falls back to the processor when no
+  graphics driver offers a device.
 - Main stamps `--docblocks-ai-images=1` on the renderer argv when the build can
   render, and the preload (`preload/ai-images-bridge.ts`) exposes
   `ai.images` only then.

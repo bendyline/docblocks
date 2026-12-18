@@ -149,7 +149,7 @@ function whole(value: number): number {
 }
 
 /** Numbers a reader may see quoted: as stored, and as a scaled unit would show them. */
-function quotable(value: number, unit: string): number[] {
+export function quotable(value: number, unit: string): number[] {
   const scale = /^[$€£¥₹]\s*(k|thousand)/iu.test(unit)
     ? 1e3
     : /^[$€£¥₹]\s*(m|mn|million)/iu.test(unit)

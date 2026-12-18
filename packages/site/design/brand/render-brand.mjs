@@ -72,8 +72,8 @@ function ogCard() {
     p{position:absolute;left:76px;top:400px;margin:0;font-size:29px;font-weight:500;line-height:1.5;color:#231f18}
   </style>
   <img src="${svg('../../public/_res/siteimages/docblocks.svg')}" alt="">
-  <h1>YOUR MARKDOWN CAN DO ANYTHING</h1>
-  <p>Honest free open source to view, edit, and convert<br>text/markdown → slideshows, documents, tables, pages and more</p>`;
+  <h1>TURN NOTES INTO NEXT STEPS</h1>
+  <p>Make a job plan, a class handout or a checklist.<br>Edit it here, share a PDF or present it as slides.</p>`;
 }
 
 function dmgBackground() {
@@ -103,9 +103,10 @@ function dmgBackground() {
   </svg>`;
 }
 
+const socialOnly = process.argv.includes('--og-only');
 const browser = await chromium.launch();
 try {
-  for (const [source, output, size, scale, offsetY = 0] of ICONS) {
+  for (const [source, output, size, scale, offsetY = 0] of socialOnly ? [] : ICONS) {
     const page = await browser.newPage({ viewport: { width: size, height: size } });
     const inner = Math.round(size * scale);
     await page.setContent(
@@ -125,10 +126,12 @@ try {
   process.stdout.write('  wrote packages/site/public/og.png\n');
   await og.close();
 
-  for (const [scale, name] of [
-    [1, 'dmg-background.png'],
-    [2, 'dmg-background@2x.png'],
-  ]) {
+  for (const [scale, name] of socialOnly
+    ? []
+    : [
+        [1, 'dmg-background.png'],
+        [2, 'dmg-background@2x.png'],
+      ]) {
     const dmg = await browser.newPage({
       viewport: { width: 540, height: 380 },
       deviceScaleFactor: scale,

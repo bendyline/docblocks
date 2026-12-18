@@ -3,7 +3,12 @@ import type { AiChatKnowledge } from '@bendyline/docblocks/host';
 
 import { AI_WIRE_LIMITS } from '@bendyline/docblocks/host';
 
-import { factCheckRequest, factsNeedReview, mergeAiKnowledge } from '../src/Ai/ai-knowledge.js';
+import {
+  asksForStory,
+  factCheckRequest,
+  factsNeedReview,
+  mergeAiKnowledge,
+} from '../src/Ai/ai-knowledge.js';
 
 const used = (catalogId: string, ...titles: string[]): AiChatKnowledge => ({
   outcome: 'used',
@@ -114,5 +119,31 @@ describe('fact check requests', () => {
         unsourced: [sentence(false), sentence(false), sentence(false)],
       }),
     ).to.equal(true);
+  });
+
+  it('knows a request for a story, whose details are invented on purpose', () => {
+    for (const request of [
+      'Write a bedtime story about a reindeer who is afraid of the dark.',
+      'Tell me a short story set at the North Pole',
+      'Make 12 Christmas stories for the kids',
+      'a fairytale about the garden gnomes',
+      'Write a poem for the card',
+      'A limerick about our cat',
+      'Some fan fiction where the elves go on strike',
+      'Start it with "Once upon a time"',
+    ]) {
+      expect(asksForStory(request), request).to.equal(true);
+    }
+    for (const request of [
+      'Make 12 documents for the 12 days of christmas',
+      'Tell me the story of how the Panama Hotel was built',
+      'Turn these notes into user stories with story points',
+      'Write up our success story for the newsletter',
+      'Recommend some non-fiction about the history of Seattle',
+      'Who wrote the poem "A Visit from St. Nicholas"?',
+      'Add a storyboard for the launch video',
+    ]) {
+      expect(asksForStory(request), request).to.equal(false);
+    }
   });
 });

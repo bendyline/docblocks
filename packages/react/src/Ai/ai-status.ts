@@ -93,15 +93,21 @@ export function useOptionalAiStatus(ai: DocBlocksHostAiAPI | undefined): AiStatu
     setStatus(null);
     if (!ai) return;
     let live = true;
-    void ai.status().then(
-      (next) => {
-        if (live) setStatus(next);
-      },
-      () => undefined,
-    );
+    let pushed = false;
+    const initial = (next: AiStatus) => {
+      if (live && !pushed) setStatus(next);
+    };
     const unsubscribe = ai.onStatus((next) => {
+      pushed = true;
       if (live) setStatus(next);
     });
+    void ai.status().then(initial, () =>
+      initial({
+        kind: 'error',
+        retryable: true,
+        error: { code: 'unknown', message: 'AI status is unavailable.' },
+      }),
+    );
     return () => {
       live = false;
       unsubscribe();

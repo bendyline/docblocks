@@ -7,6 +7,16 @@ export class MobileAiError extends Error {
     super(message);
   }
 }
+/**
+ * A request the wire policy refused. The app built it wrong, so neither a
+ * shorter question nor another model helps: the person can only report it.
+ */
+export function invalidRequest(): MobileAiError {
+  return new MobileAiError(
+    'invalid-request',
+    'DocBlocks couldn’t send this to the AI because of a problem in DocBlocks itself, not your model or settings. Use Report issue to let us know.',
+  );
+}
 export function aiError(value: unknown): AiError {
   if (value instanceof MobileAiError) return { code: value.code, message: value.message };
   // Native busy text names a conversation even when a model change is the cause.
@@ -15,6 +25,16 @@ export function aiError(value: unknown): AiError {
   // Gezel words this for any app; DocBlocks keeps the partial draft, so say what to do next.
   if (memoryStop(value))
     return { code: 'provider-unavailable', message: MEMORY_STOP_MESSAGE, detail: value.message };
+  if (
+    value instanceof Error &&
+    /FoundationModels|GenerationError|NSCocoaErrorDomain/i.test(value.message)
+  )
+    return {
+      code: 'provider-unavailable',
+      message:
+        'Local AI couldn’t finish. Try a shorter request or choose another model in AI settings.',
+      detail: value.message.slice(0, 1000),
+    };
   const message =
     value instanceof Error
       ? value.message.length <= 2000

@@ -11,7 +11,7 @@ test('confirms a document download and previews the rendered video before saving
 }, info) => {
   test.setTimeout(180_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+  await page.getByRole('button', { name: 'More templates', exact: true }).click();
   await createDocument(page, 'Client proposal', { openGallery: true });
   const editor = page.locator('.ProseMirror').first();
   await expect(editor).toContainText('Client proposal');

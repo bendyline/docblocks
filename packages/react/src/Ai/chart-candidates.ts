@@ -78,6 +78,8 @@ const MAX_GROUPS = 25;
 const SHARE_SLICES = { min: 3, max: 6 } as const;
 /** Rows a scatter needs, and how many rows of a large file it samples. */
 const SCATTER_ROWS = 8;
+/** Rows a scatter needs when the person asked about the table. */
+const THOROUGH_SCATTER_ROWS = 5;
 const SCATTER_SAMPLE = 300;
 /** The weakest correlation worth a scatter. */
 const SCATTER_MIN_R = 0.3;
@@ -289,7 +291,19 @@ function categoryTemplate(labels: readonly string[]): ChartTemplate {
 
 // ── Summary tables ───────────────────────────────────────────────────
 
-function summaryCandidates(profile: TableProfile): ChartCandidate[] {
+/**
+ * How widely to look. The default offers only charts that show something
+ * at a glance. `thorough` is for a table the person asked about: a bar
+ * chart of values that differ only a little (benchmark scores from 84 to
+ * 91), and a scatter of any two measures, are answers there — "they barely
+ * differ" is itself a finding — so they are offered, scored by how much
+ * they show. The rules that stop a misleading chart still hold.
+ */
+export interface EnumerateOptions {
+  readonly thorough?: boolean;
+}
+
+function summaryCandidates(profile: TableProfile, options: EnumerateOptions): ChartCandidate[] {
   const out: ChartCandidate[] = [];
   const labelIndex = profile.labelColumn;
   const measures = profile.columns.filter(
@@ -320,7 +334,11 @@ function summaryCandidates(profile: TableProfile): ChartCandidate[] {
         // Bars need values that differ; a trend needs a change from end to end
         // or between peaks (a 25% rise can vary little around its mean).
         const change = range(values) / (Math.abs(mean(values)) || 1);
-        const differs = overTime ? change >= MIN_VARIATION : variation(values) >= MIN_VARIATION;
+        const differs = options.thorough
+          ? range(values) > 0
+          : overTime
+            ? change >= MIN_VARIATION
+            : variation(values) >= MIN_VARIATION;
         if (values.length < MIN_POINTS || !differs) continue;
         const missing = profile.rows
           .filter((_, row) => measure.numbers[row] === null)
@@ -409,7 +427,7 @@ function summaryCandidates(profile: TableProfile): ChartCandidate[] {
 
   // Rows that are periods are a time series: plotting one series against
   // another throws away the time that orders them.
-  if (!overTime) out.push(...scatterCandidates(profile, measures, null));
+  if (!overTime) out.push(...scatterCandidates(profile, measures, null, options));
   return out;
 }
 
@@ -458,8 +476,9 @@ function scatterCandidates(
   profile: TableProfile,
   measures: readonly ColumnProfile[],
   sample: number | null,
+  options: EnumerateOptions,
 ): ChartCandidate[] {
-  if (profile.rows.length < SCATTER_ROWS) return [];
+  if (profile.rows.length < (options.thorough ? THOROUGH_SCATTER_ROWS : SCATTER_ROWS)) return [];
   const out: ChartCandidate[] = [];
   const derived = derivedPairs(measures);
   for (let first = 0; first < measures.length; first++) {
@@ -468,7 +487,7 @@ function scatterCandidates(
       const b = measures[second]!;
       if (derived.has(`${String(a.index)}:${String(b.index)}`)) continue;
       const r = correlation(a.numbers, b.numbers);
-      if (Math.abs(r) < SCATTER_MIN_R) continue;
+      if (options.thorough ? r === 0 : Math.abs(r) < SCATTER_MIN_R) continue;
       // An outcome on a few levels (a 1–5 score) reads best up the side.
       const [x, y] = a.levels && !b.levels ? [b, a] : [a, b];
       out.push({
@@ -534,7 +553,7 @@ function lookupMeasures(profile: TableProfile, measures: readonly ColumnProfile[
   return out;
 }
 
-function recordsCandidates(profile: TableProfile): ChartCandidate[] {
+function recordsCandidates(profile: TableProfile, options: EnumerateOptions): ChartCandidate[] {
   const out: ChartCandidate[] = [];
   const allMeasures = profile.columns.filter((column) => column.role === 'measure');
   const lookups = lookupMeasures(profile, allMeasures);
@@ -688,13 +707,19 @@ function recordsCandidates(profile: TableProfile): ChartCandidate[] {
     }
   }
 
-  out.push(...scatterCandidates(profile, allMeasures, SCATTER_SAMPLE));
+  out.push(...scatterCandidates(profile, allMeasures, SCATTER_SAMPLE, options));
   return out;
 }
 
 /** Every sound chart of a profiled table, best first, each with its signature. */
-export function enumerateCharts(profile: TableProfile): ChartCandidate[] {
-  const raw = profile.shape === 'records' ? recordsCandidates(profile) : summaryCandidates(profile);
+export function enumerateCharts(
+  profile: TableProfile,
+  options: EnumerateOptions = {},
+): ChartCandidate[] {
+  const raw =
+    profile.shape === 'records'
+      ? recordsCandidates(profile, options)
+      : summaryCandidates(profile, options);
   const seen = new Set<string>();
   const out: ChartCandidate[] = [];
   for (const candidate of raw) {
@@ -704,4 +729,44 @@ export function enumerateCharts(profile: TableProfile): ChartCandidate[] {
     out.push({ ...candidate, signature });
   }
   return out.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * A chart of several measures side by side, by the summary table's label
+ * column — the comparison a person asks for by naming the columns ("compare
+ * review, writing and diagrams"). Null unless the columns can share an
+ * axis: measures with one unit, or none, two to four of them, in a summary
+ * table with a label column.
+ */
+export function seriesCandidate(
+  profile: TableProfile,
+  headers: readonly string[],
+): ChartCandidate | null {
+  if (profile.shape !== 'summary' || profile.labelColumn === null) return null;
+  const label = profile.columns[profile.labelColumn]!;
+  const columns = headers
+    .map((header) => profile.columns.find((column) => column.header === header))
+    .filter(
+      (column): column is ColumnProfile =>
+        column !== undefined && column.role === 'measure' && column.index !== label.index,
+    );
+  if (columns.length < 2 || columns.length > MAX_SERIES) return null;
+  if (new Set(columns.map((column) => column.unit)).size > 1) return null;
+  if (columns.flatMap((column) => finite(column.numbers)).length < MIN_POINTS * columns.length) {
+    return null;
+  }
+  const overTime = label.role === 'time';
+  const totals = profile.totalLabels.map(
+    (total) => `${quoteViewToken(label.header)}!=${quoteViewToken(total)}`,
+  );
+  const recipe = base({
+    family: overTime ? 'trend' : 'category',
+    template: overTime ? 'lineChart' : 'columnChart',
+    label: label.header,
+    values: columns.map((column) => column.header),
+    filter: totals.length > 0 ? totals.join(';') : null,
+    unit: columns[0]!.unit,
+    additive: columns.every((column) => column.additive),
+  });
+  return { recipe, signature: chartSignature(recipe), score: 50 };
 }

@@ -944,7 +944,7 @@ async function caretScenario(browser: Browser): Promise<void> {
           await waitForShell(page);
           const name = `caret-${attempt}`;
           if (profile.mobile) {
-            await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+            await page.getByRole('button', { name: 'More templates', exact: true }).click();
             await createNamedDocument(page, name, { openGallery: true });
           } else {
             const cta = page.locator('.db-welcome-gateway-cta');

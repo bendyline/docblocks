@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from 'chai';
 import {
   ArtifactStore,
@@ -197,19 +196,27 @@ describe('MCP artifact store', function () {
   });
 
   it('expires artifacts, removes them from completion, and releases their quotas', async () => {
+    // The clock moves, not the test: with a real 15 ms lifetime the
+    // replacement below could expire too between its `put` and `get` on a
+    // loaded machine. The store reads `Date.now()` only to find what expired.
     const store = createStore({
       maxArtifactBytes: 4,
       maxArtifactTotalBytes: 4,
       maxArtifactCount: 1,
-      artifactTtlMs: 15,
+      artifactTtlMs: 5_000,
       maxArtifactResourceBytes: 4,
     });
     const expired = await store.put(artifact(new Uint8Array([1, 2, 3, 4])));
-    const remaining = Math.max(0, Date.parse(expired.expiresAt ?? '') - Date.now());
-    await delay(remaining + 10);
+    const expiresAt = Date.parse(expired.expiresAt ?? '');
+    const realNow = Date.now;
+    Date.now = () => expiresAt;
+    try {
+      await expectFailure(store.get(expired.uri), 'unknown or expired');
+      expect(await store.completeIds('')).to.deep.equal([]);
+    } finally {
+      Date.now = realNow;
+    }
 
-    await expectFailure(store.get(expired.uri), 'unknown or expired');
-    expect(await store.completeIds('')).to.deep.equal([]);
     const replacement = await store.put(artifact(new Uint8Array([5, 6, 7, 8])));
     expect(await store.get(replacement.id)).to.deep.equal(replacement);
   });

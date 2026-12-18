@@ -6,9 +6,15 @@
  * editor makes. The rules here are product policy, each evaluated against real
  * models before it was adopted:
  *
- * - Only `write` may reason. Every other purpose sends `reasoning_effort:
- *   'none'`: a thinking model asked for a quiz or a review spent its whole
- *   explicit cap reasoning and returned no JSON.
+ * - Only `write` may reason, and `review` on a local engine. Every other
+ *   request sends `reasoning_effort: 'none'`. In docbench 0.5.0's thinking
+ *   arm (Qwen 3.8 27B and Gemma 4 E4B, 2026-12-07) thinking raised review by
+ *   7 points on both models, fact checks most of all, while charts, diagrams,
+ *   design briefs, slides, study aids and narration gained nothing or lost,
+ *   at 3 to 10 times the wait. Gezel's local engines keep a capped request's
+ *   thinking outside its cap, so a review's 8,192 tokens are for the
+ *   findings; cloud models were not measured, and OpenAI's count their
+ *   reasoning inside the cap.
  * - A local writing request without its own cap may use the whole context
  *   window, so a long draft is not cut short by an engine default.
  * - Structured output is asked for only when the caller gave a schema.
@@ -67,6 +73,15 @@ export function isLocalEngineModel(model: string): boolean {
   return LOCAL_ENGINE_MODEL.test(model);
 }
 
+/** Whether a request keeps the model's own thinking rather than turning it off. */
+export function requestMayReason(request: {
+  readonly model: string;
+  readonly purpose?: AiChatPurpose;
+}): boolean {
+  if (request.purpose === 'write') return true;
+  return request.purpose === 'review' && isLocalEngineModel(request.model);
+}
+
 /** The request body for `request`, without streaming options. */
 export function buildChatCompletionBody<Message = ChatCompletionMessage>(
   request: ChatCompletionBodyInput<Message>,
@@ -81,7 +96,7 @@ export function buildChatCompletionBody<Message = ChatCompletionMessage>(
   return {
     model: request.model,
     messages: [...request.messages],
-    ...(request.purpose === 'write' ? {} : { reasoning_effort: 'none' as const }),
+    ...(requestMayReason(request) ? {} : { reasoning_effort: 'none' as const }),
     ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
     ...(maxTokens == null ? {} : { max_tokens: maxTokens }),
     ...(options.seed === undefined ? {} : { seed: options.seed }),

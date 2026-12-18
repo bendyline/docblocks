@@ -9,6 +9,8 @@
  * each keeps the slice of text it speaks so the UI can follow along.
  */
 
+import { holdPlaybackAudioSession } from './audio-session.js';
+
 export interface PlayerChunk {
   readonly index: number;
   readonly pcm: ArrayBuffer;
@@ -45,9 +47,12 @@ export class ProgressivePlayer {
   static create(onChange: (snapshot: ProgressivePlayerSnapshot) => void): ProgressivePlayer | null {
     const Context = globalThis.AudioContext;
     if (!Context) return null;
+    // Before the context exists: on an iPhone, the Ring/Silent switch mutes the default session.
+    const release = holdPlaybackAudioSession();
     try {
-      return new ProgressivePlayer(new Context(), onChange);
+      return new ProgressivePlayer(new Context(), onChange, release);
     } catch {
+      release();
       return null;
     }
   }
@@ -66,6 +71,8 @@ export class ProgressivePlayer {
   constructor(
     private readonly context: PlayerAudioContext,
     private readonly onChange: (snapshot: ProgressivePlayerSnapshot) => void,
+    /** Gives back the audio session `create` held; runs once, on dispose. */
+    private readonly releaseAudioSession: () => void = () => undefined,
   ) {}
 
   /** Call synchronously from the click that starts playback, to keep audio permission. */
@@ -178,6 +185,7 @@ export class ProgressivePlayer {
     this.stopSources();
     this.clearEndTimer();
     void this.context.close().catch(() => undefined);
+    this.releaseAudioSession();
   }
 
   private chunkAt(time: number): number | null {

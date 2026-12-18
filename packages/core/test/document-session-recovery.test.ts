@@ -1,9 +1,11 @@
 import { expect } from 'chai';
 import {
   DocumentRecoveryJournal,
+  DocumentRecoveryOverflow,
   DocumentSession,
   DocumentSessionConflictError,
   createFileSystemDocumentTarget,
+  type DocumentRecoveryOverflowStorage,
   type DocumentRecoveryStorage,
 } from '../src/document/index.js';
 import { MemoryFileSystemProvider } from '../src/filesystem/index.js';
@@ -276,5 +278,132 @@ describe('DocumentSession crash recovery integration', () => {
     fail = false;
     await session.flush('manual');
     expect(journal.lookup('failure:draft.md')).to.equal(null);
+  });
+});
+
+/** IndexedDB's shape, in memory. */
+class MemoryOverflowStorage implements DocumentRecoveryOverflowStorage {
+  public readonly values = new Map<string, unknown>();
+  public async keys(): Promise<string[]> {
+    return [...this.values.keys()];
+  }
+  public async get(key: string): Promise<unknown> {
+    return this.values.get(key);
+  }
+  public async put(key: string, value: unknown): Promise<void> {
+    this.values.set(key, structuredClone(value));
+  }
+  public async delete(key: string): Promise<void> {
+    this.values.delete(key);
+  }
+}
+
+describe('DocumentSession crash recovery for documents too large for the journal', () => {
+  // A journal that holds about 200 characters stands in for localStorage's limit.
+  const LARGE = `# Large\n\n${'A long paragraph of the document. '.repeat(20)}`;
+
+  function stores() {
+    const journal = new DocumentRecoveryJournal(new MemoryRecoveryStorage(), {
+      maxRecordBytes: 400,
+    });
+    const overflow = new DocumentRecoveryOverflow(new MemoryOverflowStorage(), {
+      coalesceMs: 0,
+      lifecycle: false,
+    });
+    const createSession = () =>
+      new DocumentSession({
+        autoSaveEnabled: false,
+        recoveryJournal: journal,
+        recoveryOverflow: overflow,
+      });
+    return { journal, overflow, createSession };
+  }
+
+  it('keeps the draft in the overflow store and offers it back after a crash', async () => {
+    const { journal, overflow, createSession } = stores();
+    const provider = new MemoryFileSystemProvider('large', 'Large');
+    provider.seedText('/big.md', 'baseline');
+    const target = createFileSystemDocumentTarget(provider, '/big.md');
+    const crashed = createSession();
+    await crashed.transitionTo(target, 'baseline');
+    crashed.edit(LARGE, scope(crashed));
+    await overflow.flush();
+    expect(journal.list(target.key)).to.deep.equal([]);
+    expect((await overflow.list(target.key)).map((record) => record.content)).to.deep.equal([
+      LARGE,
+    ]);
+
+    const reopened = createSession();
+    const opened = await reopened.transitionTo(target, 'baseline');
+    expect(opened.content).to.equal(LARGE);
+    expect(opened.status).to.equal('dirty');
+
+    await reopened.flush('manual');
+    await overflow.flush();
+    expect(await provider.readFile('/big.md')).to.equal(LARGE);
+    expect(await overflow.list(target.key)).to.deep.equal([]);
+  });
+
+  it('opens a large draft as a conflict when the saved file changed meanwhile', async () => {
+    const { overflow, createSession } = stores();
+    const provider = new MemoryFileSystemProvider('large-conflict', 'Large');
+    provider.seedText('/big.md', 'baseline');
+    const target = createFileSystemDocumentTarget(provider, '/big.md');
+    const crashed = createSession();
+    await crashed.transitionTo(target, 'baseline');
+    crashed.edit(LARGE, scope(crashed));
+    await overflow.flush();
+
+    provider.seedText('/big.md', 'saved by someone else');
+    const opened = await createSession().transitionTo(target, 'saved by someone else');
+    expect(opened.status).to.equal('conflict');
+    expect(opened.conflict?.recoveredDraft).to.equal(true);
+    expect(opened.conflict?.localContent).to.equal(LARGE);
+    expect(opened.conflict?.baseContent).to.equal('baseline');
+  });
+
+  it('keeps one draft per document as it grows past the journal and shrinks back', async () => {
+    const { journal, overflow, createSession } = stores();
+    const provider = new MemoryFileSystemProvider('large-moves', 'Large');
+    provider.seedText('/big.md', 'baseline');
+    const target = createFileSystemDocumentTarget(provider, '/big.md');
+    const session = createSession();
+    await session.transitionTo(target, 'baseline');
+
+    session.edit('a small draft', scope(session));
+    expect(journal.list(target.key).map((record) => record.content)).to.deep.equal([
+      'a small draft',
+    ]);
+    session.edit(LARGE, scope(session));
+    await overflow.flush();
+    // The journal's older, smaller draft must not be offered instead of the large one.
+    expect(journal.list(target.key)).to.deep.equal([]);
+    expect(await overflow.list(target.key)).to.have.length(1);
+
+    session.edit('small again', scope(session));
+    await overflow.flush();
+    expect(journal.list(target.key).map((record) => record.content)).to.deep.equal(['small again']);
+    expect(await overflow.list(target.key)).to.deep.equal([]);
+
+    const opened = await createSession().transitionTo(target, 'baseline');
+    expect(opened.content).to.equal('small again');
+  });
+
+  it('recovers nothing from a large draft without an overflow store, as before', async () => {
+    const journal = new DocumentRecoveryJournal(new MemoryRecoveryStorage(), {
+      maxRecordBytes: 400,
+    });
+    const provider = new MemoryFileSystemProvider('large-none', 'Large');
+    provider.seedText('/big.md', 'baseline');
+    const target = createFileSystemDocumentTarget(provider, '/big.md');
+    const session = new DocumentSession({ autoSaveEnabled: false, recoveryJournal: journal });
+    await session.transitionTo(target, 'baseline');
+    session.edit(LARGE, scope(session));
+    expect(journal.list(target.key)).to.deep.equal([]);
+    const opened = await new DocumentSession({
+      autoSaveEnabled: false,
+      recoveryJournal: journal,
+    }).transitionTo(target, 'baseline');
+    expect(opened.content).to.equal('baseline');
   });
 });

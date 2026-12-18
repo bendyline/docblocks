@@ -3,7 +3,6 @@ import { requireTrustedWorkspace } from './workspaceTrust.js';
 import { parseExternalHttpUrl } from '@bendyline/docblocks/host';
 import {
   createCliInstallCommands,
-  createVersionCheckInvocation,
   inspectMcpJson,
   inspectPackageJson,
   type PackageJsonInspection,
@@ -11,6 +10,7 @@ import {
   upsertDocBlocksMcpServer,
 } from './setupEnvironment.js';
 import { parseSetupWebviewMessage, type SetupWebviewMessage } from './setupMessages.js';
+import { runVersionCheck } from './setupVersionCheck.js';
 import { getNonce } from './webviewHelper.js';
 
 interface CheckResult {
@@ -172,38 +172,8 @@ export class SetupViewProvider {
     await webview.postMessage({ type: 'checksComplete' });
   }
 
-  private async checkVersion(command: SetupVersionCommand): Promise<string | null> {
-    try {
-      const { execFile } = await import('child_process');
-      const platform = typeof process === 'undefined' ? 'web' : process.platform;
-      const isWin = platform === 'win32';
-      const invocation = createVersionCheckInvocation(
-        command,
-        platform,
-        typeof process === 'undefined' ? undefined : process.env.ComSpec,
-      );
-      const extraPaths = isWin ? '' : '/usr/local/bin:/opt/homebrew/bin:/opt/homebrew/sbin';
-      const currentPath = typeof process === 'undefined' ? '' : (process.env.PATH ?? '');
-      const env =
-        typeof process === 'undefined'
-          ? undefined
-          : {
-              ...process.env,
-              PATH: extraPaths ? `${extraPaths}:${currentPath}` : currentPath,
-            };
-
-      return await new Promise((resolve) => {
-        execFile(
-          invocation.executable,
-          [...invocation.args],
-          { timeout: 15_000, maxBuffer: 16 * 1024, windowsHide: true, env },
-          (error, stdout) => resolve(error ? null : stdout.slice(0, 256)),
-        );
-      });
-    } catch {
-      // child_process is intentionally unavailable in vscode.dev.
-      return null;
-    }
+  private checkVersion(command: SetupVersionCommand): Promise<string | null> {
+    return runVersionCheck(command);
   }
 
   private async installCliInWorkspace(): Promise<void> {

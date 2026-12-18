@@ -7,14 +7,20 @@
 import fss from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isDocumentMediaPath, tryParseWorkspacePath } from '@bendyline/docblocks/filesystem';
+import {
+  isDocumentMediaOrTimingPath,
+  tryParseWorkspacePath,
+} from '@bendyline/docblocks/filesystem';
 
 import { OwnerGrantStore } from './owner-grants.js';
 
 interface ExternalResource {
   absolutePath: string;
   physicalParent: string;
-  /** A loose markdown file may also read media inside its own folder. */
+  /**
+   * A loose markdown file may also read media inside its own folder, and an
+   * audio or video file's `.timing.json`, which narration is timed by.
+   */
   relativeMedia: boolean;
 }
 
@@ -103,7 +109,7 @@ export async function resolveExternalRelativeMedia(
   if (
     tryParseWorkspacePath(relativePath) !== relativePath ||
     !relativePath ||
-    !isDocumentMediaPath(relativePath) ||
+    !isDocumentMediaOrTimingPath(relativePath) ||
     // An NTFS alternate data stream (`a.png:x`) is not a file in the folder.
     (process.platform === 'win32' && relativePath.includes(':'))
   ) {

@@ -15,6 +15,7 @@
 
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChipRadioGroup } from './ChipRadioGroup.js';
+import { JobStarters } from './JobStarters.js';
 import { Dialog } from './Dialog.js';
 import { newFileFormatHint, type NewFileFormat } from '../FileExplorer/new-file-formats.js';
 import {
@@ -43,6 +44,12 @@ export interface NewDocumentGalleryProps {
    * place of `onSettle`. Absent where task lists cannot work.
    */
   onStartTasksFolder?: () => void;
+  /**
+   * Offer a "Voice note" starter, which opens the recorder; the note lands
+   * in the Unfiled drawer. Picking it ends the gallery in place of
+   * `onSettle`. Absent where voice notes cannot be recorded.
+   */
+  onStartVoiceNote?: () => void;
 }
 
 const MARKDOWN_HINT = 'A plain .md file that any app can open.';
@@ -54,6 +61,7 @@ export function NewDocumentGallery({
   initialFormat = 'markdown',
   folder = null,
   onStartTasksFolder,
+  onStartVoiceNote,
 }: NewDocumentGalleryProps) {
   const [format, setFormat] = useState<NewFileFormat>(initialFormat);
   const firstCardRef = useRef<HTMLButtonElement>(null);
@@ -82,17 +90,6 @@ export function NewDocumentGallery({
           In <strong>{folder.replace(/^\/+/, '')}</strong>
         </p>
       )}
-      <div className="db-new-document-gallery-type">
-        <ChipRadioGroup
-          name="Type"
-          value={format}
-          options={NEW_FILE_FORMAT_CHOICES}
-          onChange={setFormat}
-        />
-        <p id={hintId} className="db-new-document-gallery-hint">
-          {hint}
-        </p>
-      </div>
       <ul className="db-new-document-gallery-grid" aria-label="Start from">
         {NEW_DOCUMENT_TEMPLATES.map((template, index) => {
           const descriptionId = `${hintId}-${template.id}`;
@@ -121,6 +118,21 @@ export function NewDocumentGallery({
           );
         })}
       </ul>
+      <div className="db-new-document-gallery-type">
+        <ChipRadioGroup
+          name="Type"
+          value={format}
+          options={NEW_FILE_FORMAT_CHOICES}
+          onChange={setFormat}
+        />
+        <p id={hintId} className="db-new-document-gallery-hint">
+          {hint}
+        </p>
+      </div>
+      <JobStarters
+        disabled={format === 'xlsx'}
+        create={(template) => onSettle({ template, format })}
+      />
       {onStartTasksFolder && (
         <>
           {/* A folder, not a document: whatever the type, its tasks are Markdown notes. */}
@@ -142,6 +154,33 @@ export function NewDocumentGallery({
                 </span>
                 <span id={`${hintId}-tasks-folder`} className="db-new-document-card-description">
                   A task list: each task is a note, and finished ones move to Done.
+                </span>
+              </button>
+            </li>
+          </ul>
+        </>
+      )}
+      {onStartVoiceNote && (
+        <>
+          {/* A recording, not a typed document: it always lands in Unfiled. */}
+          <h3 id={`${hintId}-record`} className="db-new-document-gallery-heading">
+            Or record
+          </h3>
+          <ul className="db-new-document-gallery-grid" aria-labelledby={`${hintId}-record`}>
+            <li>
+              <button
+                type="button"
+                className="db-new-document-card"
+                aria-label="Voice note"
+                aria-describedby={`${hintId}-voice-note`}
+                onClick={onStartVoiceNote}
+              >
+                <VoiceNoteThumbnail />
+                <span className="db-new-document-card-label" aria-hidden="true">
+                  Voice note
+                </span>
+                <span id={`${hintId}-voice-note`} className="db-new-document-card-description">
+                  Talk instead of typing. The note lands in Unfiled, ready to transcribe.
                 </span>
               </button>
             </li>
@@ -332,6 +371,34 @@ function TasksFolderThumbnail() {
           <rect className={accent} x={50} y={y - 1.25} width={5} height={5} rx={1} />
           <Line x={58} y={y} width={y === 32 ? 18 : 14} />
         </g>
+      ))}
+    </svg>
+  );
+}
+
+/** A microphone beside the waveform of what it heard. */
+function VoiceNoteThumbnail() {
+  return (
+    <svg className="db-template-thumb" viewBox="0 0 96 72" aria-hidden="true" focusable="false">
+      <rect className="db-template-thumb-page" x={9} y={8} width={78} height={56} rx={3} />
+      <rect className={accent} x={19} y={20} width={12} height={20} rx={6} />
+      <path
+        className="db-template-thumb-box"
+        d="M15 34 a10 10 0 0 0 20 0 M25 44 v6 M19 50 h12"
+        fill="none"
+        strokeWidth={2.5}
+        strokeLinecap="round"
+      />
+      {[6, 14, 22, 10, 18, 26, 12, 20, 8, 16].map((height, index) => (
+        <rect
+          key={index}
+          className={index % 3 === 1 ? accent : ink}
+          x={44 + index * 4}
+          y={36 - height / 2}
+          width={2.5}
+          height={height}
+          rx={1.25}
+        />
       ))}
     </svg>
   );

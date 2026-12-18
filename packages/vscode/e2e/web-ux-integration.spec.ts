@@ -1,4 +1,5 @@
 import type { FrameLocator, Page } from '@playwright/test';
+import { openFromExplorer } from './default-editor.js';
 import { expect, test } from './test.js';
 import { showEdit, showSource, showUse, viewButton } from './view-tabs.js';
 
@@ -69,10 +70,7 @@ async function openTextEditorWithOpenWith(page: Page, fileName = 'test-doc.md'):
 }
 
 async function openDocBlocksEditor(page: Page, fileName = 'test-doc.md'): Promise<void> {
-  const explorer = page.locator('.explorer-folders-view');
-  const file = explorer.getByText(fileName);
-  await expect(file).toBeVisible({ timeout: 10_000 });
-  await file.click();
+  await openFromExplorer(page, fileName);
 
   const webviews = page.locator('iframe.webview');
   await expect(webviews.last()).toBeVisible({ timeout: 15_000 });

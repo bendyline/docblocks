@@ -17,6 +17,8 @@ import {
 import { DocumentSessionNotice, DocumentVersionsNotice } from './DocumentVersionsNotice.js';
 import { describeOrigin, keptVersionFileName } from './document-versions.js';
 import { useDocumentVersions } from './useDocumentVersions.js';
+import { useDocumentSessionValue } from '../hooks/useDocumentSession.js';
+import { selectContent, selectNothing } from './session-view.js';
 
 const DocumentVersionsDialog = lazy(() => import('./DocumentVersionsDialog.js'));
 
@@ -35,9 +37,10 @@ export interface DocumentVersionsLayerProps {
   provider: FileSystemProvider | null;
   session: Pick<
     DocumentSession,
-    'subscribeEvents' | 'getSnapshot' | 'replaceContent' | 'absorbConcurrentVersion'
+    'subscribe' | 'subscribeEvents' | 'getSnapshot' | 'replaceContent' | 'absorbConcurrentVersion'
   >;
-  snapshot: DocumentSessionSnapshot;
+  /** The session's state; the text is read from the session only while it is shown. */
+  snapshot: Pick<DocumentSessionSnapshot, 'targetKey' | 'generation' | 'conflict'>;
   /** The open document as the user sees it; null for an image or no document. */
   documentPath: string | null;
   /** The Markdown the session edits when that is another file (an outside-in source). */
@@ -429,10 +432,15 @@ export function DocumentVersionsLayer({
       : notice?.replaced
         ? { targetKey: notice.replaced.targetKey, content: notice.replaced.content }
         : null;
+  // The text changes with every keystroke: follow it only while something here shows it.
+  const content = useDocumentSessionValue<string | null>(
+    session,
+    undoable !== null || reviewing || reviewingCombined !== null ? selectContent : selectNothing,
+  );
   const canUndo =
     undoable !== null &&
     snapshot.targetKey === undoable.targetKey &&
-    snapshot.content === undoable.content &&
+    content === undoable.content &&
     snapshot.conflict === null;
 
   const undo = useCallback(async () => {
@@ -595,7 +603,7 @@ export function DocumentVersionsLayer({
           <DocumentVersionsDialog
             kind="combined"
             copies={combinedCopies}
-            currentContent={snapshot.content}
+            currentContent={content ?? ''}
             fileName={sourcePath ?? documentPath ?? ''}
             theme={theme}
             defaultThemeId={defaultThemeId}
@@ -612,7 +620,7 @@ export function DocumentVersionsLayer({
         <Suspense fallback={<div role="status">Loading versions…</div>}>
           <DocumentVersionsDialog
             copies={reviewable}
-            currentContent={snapshot.content}
+            currentContent={content ?? ''}
             fileName={sourcePath ?? documentPath ?? ''}
             theme={theme}
             defaultThemeId={defaultThemeId}

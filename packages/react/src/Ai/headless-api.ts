@@ -15,6 +15,49 @@
 
 export { chatOnce, type ChatApi, type ChatOutcome } from './chat-once.js';
 
+// Ask as a working assistant: one turn in which the model reads a workspace
+// through tools and proposes changes. Needs an `ai: { runTurn }`; the
+// workspace is an interface, so a folder of fixtures serves as well as the
+// app's open one.
+export {
+  ASK_TURN_INSTRUCTIONS,
+  askTurnContext,
+  startAskTurn,
+  type AskTurnFacts,
+  type AskTurnResult,
+  type AskTurnRun,
+  type AskTurnUpdate,
+} from './ask-turn.js';
+export {
+  ASK_TOOLS,
+  createAskSources,
+  createAskToolRunner,
+  type AskSources,
+  type AskStep,
+  type AskToolContext,
+} from './ask-tools.js';
+export {
+  acceptChange,
+  applyNoteEdits,
+  createChangeStore,
+  lineChanges,
+  type AcceptOutcome,
+  type ChangeRunner,
+  type ChangeStore,
+  type ChangeTarget,
+  type EditChange,
+  type NoteEdit,
+  type StagedChange,
+} from './ask-changes.js';
+export {
+  createIndexAskWorkspace,
+  findFolder,
+  findNote,
+  type AskHit,
+  type AskNote,
+  type AskWorkspace,
+} from './ask-workspace.js';
+
 // Review
 export {
   AI_REVIEW_DOCUMENT_CHARACTERS,
@@ -148,6 +191,16 @@ export {
 
 // Narration
 export { rewriteNarration } from '../Speech/narration-rewrite.js';
+
+// Clean up notes: the quick pass and the per-paragraph AI tidy
+export {
+  cleanSpokenText,
+  cleanUpNotes,
+  cleanUpNotesQuickly,
+  type CleanUpNotesProgress,
+  type CleanUpNotesResult,
+  type QuickCleanupResult,
+} from '../Speech/notes-cleanup.js';
 
 // Auto-create presentation video: the steps above, run one after another
 export {

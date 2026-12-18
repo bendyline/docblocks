@@ -474,7 +474,7 @@ describe('AiImageSettings', () => {
     ]);
     expect(imageModelFacts({ ...FLUX, commercialUse: false, shared: true })).to.include.members([
       'Not for commercial use',
-      'Shared with Gezel, no download needed',
+      'Available locally, no download needed',
     ]);
 
     const smaller = {

@@ -219,7 +219,9 @@ function requireBundledGezelEngines(): void {
     !isRecord(config.mas) ||
     !Array.isArray(config.mas.signIgnore) ||
     !config.mas.signIgnore.includes('/Contents/Resources/gezel-native/') ||
-    !config.mas.signIgnore.includes('/Contents/Helpers/(gezel-apple-fm|gezel-llama-server)$') ||
+    !config.mas.signIgnore.includes(
+      '/Contents/Helpers/(gezel-apple-fm|gezel-llama-server|gezel-sd-server)$',
+    ) ||
     !config.mas.signIgnore.includes('/Contents/(Frameworks|Helpers)/[^/]+\\.(dylib|so)$')
   ) {
     failConfigPolicy(
@@ -938,9 +940,14 @@ function requireUnreadSourcesStayOut(): void {
       'Gezel no longer keeps the MLX Python sidecar in dist/providers/mlx/python; update the exclusion in electron-builder.yml.',
     );
   }
-  const loadable = readdirSync(sidecar, { recursive: true, encoding: 'utf8' }).filter((file) =>
-    /\.(?:[cm]?js|json|node)$/u.test(file),
-  );
+  // Node reads one file in there: the manifest of Python model code Gezel
+  // reviewed (`providers/mlx/vetted-code.js`), consulted only when a `.gezmodel`
+  // import carries MLX model code. Shipped builds never run MLX, and without
+  // the file Gezel accepts no model code, which is what they want.
+  const absentIsSafe = new Set(['gezel_vetted/manifest.json']);
+  const loadable = readdirSync(sidecar, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.split(path.sep).join('/'))
+    .filter((file) => /\.(?:[cm]?js|json|node)$/u.test(file) && !absentIsSafe.has(file));
   if (loadable.length > 0) {
     failConfigPolicy(
       `electron-builder.yml excludes the MLX Python sidecar, which now holds files Node can load: ${loadable.join(', ')}.`,
@@ -1062,9 +1069,12 @@ function requireResolvedVersion(
 
 // These floors close audited desktop release findings that npm audit does not
 // reliably model as shipped application dependencies:
-// - Electron 43.5.0 contains the 43.4.1 and 43.4.2 fixes for
+// - Electron 43.8.13 contains the 43.4.1 and 43.4.2 fixes for
 //   GHSA-gr2m-v5gq-v685, GHSA-9qh4-3jw8-366w,
-//   GHSA-j84w-jfhq-vhvj, and GHSA-qmv3-fv6v-rmhq
+//   GHSA-j84w-jfhq-vhvj, and GHSA-qmv3-fv6v-rmhq, plus the 43.5.1–43.8.1
+//   fixes for GHSA-fw47-9c62-h3vw, GHSA-2p8c-gr87-2676,
+//   GHSA-x562-297c-g43g, GHSA-98mx-cjp9-gchm, GHSA-3qxv-5xgr-q7w9,
+//   GHSA-h3v5-h239-pg29, GHSA-997q-gvvc-jwmx, and GHSA-jr5w-w6x2-84p9
 // - GHSA-7g7r-gx96-252g: unsafe AppImage LD_LIBRARY_PATH construction
 // - GHSA-p2f4-r6v6-j797: electron-updater signature validation bypass
 // - GHSA-5p4m-2wfm-xmqj: js-yaml prototype pollution
@@ -1090,14 +1100,14 @@ function requireSafeDesktopReleaseDependencies(): void {
     rootManifest,
     'devDependencies',
     'electron',
-    '43.5.0',
+    '43.8.13',
     'workspace Electron runtime',
   );
   const desktopElectronPin = requireSafePin(
     desktopManifest,
     'devDependencies',
     'electron',
-    '43.5.0',
+    '43.8.13',
     'desktop Electron runtime',
   );
   if (desktopElectronPin !== rootElectronPin) {
@@ -1129,7 +1139,7 @@ function requireSafeDesktopReleaseDependencies(): void {
 
   requireResolvedVersion(
     require.resolve('electron/package.json'),
-    '43.5.0',
+    '43.8.13',
     'resolved Electron runtime',
     rootElectronPin,
   );

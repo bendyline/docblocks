@@ -470,7 +470,7 @@ async function newContext(browser: Browser): Promise<{ context: BrowserContext; 
 async function waitForShell(page: Page): Promise<void> {
   await page.locator('.db-shell').waitFor({ state: 'visible', timeout: READY_TIMEOUT });
   await page
-    .getByRole('button', { name: 'Create a document', exact: true })
+    .getByRole('button', { name: 'More templates', exact: true })
     .or(page.getByRole('toolbar', { name: 'Formatting toolbar' }))
     .first()
     .waitFor({ state: 'visible', timeout: READY_TIMEOUT });
@@ -798,7 +798,7 @@ async function authorPhase(page: Page, fixtures: { image: string; csv: string })
     await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
     await waitForShell(page);
     await shoot(page, 'welcome');
-    await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+    await page.getByRole('button', { name: 'More templates', exact: true }).click();
     await shoot(page, 'create-dialog');
     await createNamedDocument(page, DOCUMENT_NAME, { openGallery: true });
     const sentence = 'Two days by the water to plan next year together.';
@@ -2247,7 +2247,7 @@ async function mediaPhase(browser: Browser): Promise<void> {
     const created = await step('media:create', page, async () => {
       await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
       await waitForShell(page);
-      await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+      await page.getByRole('button', { name: 'More templates', exact: true }).click();
       await createNamedDocument(page, MEDIA_DOCUMENT, { openGallery: true });
       await page.getByRole('dialog', { name: 'New document' }).waitFor({ state: 'hidden' });
       await page.waitForFunction((name) => document.title.startsWith(name), MEDIA_DOCUMENT, {
@@ -2525,7 +2525,7 @@ async function phonePhase(
       await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
       await waitForShell(page);
       await shoot(page, 'phone-welcome');
-      await page.getByRole('button', { name: 'Create a document', exact: true }).tap();
+      await page.getByRole('button', { name: 'More templates', exact: true }).tap();
       await shoot(page, 'phone-create-dialog');
       await createNamedDocument(page, PHONE_DOCUMENT, { openGallery: true });
       await page.getByRole('dialog', { name: 'New document' }).waitFor({ state: 'hidden' });

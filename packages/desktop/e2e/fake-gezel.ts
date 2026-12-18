@@ -44,9 +44,27 @@ export interface RecordedChat {
   readonly responseFormat?: string;
 }
 
+/** One step of a scripted tool turn: the tool the fake model calls, and with what. */
+export interface FakeTurnStep {
+  readonly name: string;
+  readonly arguments: Record<string, unknown>;
+}
+
+export interface RecordedTurn {
+  readonly authorization: string | undefined;
+  /** The `/v1/turns` request body. */
+  readonly request: Record<string, unknown>;
+  /** What the app answered each tool call with, in order. */
+  readonly results: Array<{ readonly name: string; readonly content: string; isError: boolean }>;
+  /** `stop`, or `cancelled` when the app stopped the turn. */
+  finishReason: string | null;
+}
+
 export interface FakeGezel {
   readonly home: string;
   readonly chats: readonly RecordedChat[];
+  /** Tool turns (`/v1/turns`), in order. */
+  readonly turns: readonly RecordedTurn[];
   readonly registrations: number;
   /** Bodies of `/v1/knowledge/retrieve` requests, in order. */
   readonly retrievals: readonly Record<string, unknown>[];
@@ -77,6 +95,17 @@ export interface FakeGezelOptions {
   readonly knowledge?: {
     readonly catalog: { readonly id: string; readonly name: string };
     readonly passages: readonly { readonly title: string; readonly text: string }[];
+  };
+  /**
+   * Serve tool turns (`/v1/turns`) and list the model as able to run them.
+   * Each turn calls `steps` in order, waiting for the app's result to each,
+   * then says `reply`. `stepDelayMs` holds the turn before each call, so a
+   * test can stop it midway.
+   */
+  readonly turns?: {
+    readonly steps: readonly FakeTurnStep[];
+    readonly reply: string;
+    readonly stepDelayMs?: number;
   };
 }
 
@@ -226,7 +255,34 @@ function scriptedStudyCards(messages: readonly ChatMessage[], kind: 'flashcard' 
   });
 }
 
+/**
+ * Analyze table and chart suggestions: the first chart on the menu, worded
+ * by DocBlocks (an empty title and caption keep its own), and a finding
+ * that quotes the first column summary's spread, so it passes the number check.
+ */
+function scriptedTableAnswer(messages: readonly ChatMessage[], format: string): string {
+  const user = messages.find((message) => message.role === 'user')?.content ?? '';
+  if (format === 'table_findings') {
+    const line = /^(K\d+): ([^:\n]+): .*?spread ([^;\n]+)/mu.exec(user);
+    return JSON.stringify({
+      findings: line
+        ? [
+            {
+              basis: [line[1]],
+              text: `The ${line[2]!.trim()} column spreads ${line[3]!.trim()} across the rows.`,
+            },
+          ]
+        : [],
+    });
+  }
+  const first = /^(C\d+):/mu.exec(user)?.[1];
+  return JSON.stringify({ charts: first ? [{ id: first, title: '', caption: '' }] : [] });
+}
+
 function scriptedAnswer(messages: readonly ChatMessage[], format?: string): string {
+  if (format === 'chart_plan' || format === 'chart_request' || format === 'table_findings') {
+    return scriptedTableAnswer(messages, format);
+  }
   if (format === 'study_flashcards') return scriptedStudyCards(messages, 'flashcard');
   if (format === 'study_quiz') return scriptedStudyCards(messages, 'quiz');
   // Illustrate's second look at a drawn picture: rated well, so nothing is flagged.
@@ -330,8 +386,107 @@ async function streamUpstream(
   response.end();
 }
 
+/** A tool turn that is running: where its events go, and who waits on a tool result. */
+interface LiveTurn {
+  readonly record: RecordedTurn;
+  cancelled: boolean;
+  /** Wakes the turn: with the app's answer to the pending call, or null when it was stopped. */
+  wake: ((result: Record<string, unknown> | null) => void) | null;
+}
+
+/**
+ * Run one scripted tool turn over `response`, in Gezel's event grammar. The
+ * engine's part (the model's rounds) is the script; the app's part (running
+ * each tool) is real, and awaited exactly as Gezel awaits it.
+ */
+async function streamScriptedTurn(
+  response: http.ServerResponse,
+  turnId: string,
+  live: LiveTurn,
+  script: NonNullable<FakeGezelOptions['turns']>,
+  contextWindow: number,
+): Promise<void> {
+  const body = live.record.request;
+  const send = (event: Record<string, unknown>) => {
+    if (!response.destroyed) response.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const input = [body.context, body.input].filter(Boolean).join('\n\n');
+  const append: Array<Record<string, unknown>> = [{ role: 'user', content: input }];
+  response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+  send({
+    type: 'turn.started',
+    turnId,
+    protocol: 1,
+    model: body.model,
+    contextWindow,
+    maxOutputTokens: null,
+    toolListing: 'full',
+    history: { kept: messages.length, trimmed: 0, condensed: 0 },
+  });
+  for (const [index, step] of script.steps.entries()) {
+    if (script.stepDelayMs) await new Promise((resolve) => setTimeout(resolve, script.stepDelayMs));
+    if (live.cancelled) break;
+    const callId = `call_${index + 1}`;
+    append.push({
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: callId, name: step.name, arguments: JSON.stringify(step.arguments) }],
+    });
+    const answered = new Promise<Record<string, unknown> | null>((resolve) => {
+      live.wake = resolve;
+    });
+    send({
+      type: 'tool.started',
+      callId,
+      name: step.name,
+      arguments: step.arguments,
+      ordinal: index + 1,
+      budgetChars: 8_000,
+      timeoutMs: 60_000,
+    });
+    const result = await answered;
+    live.wake = null;
+    const content =
+      result === null
+        ? 'ERROR: stopped'
+        : result.ok === false
+          ? `ERROR: ${String(result.error)}`
+          : String(result.content ?? '');
+    const isError = result === null || result.ok === false || result.isError === true;
+    live.record.results.push({ name: step.name, content, isError });
+    append.push({ role: 'tool', toolCallId: callId, content });
+    send({
+      type: 'tool.finished',
+      callId,
+      name: step.name,
+      isError,
+      durationMs: 1,
+      resultChars: content.length,
+      truncated: false,
+    });
+    if (result === null) break;
+  }
+  const text = live.cancelled ? '' : script.reply;
+  if (text) {
+    send({ type: 'delta', content: text });
+    append.push({ role: 'assistant', content: text });
+  }
+  live.record.finishReason = live.cancelled ? 'cancelled' : 'stop';
+  send({
+    type: 'done',
+    finishReason: live.record.finishReason,
+    text,
+    usage: null,
+    transcript: { append, complete: !live.cancelled },
+  });
+  response.end();
+}
+
 export async function startFakeGezel(options: FakeGezelOptions): Promise<FakeGezel> {
   const chats: RecordedChat[] = [];
+  const turns: RecordedTurn[] = [];
+  const liveTurns = new Map<string, LiveTurn>();
   const retrievals: Record<string, unknown>[] = [];
   const images: Record<string, unknown>[] = [];
   const knowledge = options.knowledge;
@@ -354,6 +509,7 @@ export async function startFakeGezel(options: FakeGezelOptions): Promise<FakeGez
           version: '0.0.0-fake',
           apiCompat: { floor: GEZEL_API_GENERATION_FLOOR, current: GEZEL_API_GENERATION },
           ...(options.images ? { images: { available: true } } : {}),
+          ...(options.turns ? { features: ['turns.v1'] } : {}),
         });
       } else if (
         options.images &&
@@ -523,11 +679,85 @@ export async function startFakeGezel(options: FakeGezelOptions): Promise<FakeGez
               // The App SDK validates the listing, and `created` is required.
               created: 0,
               owned_by: 'mlx',
+              // As Gezel reports a model it runs here. Without it the model counts
+              // as running elsewhere, and workspaces are not shared with it by default.
+              locality: 'on-device',
               name: 'Fake Writer',
               context_window: options.contextWindow ?? 32_768,
+              // Top-level, as Gezel sends it: older SDKs drop what they do not know.
+              ...(options.turns
+                ? {
+                    tool_loop: {
+                      supported: true,
+                      transcript: 'wire',
+                      max_tools: 32,
+                      reliability: 'verified',
+                    },
+                    launch_context_window: options.contextWindow ?? 32_768,
+                  }
+                : {}),
             },
           ],
         });
+      } else if (options.turns && request.method === 'POST' && url.pathname === '/v1/turns') {
+        const body = await readJson(request);
+        const turnId = `turn_${String(turns.length + 1).padStart(8, '0')}`;
+        const live: LiveTurn = {
+          record: {
+            authorization: request.headers.authorization,
+            request: body,
+            results: [],
+            finishReason: null,
+          },
+          cancelled: false,
+          wake: null,
+        };
+        turns.push(live.record);
+        liveTurns.set(turnId, live);
+        // The app closing the stream stops the turn, as it does in Gezel.
+        response.on('close', () => {
+          live.cancelled = true;
+          live.wake?.(null);
+        });
+        try {
+          await streamScriptedTurn(
+            response,
+            turnId,
+            live,
+            options.turns,
+            options.contextWindow ?? 32_768,
+          );
+        } finally {
+          liveTurns.delete(turnId);
+        }
+      } else if (
+        options.turns &&
+        request.method === 'POST' &&
+        /^\/v1\/turns\/[^/]+\/tool-results$/u.test(url.pathname)
+      ) {
+        const live = liveTurns.get(url.pathname.split('/')[3] ?? '');
+        const result = await readJson(request);
+        // First answer wins; a late or unknown one finds no turn waiting.
+        if (!live?.wake) {
+          sendJson(response, 404, { error: { code: 'turn_not_found', message: 'No such turn.' } });
+        } else {
+          live.wake(result);
+          response.writeHead(204).end();
+        }
+      } else if (
+        options.turns &&
+        request.method === 'DELETE' &&
+        /^\/v1\/turns\/[^/]+$/u.test(url.pathname)
+      ) {
+        const live = liveTurns.get(url.pathname.split('/')[3] ?? '');
+        if (!live) {
+          sendJson(response, 404, { error: { code: 'turn_not_found', message: 'No such turn.' } });
+        } else {
+          // The stream stays open to deliver `done` with what the turn had reached.
+          live.cancelled = true;
+          live.wake?.(null);
+          response.writeHead(202).end();
+        }
       } else if (request.method === 'POST' && url.pathname === '/v1/chat/completions') {
         const body = await readJson(request);
         const messages = (body.messages ?? []) as ChatMessage[];
@@ -573,6 +803,7 @@ export async function startFakeGezel(options: FakeGezelOptions): Promise<FakeGez
   return {
     home: options.home,
     chats,
+    turns,
     retrievals,
     get registrations() {
       return registrations;

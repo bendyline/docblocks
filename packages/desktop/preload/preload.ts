@@ -5,23 +5,16 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  parseAiChatEvent,
   parseAiDeviceFit,
+  parseAiError,
   parseAiFactCheck,
   parseAiFactCheckRequest,
-  parseAiKnowledgeState,
-  parseAiKnowledgeAction,
-  parseAiError,
-  parseAiModelDownloadInfoList,
-  parseAiModelInstallEvent,
-  parseAiStatus,
   parseOpenRequest,
 } from '@bendyline/docblocks/host';
+import { createAiHostBridge } from '@bendyline/gezel-app-kit/electron-preload';
 import type {
-  AiChatCompletion,
   AiError,
-  AiModelDownloadInfo,
-  AiModelInfo,
+  AiFactCheck,
   AiResult,
   DocBlocksHostAiAPI,
   DocBlocksHostAPI,
@@ -340,198 +333,48 @@ function aiFailure(message: string, detail?: unknown): AiError {
   };
 }
 
-function parseAvailableModelsResult(value: unknown): AiResult<readonly AiModelDownloadInfo[]> {
-  if (typeof value !== 'object' || value === null) {
-    return { ok: false, error: aiFailure('DocBlocks received a model list it could not read.') };
+function parseFactCheckResult(value: unknown): AiResult<AiFactCheck> {
+  const unreadable = aiFailure('DocBlocks received a fact check it could not read.');
+  if (typeof value !== 'object' || value === null || Object.keys(value).length !== 2) {
+    return { ok: false, error: unreadable };
   }
-  const record = value as { ok?: unknown; value?: unknown; error?: unknown };
-  if (record.ok === true) {
-    const models = parseAiModelDownloadInfoList(record.value);
-    return models
-      ? { ok: true, value: models }
-      : { ok: false, error: aiFailure('DocBlocks received a model list it could not read.') };
+  const result = value as { ok?: unknown; value?: unknown; error?: unknown };
+  if (result.ok === true && Object.hasOwn(value, 'value')) {
+    const check = parseAiFactCheck(result.value);
+    if (check) return { ok: true, value: check };
   }
-  if (record.ok === false && typeof record.error === 'object' && record.error !== null) {
-    const error = parseAiError(record.error);
+  if (result.ok === false && Object.hasOwn(value, 'error')) {
+    const error = parseAiError(result.error);
     if (error) return { ok: false, error };
   }
-  return { ok: false, error: aiFailure('DocBlocks received a model list it could not read.') };
+  return { ok: false, error: unreadable };
 }
 
-function parseKnowledgeResult<T>(
-  value: unknown,
-  parse: (value: unknown) => T | null,
-  unreadable = 'DocBlocks received catalog information it could not read.',
-): AiResult<T> {
-  if (typeof value === 'object' && value !== null && Object.keys(value).length === 2) {
-    const result = value as { ok?: unknown; value?: unknown; error?: unknown };
-    if (result.ok === true && Object.hasOwn(value, 'value')) {
-      const parsed = parse(result.value);
-      if (parsed !== null) return { ok: true, value: parsed };
-    }
-    if (result.ok === false && Object.hasOwn(value, 'error')) {
-      const error = parseAiError(result.error);
-      if (error) return { ok: false, error };
-    }
-  }
-  return { ok: false, error: aiFailure(unreadable) };
-}
+/**
+ * The app kit's bridge: status, preferences, models and their downloads,
+ * catalogs, chat and tool turns, each answer parsed before the page sees it
+ * and each stream's id minted here, then scoped by main to this renderer.
+ */
+const kitAi = createAiHostBridge({ ipcRenderer, channelPrefix: 'ai', appName: 'DocBlocks' });
 
-const aiApi: DocBlocksHostAiAPI = {
-  knowledge: {
-    async state() {
-      return parseKnowledgeResult(
-        await ipcRenderer.invoke('ai:knowledge:state'),
-        parseAiKnowledgeState,
-      );
-    },
-    async update(value) {
-      const action = parseAiKnowledgeAction(value);
-      if (!action) return { ok: false, error: aiFailure('Invalid knowledge catalog action.') };
-      const result = parseKnowledgeResult(
-        await ipcRenderer.invoke('ai:knowledge:update', action),
-        (value) => (value === null ? true : null),
-      );
-      return result.ok ? { ok: true, value: null } : result;
-    },
-  },
+/**
+ * DocBlocks' namespace over the kit's. Its port has the same shapes; its
+ * preferences carry DocBlocks' `reviewMode` through unchanged, and its
+ * request purposes are the five DocBlocks names.
+ */
+const aiApi = {
+  ...kitAi,
   async checkFacts(value) {
     const request = parseAiFactCheckRequest(value);
     if (!request) return { ok: false, error: aiFailure('That text is too long to check.') };
-    return parseKnowledgeResult(
-      await ipcRenderer.invoke('ai:checkFacts', request),
-      parseAiFactCheck,
-      'DocBlocks received a fact check it could not read.',
-    );
-  },
-  async providerInstalled() {
-    const installed: unknown = await ipcRenderer.invoke('ai:providerInstalled');
-    if (typeof installed !== 'boolean') throw new Error('Invalid AI provider presence');
-    return installed;
-  },
-  status: () => ipcRenderer.invoke('ai:status'),
-  onStatus(listener) {
-    const fn = (_event: Electron.IpcRendererEvent, value: unknown) => {
-      const status = parseAiStatus(value);
-      if (status) listener(status);
-    };
-    ipcRenderer.on('ai:status', fn);
-    return () => ipcRenderer.removeListener('ai:status', fn);
-  },
-  getPreferences: () => ipcRenderer.invoke('ai:getPreferences'),
-  setPreferences: (patch) => ipcRenderer.invoke('ai:setPreferences', patch),
-  connect: () => ipcRenderer.invoke('ai:connect'),
-  disconnect: () => ipcRenderer.invoke('ai:disconnect'),
-  models: () => ipcRenderer.invoke('ai:models'),
-  async availableModels() {
-    return parseAvailableModelsResult(await ipcRenderer.invoke('ai:availableModels'));
+    return parseFactCheckResult(await ipcRenderer.invoke('ai:checkFacts', request));
   },
   async deviceFit() {
     const fit = parseAiDeviceFit(await ipcRenderer.invoke('ai:deviceFit'));
     if (!fit) throw new Error('Invalid AI device fit');
     return fit;
   },
-  installModel(modelId, onProgress) {
-    const requestId = mintId('ai-model');
-    let finished = false;
-    let settle: (result: AiResult<AiModelInfo>) => void = () => undefined;
-    const done = new Promise<AiResult<AiModelInfo>>((resolve) => {
-      settle = resolve;
-    });
-    const finish = (result: AiResult<AiModelInfo>) => {
-      if (finished) return;
-      finished = true;
-      ipcRenderer.removeListener('ai:modelInstall:event', listener);
-      settle(result);
-    };
-    const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => {
-      if (finished || typeof payload !== 'object' || payload === null) return;
-      const record = payload as { requestId?: unknown; event?: unknown };
-      if (record.requestId !== requestId) return;
-      const event = parseAiModelInstallEvent(record.event);
-      if (!event) {
-        const error = aiFailure('DocBlocks received model progress it could not read.');
-        void ipcRenderer.invoke('ai:modelInstall:cancel', requestId).catch(() => undefined);
-        finish({ ok: false, error });
-        return;
-      }
-      if (event.kind === 'progress') onProgress?.(event.progress);
-      else if (event.kind === 'done') finish({ ok: true, value: event.model });
-      else finish({ ok: false, error: event.error });
-    };
-    ipcRenderer.on('ai:modelInstall:event', listener);
-    ipcRenderer.invoke('ai:modelInstall:start', requestId, modelId).catch((cause: unknown) => {
-      finish({
-        ok: false,
-        error: aiFailure('DocBlocks could not start the model download.', cause),
-      });
-    });
-    return {
-      done,
-      cancel: () => {
-        if (!finished) {
-          void ipcRenderer.invoke('ai:modelInstall:cancel', requestId).catch(() => undefined);
-        }
-      },
-    };
-  },
-  chat(request, onEvent) {
-    // Minted here, in the bridge, and scoped to this renderer by main — the
-    // caller never chooses it, so it cannot address anyone else's stream.
-    const requestId = mintId('ai');
-    let finished = false;
-    let settle: (result: AiResult<AiChatCompletion>) => void = () => undefined;
-    const done = new Promise<AiResult<AiChatCompletion>>((resolve) => {
-      settle = resolve;
-    });
-
-    const deliver = (event: Parameters<typeof onEvent>[0]) => {
-      try {
-        onEvent(event);
-      } catch {
-        // A throwing consumer must not strand the stream's bookkeeping.
-      }
-    };
-    const finish = (result: AiResult<AiChatCompletion>) => {
-      if (finished) return;
-      finished = true;
-      ipcRenderer.removeListener('ai:chat:event', listener);
-      settle(result);
-    };
-    const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => {
-      if (finished || typeof payload !== 'object' || payload === null) return;
-      const record = payload as { requestId?: unknown; event?: unknown };
-      if (record.requestId !== requestId) return;
-      const event = parseAiChatEvent(record.event);
-      if (!event) {
-        const error = aiFailure('DocBlocks received a response it could not read.');
-        void ipcRenderer.invoke('ai:chat:cancel', requestId).catch(() => undefined);
-        deliver({ kind: 'error', error });
-        finish({ ok: false, error });
-        return;
-      }
-      deliver(event);
-      if (event.kind === 'done') finish({ ok: true, value: event.completion });
-      else if (event.kind === 'error') finish({ ok: false, error: event.error });
-    };
-
-    // Listen before starting: main may answer synchronously.
-    ipcRenderer.on('ai:chat:event', listener);
-    ipcRenderer.invoke('ai:chat:start', requestId, request).catch((cause: unknown) => {
-      if (finished) return;
-      const error = aiFailure('DocBlocks could not start the AI request.', cause);
-      deliver({ kind: 'error', error });
-      finish({ ok: false, error });
-    });
-
-    return {
-      done,
-      cancel: () => {
-        if (!finished) void ipcRenderer.invoke('ai:chat:cancel', requestId).catch(() => undefined);
-      },
-    };
-  },
-};
+} as DocBlocksHostAiAPI;
 
 // ── event channels ──────────────────────────────────────────────────
 
