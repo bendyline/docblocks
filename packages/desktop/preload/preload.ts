@@ -316,8 +316,15 @@ const kitAi = createAiHostBridge({
  * preferences carry DocBlocks' `reviewMode` through unchanged, and its
  * request purposes are the five DocBlocks names.
  */
-const aiApi = {
+const aiApi: DocBlocksHostAiAPI = {
   ...kitAi,
+  // Only these differ in type from the kit's port: DocBlocks' preferences add
+  // `reviewMode`, which the bridge carries as an app preference, and `chat`
+  // is optional there but always built (the bridge is not given `chat: false`).
+  // Everything else must match the kit as it stands.
+  getPreferences: kitAi.getPreferences as DocBlocksHostAiAPI['getPreferences'],
+  setPreferences: kitAi.setPreferences as DocBlocksHostAiAPI['setPreferences'],
+  chat: kitAi.chat as DocBlocksHostAiAPI['chat'],
   async checkFacts(value) {
     const request = parseAiFactCheckRequest(value);
     if (!request) return { ok: false, error: aiFailure('That text is too long to check.') };
@@ -328,7 +335,7 @@ const aiApi = {
     if (!fit) throw new Error('Invalid AI device fit');
     return fit;
   },
-} as DocBlocksHostAiAPI;
+};
 
 // ── event channels ──────────────────────────────────────────────────
 

@@ -825,17 +825,19 @@ describe('Gezel connector with the real embedding SDK', () => {
     const fixture = hosted();
     const connection = await fixture.connect();
     expect(connection.mode).to.equal('hosted');
-    expect(fixture.starts).to.deep.equal([
-      {
-        home: path.join(root, 'apps', 'docblocks'),
-        role: 'user',
-        embeddedInferenceOnly: true,
-        // gezel-app-sdk keeps a hosted daemon's log lines off the app's stdout.
-        logOutput: 'stderr',
-        port: 0,
-        preferCanonicalPort: false,
-      },
-    ]);
+    expect(fixture.starts).to.have.length(1);
+    // Options the SDK adds later default to off, so pin what DocBlocks relies on.
+    expect(fixture.starts[0]).to.deep.include({
+      home: path.join(root, 'apps', 'docblocks'),
+      role: 'user',
+      embeddedInferenceOnly: true,
+      // gezel-app-sdk keeps a hosted daemon's log lines off the app's stdout.
+      logOutput: 'stderr',
+      port: 0,
+      preferCanonicalPort: false,
+    });
+    // DocBlocks never offers command-line models (Codex and the like) as AI.
+    expect(fixture.starts[0]).not.to.have.property('commandLines', true);
     expect(fixture.daemon.paths()).not.to.include('POST /v1/apps/register');
     await connection.close();
     await connection.close();

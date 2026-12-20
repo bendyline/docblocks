@@ -4,7 +4,7 @@
  * configures, so the browser build shows fewer than the desktop app.
  */
 
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   getHostEnvironment,
   type DocBlocksHostAiAPI,
@@ -29,7 +29,6 @@ import {
   WriteCanvasSettingsControls,
   type SettingsSection,
 } from './Settings.js';
-import { AiSettingsControls } from './AiSettings.js';
 import { DictationSettingsControls, NarrationSettingsControls } from './SpeechSettings.js';
 import { TraySettingsControls } from './TraySettings.js';
 import {
@@ -41,6 +40,13 @@ import {
   type SearchIndexSettingsControlsProps,
 } from './SearchIndexSettings.js';
 import { useSpeechSettings } from './useSpeechSettings.js';
+
+// The AI section is Gezel's app kit UI: about 64 kB with its settings
+// (December 2026), which pushed the shell's entry chunk over its budget
+// (`npm run bundle:size`). It loads when the section is first shown.
+const AiSettingsControls = lazy(() =>
+  import('./AiSettings.js').then((module) => ({ default: module.AiSettingsControls })),
+);
 
 export type AppSettingsSection =
   | 'appearance'
@@ -199,7 +205,15 @@ export function AppSettingsDialog({
     });
   }
   if (ai) {
-    sections.push({ id: 'ai', label: 'AI', content: <AiSettingsControls ai={ai} /> });
+    sections.push({
+      id: 'ai',
+      label: 'AI',
+      content: (
+        <Suspense fallback={null}>
+          <AiSettingsControls ai={ai} />
+        </Suspense>
+      ),
+    });
   }
   if (speechSession?.speech.transcribe) {
     sections.push({

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { ConsoleMessage, Page } from '@playwright/test';
 import { expect } from './test.js';
 import { openInitializedSite } from './site.js';
 import { showSourceView, showWriteView } from './toolbar.js';
@@ -66,4 +66,45 @@ export async function openProofedWelcome(
   await expect(page.locator('.squisq-proof-underline')).toHaveCount(0);
   await page.keyboard.press(`${modifier}+Home`);
   await editor.blur();
+}
+
+/** A WASM trap as WebKit words it. */
+const WASM_TRAP = /RuntimeError: .*\(evaluating 'wasm(?:\$1)?\./u;
+
+/**
+ * Watch for harper's engine crashing. Under parallel load WebKit's WASM traps
+ * (upstream harper.js defects, allowed in console-guard.ts), and harper
+ * catches none of them, so the request in flight is never answered and
+ * proofing on that page stops for good: in the lint worker (its inlined blob:
+ * script) it stays at "Proofing…"; on the page, rebuilding a lint the worker
+ * sent, it reads "✓ Proofing" and draws nothing. The page's own copy failing
+ * to start is fatal only once the page uses it, so it alone ends no wait, but
+ * a test that fails after it starts over all the same.
+ */
+export function watchHarperEngine(page: Page) {
+  let crash: string | undefined;
+  let fatal: string | undefined;
+  const onConsole = (message: ConsoleMessage) => {
+    const text = message.text();
+    if (message.type() !== 'error' || !message.location().url.startsWith('blob:')) return;
+    if (!WASM_TRAP.test(text)) return;
+    crash ??= text;
+    fatal ??= text;
+  };
+  const onPageError = (error: Error) => {
+    const text = error.stack || `${error.name}: ${error.message}`;
+    if (!WASM_TRAP.test(text) || !text.includes('/harper__js.js')) return;
+    crash ??= text;
+    if (!text.includes('__wbindgen_start')) fatal ??= text;
+  };
+  page.on('console', onConsole);
+  page.on('pageerror', onPageError);
+  return {
+    crash: () => crash,
+    fatal: () => fatal,
+    stop: () => {
+      page.off('console', onConsole);
+      page.off('pageerror', onPageError);
+    },
+  };
 }

@@ -197,7 +197,11 @@ name, argument parsers, result type. Main registers it with
 `handleTrustedChannel` (sender check, argument count, parsers); the preload
 exposes it with `invoker` (`packages/desktop/preload/channel-invoker.ts`); the
 compiler checks the table against the API interface. A new channel goes in the
-table. `packages/desktop/test/ipc-channel-table.test.ts` fails on a string
+table. The AI core's channels (status, preferences, models, catalogs, chat,
+turns) are Gezel's app kit's: main's `registerAiHostIpc` and the preload's
+`createAiHostBridge` define and serve them under `AI_KIT_CHANNEL_PREFIX`, and
+the table holds only what DocBlocks adds (device check, fact check, images).
+`packages/desktop/test/ipc-channel-table.test.ts` fails on a string
 literal naming a channel anywhere in main or the preload. Adapters take the registrar as a parameter where they can, so
 they are unit tested without Electron (`packages/desktop/test/ipc-fs-v2.test.ts`).
 
