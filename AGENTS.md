@@ -375,6 +375,11 @@ Renderer code calls `getDocBlocksHost()` / `isElectronHost()` from `@bendyline/d
 `packages/core/src/host/ai.ts` (`DocBlocksHostAiAPI`) names no provider;
 `packages/react` renders it (`AiSettingsControls`, shown when
 `hostSupports('aiAssist')`) and never learns what is behind it.
+Its shapes, limits and wire parsers are the kit's port
+(`@bendyline/gezel-app-kit`, a dependency of core), which core's `ai*.ts`
+modules re-export under the same names. Core defines only what is DocBlocks'
+own: review mode, its five request purposes, the fact check, images, device
+fit, and the provider helpers both hosts share. Change the rest in the kit.
 `AiSettingsControls` is Gezel's app kit (`@bendyline/gezel-app-kit/react`,
 whose `AiHost` port `DocBlocksHostAiAPI` satisfies as it stands) in
 DocBlocks' labels and styles: `docblocks.css` draws the kit's `gk-*` classes

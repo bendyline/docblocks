@@ -141,6 +141,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@bendyline/gezel-app-kit": "1.0.0",
     "@bendyline/squisq": "2.15.0",
     "zod": "4.6.7"
   }
