@@ -684,31 +684,53 @@ test('renderer cannot read files outside the workspace root', async ({
   launchApp,
   workspaceDir,
 }) => {
+  fs.writeFileSync(path.join(workspaceDir, 'inside.md'), '# Inside\n');
   const { window } = await launchApp();
   await window.waitForSelector('.db-shell', { timeout: 30_000 });
 
-  // Drive the path-traversal probe through the exposed host API so we
-  // actually exercise the IPC boundary (not just the in-process guard).
-  const result = await window.evaluate(async (root: string) => {
+  // Drive the traversal probe through the exposed host API so we exercise
+  // the IPC boundary (not just the renderer's own path parsing): a real,
+  // registered workspace, where only the path is wrong.
+  const result = await window.evaluate(async () => {
+    type Result = { ok: boolean; value?: { data: ArrayBuffer } | null; error?: { code: string } };
     const host = (
       window as unknown as {
         docBlocksHost?: {
-          fs: {
-            readFile(rootPath: string, p: string): Promise<string | null>;
+          workspaces: { getDefault(): Promise<{ id: string }> };
+          fsV2: {
+            open(request: {
+              instanceId: string;
+              providerId: string;
+              label: string;
+            }): Promise<{ ok: boolean }>;
+            readFile(instanceId: string, path: string): Promise<Result>;
+            dispose(instanceId: string): Promise<unknown>;
           };
         };
       }
     ).docBlocksHost;
-    if (!host) return { ok: false, reason: 'no-host' };
+    if (!host) return { inside: false, outside: 'no-host' };
+    const workspace = await host.workspaces.getDefault();
+    const instanceId = `traversal-${Date.now()}`;
+    const opened = await host.fsV2.open({ instanceId, providerId: workspace.id, label: 'Probe' });
+    if (!opened.ok) return { inside: false, outside: 'not-opened' };
     try {
-      await host.fs.readFile(root, '/../../etc/passwd');
-      return { ok: false, reason: 'did-not-throw' };
-    } catch (err: unknown) {
-      return { ok: true, message: (err as Error).message };
+      const inside = await host.fsV2.readFile(instanceId, 'inside.md');
+      let outside: string;
+      try {
+        const escaped = await host.fsV2.readFile(instanceId, '../../etc/passwd');
+        outside = escaped.ok ? 'read' : `refused:${escaped.error?.code ?? 'unknown'}`;
+      } catch (error: unknown) {
+        outside = `refused:${error instanceof Error ? error.message : String(error)}`;
+      }
+      return { inside: inside.ok && inside.value !== null, outside };
+    } finally {
+      await host.fsV2.dispose(instanceId);
     }
-  }, workspaceDir);
+  });
 
-  expect(result.ok, `path-traversal probe: ${JSON.stringify(result)}`).toBe(true);
+  expect(result.inside, `in-workspace read: ${JSON.stringify(result)}`).toBe(true);
+  expect(result.outside, `path-traversal probe: ${JSON.stringify(result)}`).toMatch(/^refused:/u);
 });
 
 async function requestWindowClose(window: import('@playwright/test').Page): Promise<void> {

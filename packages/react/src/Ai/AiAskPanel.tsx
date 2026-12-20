@@ -20,7 +20,7 @@ import {
   type WorkspacePassageReference,
 } from '@bendyline/docblocks/host';
 
-import { askBlocker, type AskAccess } from './ask-access.js';
+import { askBlocker, type AskAccess } from '@bendyline/docblocks-engine/ai/ask-access';
 import { aiRunsRemotely } from './workspace-grounding.js';
 import { ChatsIcon, CloseIcon } from '../icons.js';
 import { AiGenerationStatus } from './AiGenerationStatus.js';
@@ -29,10 +29,13 @@ import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.j
 import { AskActivity } from './AskActivity.js';
 import { TurnChanges } from './AskChanges.js';
 import { TurnProposalsBlock } from './AskProposals.js';
-import type { ChangeTarget, StagedChange } from './ask-changes.js';
-import { resetAskProposals, type AskActions } from './ask-proposals.js';
-import { citationsToFootnotes, stripCitationMarkers } from './knowledge-citations.js';
-import { modelShortName } from './model-name.js';
+import type { ChangeTarget, StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import { resetAskProposals, type AskActions } from '@bendyline/docblocks-engine/ai/ask-proposals';
+import {
+  citationsToFootnotes,
+  stripCitationMarkers,
+} from '@bendyline/docblocks-engine/ai/knowledge-citations';
+import { modelShortName } from '@bendyline/docblocks-engine/ai/model-name';
 import {
   ASK_QUESTION_CHARACTERS,
   answerBlocks,
@@ -43,7 +46,7 @@ import {
   type AskTools,
   type AskTurn,
   type WorkspaceAskSession,
-} from './workspace-ask.js';
+} from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 /**
  * Why answers do not draw on the workspace yet, and the one step that lets

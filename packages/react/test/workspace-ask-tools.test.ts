@@ -13,13 +13,13 @@ import type {
   DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
 
-import type { AskWorkspace } from '../src/Ai/ask-workspace.js';
+import type { AskWorkspace } from '@bendyline/docblocks-engine/ai/ask-workspace';
 import {
   createWorkspaceAskSession,
   type AskChat,
   type AskTools,
   type AskTurn,
-} from '../src/Ai/workspace-ask.js';
+} from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 const NOTE = '# Gezel Todo\n\n- [ ] Format search results\n- [x] Rename files\n';
 

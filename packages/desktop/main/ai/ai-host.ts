@@ -13,6 +13,7 @@ import {
   WORKSPACE_KNOWLEDGE_NAME,
   buildChatCompletionBody,
   providerModelDocbench,
+  reportDiagnostic,
 } from '@bendyline/docblocks/host';
 import type { AiChatPurpose, AiDeviceFit, AiPreferences } from '@bendyline/docblocks/host';
 import {
@@ -99,7 +100,7 @@ export function createDocBlocksAiHost(options: DocBlocksAiHostOptions): DocBlock
       buildChatCompletionBody({ ...input, purpose: input.purpose as AiChatPurpose | undefined }),
     workspaceName: WORKSPACE_KNOWLEDGE_NAME,
     // The interface shows only the sentence; the provider's reason is for logs.
-    log: (message) => console.warn(`[ai] ${message}`),
+    log: (message) => reportDiagnostic('warn', 'ai', message),
     ...overrides,
   });
   const measure = deviceFit ?? createAiDeviceProbe();

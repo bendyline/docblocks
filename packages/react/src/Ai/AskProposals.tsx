@@ -16,18 +16,22 @@ import { useState, useSyncExternalStore } from 'react';
 import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 
 import { AskDraft, type DraftReview } from './AskDraft.js';
-import { validDraft, type DraftRevision } from './ask-draft.js';
-import { ASK_FAILED, askProblem } from './ask-access.js';
-import { chatOnce, TRY_AGAIN } from './chat-once.js';
+import { validDraft, type DraftRevision } from '@bendyline/docblocks-engine/ai/ask-draft';
+import { ASK_FAILED, askProblem } from '@bendyline/docblocks-engine/ai/ask-access';
+import { chatOnce, TRY_AGAIN } from '@bendyline/docblocks-engine/ai/chat-once';
 import {
   actionsRequest,
   describeAction,
   parseProposedActions,
   type AppliedAction,
-} from './chat-actions.js';
-import { proposalStoreFor, type AskActions, type ProposalEntry } from './ask-proposals.js';
-import { stripCitationMarkers } from './knowledge-citations.js';
-import type { AskTurn, WorkspaceAskSession } from './workspace-ask.js';
+} from '@bendyline/docblocks-engine/ai/chat-actions';
+import {
+  proposalStoreFor,
+  type AskActions,
+  type ProposalEntry,
+} from '@bendyline/docblocks-engine/ai/ask-proposals';
+import { stripCitationMarkers } from '@bendyline/docblocks-engine/ai/knowledge-citations';
+import type { AskTurn, WorkspaceAskSession } from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 function Card({
   entry,

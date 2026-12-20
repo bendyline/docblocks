@@ -29,8 +29,12 @@ import {
   imageProgressText,
   useImageAccess,
 } from './ai-image-access.js';
-import { imageAltText, imageMarkdown, saveGeneratedImage } from './insert-generated-image.js';
-import { modelShortName } from './model-name.js';
+import {
+  imageAltText,
+  imageMarkdown,
+  saveGeneratedImage,
+} from '@bendyline/docblocks-engine/ai/insert-generated-image';
+import { modelShortName } from '@bendyline/docblocks-engine/ai/model-name';
 
 export interface AiImagePanelProps {
   ai: DocBlocksHostAiAPI;

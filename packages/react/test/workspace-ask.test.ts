@@ -12,7 +12,7 @@ import {
   createWorkspaceAskSession,
   type AskChat,
   type AskTurn,
-} from '../src/Ai/workspace-ask.js';
+} from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 const passage = {
   uri: 'knowledge://local/ws-1/garden/roses.md#line=3-9',

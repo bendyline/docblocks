@@ -11,7 +11,7 @@
  * The judge reads the worded slides beside their passages.
  */
 
-import { refinePresentationPlan } from '@bendyline/docblocks-react/ai';
+import { refinePresentationPlan } from '@bendyline/docblocks-engine/ai';
 import { expandDocBlocks, markdownToDoc } from '@bendyline/squisq/doc';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import * as transform from '@bendyline/squisq/transform';

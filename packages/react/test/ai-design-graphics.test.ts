@@ -26,9 +26,12 @@ import {
   designPrompt,
   parseBrief,
   realizeDesign,
-} from '../src/Ai/design-brief.js';
-import { parsePlanResponse } from '../src/Ai/illustrate-prompts.js';
-import { segmentPassages, shortlistPassages } from '../src/Ai/illustrate-passages.js';
+} from '@bendyline/docblocks-engine/ai/design-brief';
+import { parsePlanResponse } from '@bendyline/docblocks-engine/ai/illustrate-prompts';
+import {
+  segmentPassages,
+  shortlistPassages,
+} from '@bendyline/docblocks-engine/ai/illustrate-passages';
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 

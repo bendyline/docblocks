@@ -7,8 +7,10 @@ import type {
 } from '@bendyline/docblocks/document';
 import {
   conflictCopyHash,
+  parseWorkspacePath,
   readConflictCopy,
   removeConflictCopy,
+  requireFileSystemProviderV2,
   writeConflictCopy,
   type ConflictCopy,
   type ConflictCopyScope,
@@ -17,6 +19,7 @@ import {
 import { DocumentSessionNotice, DocumentVersionsNotice } from './DocumentVersionsNotice.js';
 import { describeOrigin, keptVersionFileName } from './document-versions.js';
 import { useDocumentVersions } from './useDocumentVersions.js';
+import { writeProviderText } from './provider-io.js';
 import { useDocumentSessionValue } from '../hooks/useDocumentSession.js';
 import { selectContent, selectNothing } from './session-view.js';
 
@@ -544,14 +547,18 @@ export function DocumentVersionsLayer({
       const normalized = documentPath.replace(/\\/g, '/');
       const slash = normalized.lastIndexOf('/');
       const parent = slash < 0 ? '' : normalized.slice(0, slash);
-      const siblings = await provider.readDirectory(parent || '/');
+      const siblings = await requireFileSystemProviderV2(provider).readDirectory(
+        parseWorkspacePath(parent),
+      );
       const name = keptVersionFileName(
         baseName(normalized),
         copy,
         new Set(siblings.map((entry) => entry.name)),
       );
       const path = slash < 0 ? name : `${parent}/${name}`;
-      await provider.writeFile(path, content);
+      // Create, never replace: a file that took this name since the listing
+      // is someone's document, so the dialog reports failure instead.
+      await writeProviderText(provider, path, content, 'create');
       await removeConflictCopy(provider, scope, copy);
       await refresh();
       onDocumentCreated?.(path);

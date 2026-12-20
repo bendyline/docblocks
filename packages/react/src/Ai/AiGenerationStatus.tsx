@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AiChatProgress } from '@bendyline/docblocks/host';
 
-import { modelShortName } from './model-name.js';
+import { modelShortName } from '@bendyline/docblocks-engine/ai/model-name';
 
 export interface AiGenerationState {
   progress: AiChatProgress | null;

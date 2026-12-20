@@ -177,8 +177,8 @@ default, because each other workspace's index walks that workspace.
   ground the request when no catalog is enabled or catalog search fails.
   Gezel returns a chosen passage under its `ws-…` collection id; hosts report
   every workspace passage under one source, "This workspace"
-  (`withWorkspaceCatalogId` in core). `packages/desktop/test/gezel-knowledge.test.ts`
-  drives Gezel's own route through the SDK to pin this behaviour.
+  (`withWorkspaceCatalogId`, the app kit's, re-exported by core). On desktop the
+  kit's host does this, given that name by `main/ai/ai-host.ts`.
 - **Footnotes.** An inserted draft names a cited note in a footnote that links
   it relative to the document: `[^source-1]: [Rose bed](garden/roses.md), a
 note in this workspace.`

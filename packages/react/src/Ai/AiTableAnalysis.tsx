@@ -19,9 +19,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import type { MarkdownSourceEdit } from '@bendyline/squisq/markdown';
 import { normalizeSourceEdits } from '@bendyline/squisq-editor-react';
 import { Dialog } from '../components/Dialog.js';
-import type { ChatApi } from './chat-once.js';
-import { enumerateCharts } from './chart-candidates.js';
-import { chartAnchor, compileChart, pinSectionEdit, type CompiledChart } from './chart-compile.js';
+import type { ChatApi } from '@bendyline/docblocks-engine/ai/chat-once';
+import { enumerateCharts } from '@bendyline/docblocks-engine/ai/chart-candidates';
+import {
+  chartAnchor,
+  compileChart,
+  pinSectionEdit,
+  type CompiledChart,
+} from '@bendyline/docblocks-engine/ai/chart-compile';
 import {
   alreadyDrawn,
   chartMenu,
@@ -30,28 +35,32 @@ import {
   planCharts,
   type ChartMenuItem,
   type PlannedChart,
-} from './chart-plan.js';
-import { profileTable } from './chart-profile.js';
+} from '@bendyline/docblocks-engine/ai/chart-plan';
+import { profileTable } from '@bendyline/docblocks-engine/ai/chart-profile';
 import {
   chartableSummary,
   REQUEST_CHARACTERS,
   requestCharts,
   requestMenu,
-} from './chart-request.js';
-import { unavailableTableMessage, type LocatedTable } from './chart-sources.js';
+} from '@bendyline/docblocks-engine/ai/chart-request';
+import {
+  unavailableTableMessage,
+  type LocatedTable,
+} from '@bendyline/docblocks-engine/ai/chart-sources';
 import {
   documentTitle,
   planInsertions,
   type InsertableBlock,
   type PendingInsertion,
-} from './illustrate-passages.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-passages';
+import { squisqSourceEditing } from './source-editing.js';
 import {
   columnSummaries,
   findingsMarkdown,
   writeFindings,
   type FindingBasis,
   type TableFinding,
-} from './table-findings.js';
+} from '@bendyline/docblocks-engine/ai/table-findings';
 
 /** Charts the first run's menu offers the model. */
 const MENU_SIZE = 10;
@@ -403,7 +412,7 @@ export function AiTableAnalysisDialog({
       pending.push({ key: choice.key, passage: anchor, compiled: choice.compiled });
     }
     const pin = chosenCharts.length > 0 ? pinSectionEdit(markdown, source) : null;
-    const plan = planInsertions(markdown, pending);
+    const plan = planInsertions(markdown, pending, squisqSourceEditing);
     const edits = normalizeSourceEdits(markdown, [...(pin ? [pin] : []), ...plan.edits]);
     if (!edits || edits.length === 0 || !applySourceEdits(edits, { baseSource: markdown })) {
       setError('Switch to Write or Source view, in the Document layout, to insert.');

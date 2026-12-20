@@ -2,10 +2,10 @@ import {
   FileSystemContentContainer,
   FsError,
   SQUISQ_RUNTIME_DIRECTORY_NAME,
-  getFileSystemProviderV2,
   findWikiArticle,
   isDiscoverableWorkspaceEntry,
   parseWorkspacePath,
+  requireFileSystemProviderV2,
   type FileSystemProvider,
 } from '@bendyline/docblocks/filesystem';
 import {
@@ -258,9 +258,9 @@ async function clearPendingRender(
   layout: OutsideInLayout,
 ): Promise<void> {
   const marker = join(layout.companionDirectory, PENDING_RENDER_FILENAME);
-  const v2 = getFileSystemProviderV2(provider);
-  if (v2) await v2.remove(parseWorkspacePath(marker), { missing: 'ignore' });
-  else if (await provider.exists(marker)) await provider.delete(marker);
+  await requireFileSystemProviderV2(provider).remove(parseWorkspacePath(marker), {
+    missing: 'ignore',
+  });
 }
 
 async function finishPendingRender(
@@ -305,17 +305,15 @@ function relativePath(fromDirectory: string, targetPath: string): string {
 }
 
 async function readText(provider: FileSystemProvider, path: string): Promise<string | null> {
-  const v2 = getFileSystemProviderV2(provider);
-  if (!v2) return provider.readFile(path);
-  const current = await v2.readFile(parseWorkspacePath(path));
+  const current = await requireFileSystemProviderV2(provider).readFile(parseWorkspacePath(path));
   if (!current) return null;
   return new TextDecoder('utf-8', { fatal: true }).decode(current.data);
 }
 
 async function readBytes(provider: FileSystemProvider, path: string): Promise<ArrayBuffer | null> {
-  const v2 = getFileSystemProviderV2(provider);
-  if (v2) return (await v2.readFile(parseWorkspacePath(path)))?.data ?? null;
-  return provider.readBinary(path);
+  return (
+    (await requireFileSystemProviderV2(provider).readFile(parseWorkspacePath(path)))?.data ?? null
+  );
 }
 
 async function writeBytes(
@@ -324,19 +322,11 @@ async function writeBytes(
   data: ArrayBuffer | Uint8Array,
   mode: 'create' | 'upsert' = 'upsert',
 ): Promise<void> {
-  const v2 = getFileSystemProviderV2(provider);
-  if (v2) {
-    await v2.writeFile(parseWorkspacePath(path), data, {
-      mode,
-      createParents: true,
-      expectedVersion: mode === 'create' ? null : undefined,
-    });
-    return;
-  }
-  if (mode === 'create' && (await provider.exists(path))) {
-    throw new FsError('already-exists', 'File already exists.', { operation: 'write', path });
-  }
-  await provider.writeBinary(path, data);
+  await requireFileSystemProviderV2(provider).writeFile(parseWorkspacePath(path), data, {
+    mode,
+    createParents: true,
+    expectedVersion: mode === 'create' ? null : undefined,
+  });
 }
 
 async function listCompanionFiles(
@@ -344,7 +334,9 @@ async function listCompanionFiles(
   layout: OutsideInLayout,
 ): Promise<string[]> {
   try {
-    const entries = await provider.readDirectory(layout.companionDirectory);
+    const entries = await requireFileSystemProviderV2(provider).readDirectory(
+      parseWorkspacePath(layout.companionDirectory),
+    );
     return entries.filter((entry) => entry.kind === 'file').map((entry) => entry.path);
   } catch (error: unknown) {
     if (error instanceof FsError && error.code === 'not-found') return [];
@@ -357,17 +349,10 @@ export async function removeOutsideInCompanion(
   provider: FileSystemProvider,
   layout: OutsideInLayout,
 ): Promise<void> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (providerV2) {
-    const path = parseWorkspacePath(layout.companionDirectory);
-    if ((await providerV2.stat(path)) !== null) {
-      await providerV2.remove(path, { recursive: true, missing: 'ignore' });
-    }
-    return;
-  }
-  if (await provider.exists(layout.companionDirectory)) {
-    await provider.delete(layout.companionDirectory);
-  }
+  await requireFileSystemProviderV2(provider).remove(
+    parseWorkspacePath(layout.companionDirectory),
+    { recursive: true, missing: 'ignore' },
+  );
 }
 
 async function persistImportedMedia(
@@ -545,12 +530,11 @@ async function findRuntimePath(provider: FileSystemProvider, targetPath: string)
   for (;;) {
     const candidateDirectory = join(directory, SQUISQ_RUNTIME_DIRECTORY_NAME);
     if (await providerEntryExists(provider, candidateDirectory)) {
-      const providerV2 = getFileSystemProviderV2(provider);
-      if (providerV2) {
-        const entry = await providerV2.stat(parseWorkspacePath(candidateDirectory));
-        if (entry?.kind !== 'directory') {
-          throw new Error(`${candidateDirectory} must be a directory.`);
-        }
+      const entry = await requireFileSystemProviderV2(provider).stat(
+        parseWorkspacePath(candidateDirectory),
+      );
+      if (entry?.kind !== 'directory') {
+        throw new Error(`${candidateDirectory} must be a directory.`);
       }
       return join(candidateDirectory, SQUISQ_RUNTIME_FILENAME);
     }
@@ -939,7 +923,7 @@ interface WorkspaceHtmlFile {
 
 /** Every discoverable `.html` file in the workspace, sorted by path. */
 async function listWorkspaceHtmlFiles(provider: FileSystemProvider): Promise<WorkspaceHtmlFile[]> {
-  const providerV2 = getFileSystemProviderV2(provider);
+  const providerV2 = requireFileSystemProviderV2(provider);
   const pages: WorkspaceHtmlFile[] = [];
   const pending: Array<{ path: string; depth: number }> = [{ path: '', depth: 0 }];
   let directories = 0;
@@ -948,9 +932,7 @@ async function listWorkspaceHtmlFiles(provider: FileSystemProvider): Promise<Wor
     directories++;
     let entries: ReadonlyArray<{ kind: 'file' | 'directory'; name: string; path: string }>;
     try {
-      entries = providerV2
-        ? await providerV2.readDirectory(parseWorkspacePath(path))
-        : await provider.readDirectory(path ? `/${path}` : '/');
+      entries = await providerV2.readDirectory(parseWorkspacePath(path));
     } catch (error: unknown) {
       if (error instanceof FsError && error.code === 'not-found') continue;
       throw error;
@@ -992,10 +974,7 @@ export async function findPageTemplates(provider: FileSystemProvider): Promise<s
   for (const file of await listWorkspaceHtmlFiles(provider)) {
     if (file.hasCompanion) continue;
     if (++scanned > PAGE_TEMPLATE_SCAN_LIMITS.maxFiles) break;
-    const bytes = await readBytes(
-      provider,
-      getFileSystemProviderV2(provider) ? file.path : `/${file.path}`,
-    );
+    const bytes = await readBytes(provider, file.path);
     if (!bytes || bytes.byteLength > PAGE_TEMPLATE_SCAN_LIMITS.maxBytes) continue;
     if (engine.isHtmlPageTemplate(new TextDecoder().decode(bytes))) templates.push(file.path);
   }

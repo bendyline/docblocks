@@ -31,7 +31,7 @@ import {
   type SpeechInputProvider,
   type SpeechInputTranscript,
 } from '@bendyline/squisq-editor-react/speech';
-import { narrationAsMarkdown } from '../Speech/narration-text.js';
+import { narrationAsMarkdown } from '@bendyline/docblocks-engine/ai/narration-text';
 import { watchPageInterruptions } from '../Speech/resumable-synthesis.js';
 import { cutSpeechPieces } from './speech-pieces.js';
 import { transcriptParagraphs } from './transcript-paragraphs.js';

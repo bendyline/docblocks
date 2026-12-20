@@ -48,6 +48,7 @@
   },
   "dependencies": {
     "@bendyline/docblocks": "2.9.1",
+    "@bendyline/docblocks-engine": "1.0.0",
     "@bendyline/squisq": "2.15.0",
     "@bendyline/squisq-cli": "2.9.49",
     "@bendyline/squisq-formats": "2.9.0",

@@ -169,7 +169,6 @@ export {
 
 export type {
   DocBlocksHostAPI,
-  DocBlocksHostFsAPI,
   DocBlocksHostExternalAPI,
   DocBlocksHostWorkspacesAPI,
   DocBlocksHostShellAPI,
@@ -242,9 +241,23 @@ export {
   parseSupportMailtoUrl,
 } from './wire-policy.js';
 
+export { DOCBLOCKS_APP_IDENTITY, rendererEntryUrl, type AppIdentity } from './app-identity.js';
 export * from './ai-knowledge.js';
 export * from './ai-turns.js';
 export * from './ai-images.js';
+export {
+  DIAGNOSTIC_LIMITS,
+  describeDiagnosticDetail,
+  noteSwallowed,
+  parseDiagnosticEntry,
+  recentDiagnostics,
+  reportDiagnostic,
+  setDiagnosticsSink,
+  watchUncaughtErrors,
+  type DiagnosticEntry,
+  type DiagnosticLevel,
+  type DocBlocksHostDiagnosticsAPI,
+} from './diagnostics.js';
 export {
   AI_SUGGESTION_MIN_BYTES,
   aiDeviceFit,

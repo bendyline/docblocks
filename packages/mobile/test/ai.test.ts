@@ -16,7 +16,7 @@ import {
   type EmbeddingConnection,
 } from '@bendyline/gezel-app-sdk/browser';
 import { createMobileAi } from '../src/ai/host';
-import { buildReviewRequest } from '../../react/src/Ai/ai-assistant';
+import { buildReviewRequest } from '../../engine/src/ai/ai-assistant';
 import { WELCOME_DOCUMENT_CONTENT } from '../../react/src/DocBlocksShell/welcome-document';
 const catalog = mobileCatalog.map((model) => ({
   ...model,

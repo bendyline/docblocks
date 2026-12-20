@@ -16,7 +16,7 @@ import {
   locateTableByCells,
   type LocatedTable,
   type TableCells,
-} from './chart-sources.js';
+} from '@bendyline/docblocks-engine/ai/chart-sources';
 
 /** The part of a Monaco editor this reads: the caret, as an offset into the source. */
 export interface CaretSource {

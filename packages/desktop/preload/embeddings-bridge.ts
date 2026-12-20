@@ -12,6 +12,7 @@ import {
   parseEmbeddingsVectors,
 } from '@bendyline/docblocks/host';
 import type { DocBlocksHostEmbeddingsAPI, EmbeddingsStatus } from '@bendyline/docblocks/host';
+import { EMBEDDINGS_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 export interface EmbeddingsIpc {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
@@ -22,7 +23,7 @@ const UNREADABLE = 'DocBlocks received a semantic search response it could not r
 export function createEmbeddingsApi(ipc: EmbeddingsIpc): DocBlocksHostEmbeddingsAPI {
   let known: EmbeddingsStatus | null = null;
   const status = async (): Promise<EmbeddingsStatus> => {
-    const parsed = parseEmbeddingsStatus(await ipc.invoke('embeddings:status'));
+    const parsed = parseEmbeddingsStatus(await ipc.invoke(EMBEDDINGS_CHANNELS.status.name));
     if (!parsed) throw new Error(UNREADABLE);
     known = parsed;
     return parsed;
@@ -32,7 +33,10 @@ export function createEmbeddingsApi(ipc: EmbeddingsIpc): DocBlocksHostEmbeddings
     async embed(request) {
       const dimensions = (known ?? (await status())).dimensions;
       const vectors = parseEmbeddingsVectors(
-        await ipc.invoke('embeddings:embed', { kind: request.kind, texts: [...request.texts] }),
+        await ipc.invoke(EMBEDDINGS_CHANNELS.embed.name, {
+          kind: request.kind,
+          texts: [...request.texts],
+        }),
         request.texts.length,
         dimensions,
       );
@@ -40,7 +44,7 @@ export function createEmbeddingsApi(ipc: EmbeddingsIpc): DocBlocksHostEmbeddings
       return vectors;
     },
     async tokenizer() {
-      return parseEmbeddingsTokenizer(await ipc.invoke('embeddings:tokenizer'));
+      return parseEmbeddingsTokenizer(await ipc.invoke(EMBEDDINGS_CHANNELS.tokenizer.name));
     },
   };
 }

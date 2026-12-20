@@ -5,7 +5,7 @@
  * each card in turn.
  */
 import { AskDraft, type DraftReview } from './AskDraft.js';
-import { validDraft, type DraftRevision } from './ask-draft.js';
+import { validDraft, type DraftRevision } from '@bendyline/docblocks-engine/ai/ask-draft';
 import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 
 import {
@@ -15,8 +15,8 @@ import {
   type ChangeTarget,
   type EditChange,
   type StagedChange,
-} from './ask-changes.js';
-import { diffRows, type DiffRow } from './ask-diff.js';
+} from '@bendyline/docblocks-engine/ai/ask-changes';
+import { diffRows, type DiffRow } from '@bendyline/docblocks-engine/ai/ask-diff';
 
 /** Rows shown before a long diff is cut; the rest is counted. */
 const DIFF_ROWS = 240;

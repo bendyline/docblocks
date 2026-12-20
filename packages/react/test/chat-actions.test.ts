@@ -16,8 +16,8 @@ import {
   describeAction,
   parseProposedActions,
   type ProposedAction,
-} from '../src/Ai/chat-actions.js';
-import { createProposalStore } from '../src/Ai/ask-proposals.js';
+} from '@bendyline/docblocks-engine/ai/chat-actions';
+import { createProposalStore } from '@bendyline/docblocks-engine/ai/ask-proposals';
 import { createPageActions } from '../src/Home/page-actions.js';
 import { keepDocumentVersion } from '../src/Home/keep-version.js';
 import { createProviderTaskGateway } from '../src/Tasks/task-operations.js';

@@ -400,7 +400,7 @@ channel when one is chosen. Reminders are off until turned on from Home.
   details checked against them. Search by meaning being off, the model
   missing or the workspace switched off for AI answers is a notice above the
   chat, not a reason to disable it.
-- **Working in the workspace** (`Ai/ask-turn.ts`, `Ai/ask-tools.ts`). Where
+- **Working in the workspace** (`engine/src/ai/ask-turn.ts`, `engine/src/ai/ask-tools.ts`). Where
   the host can run a turn with tools (`host.ai.runTurn`) and the chosen model
   can (`AiModelInfo.toolTurns.supported`), nothing is searched beforehand: the
   model looks for itself. It can read any note (`read_note`, with line
@@ -421,11 +421,11 @@ channel when one is chosen. Reminders are off until turned on from Home.
   still found (`findNote`). And a read without a last line is a page (24,000
   characters) with an outline of the rest, so one long note does not take the
   window: the model reads on by line or searches.
-- **Every change is a card** (`Ai/ask-changes.ts`, `Ai/AskChanges.tsx`). The
+- **Every change is a card** (`engine/src/ai/ask-changes.ts`, `Ai/AskChanges.tsx`). The
   model cannot write. `edit_note` (quote the text, give its replacement) and
   `replace_note` stage an edit; `create_note`, `move_note`, `add_task` and
   `add_journal_entry` stage one each. However many edits the model makes to a
-  note, the person sees one card with one diff (`Ai/ask-diff.ts`: lines out,
+  note, the person sees one card with one diff (`engine/src/ai/ask-diff.ts`: lines out,
   lines in, the changed words marked), and a later `read_note` returns the
   note as proposed. An edit's `find` must name exactly one place, or the model
   is told to quote more. **Accept** writes: a version of the note is kept
@@ -474,7 +474,7 @@ channel when one is chosen. Reminders are off until turned on from Home.
   (`Ai/ask-chats.ts`); a file with no `## You` opens as an ordinary note.
 
 - **Session management** is file management: the list (newest first, from
-  the index, `Ai/chat-folders.ts`) opens a chat to continue it, renames it
+  the index, `engine/src/ai/chat-folders.ts`) opens a chat to continue it, renames it
   (the file, through the file tree's rename) or deletes it (after asking).
   The file tree shows the same files.
 - **Across workspaces.** The conversation belongs to the shell, so it keeps
@@ -491,7 +491,7 @@ channel when one is chosen. Reminders are off until turned on from Home.
   and the open, overdue, upcoming and recently finished tasks across
   workspaces, so "what is due this week?" is answered from data rather than
   from passages.
-- **Suggestions after a plain chat answer** (`Ai/chat-actions.ts`,
+- **Suggestions after a plain chat answer** (`engine/src/ai/chat-actions.ts`,
   `Ai/AskProposals.tsx`): where the turn did not run with tools, "Suggest
   tasks and notes" asks the model for actions the person can confirm: new
   tasks, new notes (into Unfiled) and lines for today's journal, never a

@@ -119,6 +119,7 @@ const FIRST_PARTY_PACKAGES = new Set([
   'docblocks-vscode',
   '@bendyline/docblocks',
   '@bendyline/docblocks-cli',
+  '@bendyline/docblocks-engine',
   '@bendyline/docblocks-react',
 ]);
 
@@ -151,6 +152,15 @@ const surfaces: readonly Surface[] = [
     workspace: 'packages/core',
     optionalDependencyNames: 'all',
     output: 'packages/core/THIRD_PARTY_NOTICES.txt',
+  },
+  {
+    id: 'npm-engine',
+    title: '@bendyline/docblocks-engine npm package',
+    description:
+      'Resolved runtime and optional dependency closure declared by packages/engine/package.json.',
+    workspace: 'packages/engine',
+    optionalDependencyNames: 'all',
+    output: 'packages/engine/THIRD_PARTY_NOTICES.txt',
   },
   {
     id: 'npm-react',

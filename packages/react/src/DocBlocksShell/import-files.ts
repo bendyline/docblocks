@@ -34,6 +34,7 @@ import {
   FsError,
   getFileSystemProviderV2,
   parseWorkspacePath,
+  requireFileSystemProviderV2,
   workspacePathDirname,
 } from '@bendyline/docblocks/filesystem';
 import { decodeDbkWorkspace } from './dbk-import.js';
@@ -123,19 +124,11 @@ async function writeProviderBytes(
   data: ArrayBuffer | Uint8Array,
   mode: 'create' | 'upsert',
 ): Promise<void> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (providerV2) {
-    await providerV2.writeFile(parseWorkspacePath(path), data, {
-      mode,
-      createParents: true,
-      expectedVersion: mode === 'create' ? null : undefined,
-    });
-    return;
-  }
-  if (mode === 'create' && (await providerEntryExists(provider, path))) {
-    throw new FsError('already-exists', 'File already exists.', { operation: 'write', path });
-  }
-  await provider.writeBinary(path, data);
+  await requireFileSystemProviderV2(provider).writeFile(parseWorkspacePath(path), data, {
+    mode,
+    createParents: true,
+    expectedVersion: mode === 'create' ? null : undefined,
+  });
 }
 
 async function claimOutsideInTarget(
@@ -257,7 +250,7 @@ async function importBundleFile(
   desiredPath: string,
 ): Promise<{ path: string; renamed: boolean }> {
   const bytes = await file.arrayBuffer();
-  const v2 = getFileSystemProviderV2(provider);
+  const v2 = requireFileSystemProviderV2(provider);
   const undo: Array<() => Promise<void>> = [];
 
   // Try the write first. In an existing folder this avoids statting its
@@ -267,7 +260,7 @@ async function importBundleFile(
       return await create();
     } catch (error) {
       const parent = workspacePathDirname(path);
-      if (!v2 || !parent || !(error instanceof FsError && error.code === 'not-found')) throw error;
+      if (!parent || !(error instanceof FsError && error.code === 'not-found')) throw error;
       await createWithParents(parent, async () => {
         try {
           await v2.createDirectory(parent, { mode: 'create' });
@@ -291,16 +284,6 @@ async function importBundleFile(
   }
 
   async function createText(path: string, content: string): Promise<FileSystemVersion | undefined> {
-    if (!v2) {
-      // Legacy providers create parents implicitly and expose only recursive delete.
-      // Leave those directories in place so a concurrent addition cannot be erased.
-      await writeProviderText(provider, path, content, 'create');
-      undo.push(async () => {
-        if ((await provider.readFile(path)) === content) await removeProviderEntry(provider, path);
-      });
-      return undefined;
-    }
-
     const target = parseWorkspacePath(path);
     const data = new TextEncoder().encode(content);
     const created = await createWithParents(target, () =>

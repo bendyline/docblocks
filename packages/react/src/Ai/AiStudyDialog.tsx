@@ -33,9 +33,13 @@ import {
   type SavedStudyAid,
   type StudyAidKind,
   type StudyAidProvenance,
-} from './study-aids.js';
-import { generateStudyAid, type StudyStage } from './study-pipeline.js';
-import { chunkStudySections, segmentStudySections, studyBudget } from './study-sections.js';
+} from '@bendyline/docblocks-engine/ai/study-aids';
+import { generateStudyAid, type StudyStage } from '@bendyline/docblocks-engine/ai/study-pipeline';
+import {
+  chunkStudySections,
+  segmentStudySections,
+  studyBudget,
+} from '@bendyline/docblocks-engine/ai/study-sections';
 
 export interface AiStudyDialogProps {
   ai: DocBlocksHostAiAPI;

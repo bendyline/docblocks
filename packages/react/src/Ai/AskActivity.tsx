@@ -1,5 +1,5 @@
-import { stepLabel, stepsSummary } from './ask-activity.js';
-import type { AskStep } from './ask-tools.js';
+import { stepLabel, stepsSummary } from '@bendyline/docblocks-engine/ai/ask-activity';
+import type { AskStep } from '@bendyline/docblocks-engine/ai/ask-tools';
 
 /**
  * What the model did to answer: each note it read and each search it ran.

@@ -39,6 +39,8 @@ public class MainActivity extends BridgeActivity {
         if (savedInstanceState == null && getIntent() != null
             && (getIntent().getFlags() & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) receive(getIntent());
         BridgeBoundary.install(getBridge());
+        // Android otherwise ends the whole app when it ends the WebView's renderer.
+        getBridge().addWebViewListener(new RenderProcessRecovery(this));
         SystemInsets.install(this);
         // Android paints a stretched gray play button under any <video> with no poster
         // and no decoded frame yet; a transparent default lets the page show through.

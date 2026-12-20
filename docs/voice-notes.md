@@ -108,7 +108,7 @@ this device has no recognizer (the site).
 ## Clean up notes
 
 **Clean up notes…** in the AI menu, the editor's context menu, and the voice
-note row (`Speech/notes-cleanup.ts`, `CleanUpNotesDialog.tsx`). It works on
+note row (`engine/src/ai/notes-cleanup.ts`, `CleanUpNotesDialog.tsx`). It works on
 any document; it is tuned for speech.
 
 1. **The quick pass, no AI:** Text from narration's rules

@@ -64,6 +64,7 @@ import {
   decodeUtf8Text,
   FsError,
   getFileSystemProviderV2,
+  requireFileSystemProviderV2,
   imageEditCompanionPath,
   isEditableImagePath,
   isPermissionDeniedError,
@@ -96,6 +97,7 @@ import {
   hasDocBlocksHost,
   hostSupports,
   maybeGetDocBlocksHost,
+  noteSwallowed,
 } from '@bendyline/docblocks/host';
 import type {
   AiChatRequest,
@@ -450,6 +452,7 @@ import { useEdgeSwipe } from './useEdgeSwipe.js';
 import { useEditorFileDrop } from './useEditorFileDrop.js';
 import { useDeferredShortcut } from './useDeferredShortcut.js';
 import { useShellShortcuts, type ShellShortcutHandlers } from './useShellShortcuts.js';
+import { usePersistedPreference } from '../preferences/use-persisted-preference.js';
 import { findShortcutLabel, isApplePlatform, shortcutLabel } from './keyboard-shortcuts.js';
 import type { QuickOpenItem, QuickOpenPin } from '../QuickOpen/quick-open-ranking.js';
 import type { WorkspaceSearchOpenRequest } from '../WorkspaceSearch/WorkspaceSearchPanel.js';
@@ -546,18 +549,27 @@ import {
   withWorkspaceGrounding,
   workspaceCatalogId,
 } from '../Ai/workspace-grounding.js';
-import type { AskAccess } from '../Ai/ask-access.js';
+import type { AskAccess } from '@bendyline/docblocks-engine/ai/ask-access';
 import type { AskNotice } from '../Ai/AiAskPanel.js';
-import type { ChangeTarget, StagedChange } from '../Ai/ask-changes.js';
-import type { AskActions } from '../Ai/ask-proposals.js';
-import type { AskTurnFacts } from '../Ai/ask-turn.js';
-import { createIndexAskWorkspace, type AskWorkspace } from '../Ai/ask-workspace.js';
+import type { StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import type { AskActions } from '@bendyline/docblocks-engine/ai/ask-proposals';
+import type { AskTurnFacts } from '@bendyline/docblocks-engine/ai/ask-turn';
+import {
+  createIndexAskWorkspace,
+  type AskWorkspace,
+} from '@bendyline/docblocks-engine/ai/ask-workspace';
 import { useAiInvitation } from '../Ai/ai-invitation.js';
 import { isAiOffered, isAiOptedOut, useOptionalAiStatus } from '../Ai/ai-status.js';
-import type { AskChat, AskTools, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
+import type {
+  AskChat,
+  AskTools,
+  AskTurn,
+  WorkspaceAskSession,
+} from '@bendyline/docblocks-engine/ai';
 import type { ChatStore } from '../Ai/ask-chats.js';
 import type { AskChats } from '../Ai/AskChatList.js';
-import { chatDocumentPaths, listChats } from '../Ai/chat-folders.js';
+import { chatDocumentPaths, listChats } from '@bendyline/docblocks-engine/ai/chat-folders';
+import { askActionsFor, askChangeTargetFor } from '../Ai/ask-page-actions.js';
 import {
   loadWorkspaceGroundingChoices,
   saveWorkspaceGroundingChoices,
@@ -596,6 +608,18 @@ import { createNativeFileActions } from './native-file-actions.js';
 import { OpeningNotice } from './OpeningNotice.js';
 import { useOpeningNotice } from './useOpeningNotice.js';
 import { openFailureText } from './open-failure-text.js';
+import { buildDocumentHash, parseDocumentHash, planStartup } from './startup-plan.js';
+import {
+  openWorkspaceProvider,
+  switchWorkspace,
+  type WorkspaceProviderSources,
+} from './workspace-providers.js';
+import {
+  openFolder,
+  openFolderFailureText,
+  pickBrowserFolder,
+  pickHostFolder,
+} from './open-folder.js';
 import {
   isAppDefaultWorkspace,
   isWelcomeDocumentPath,
@@ -929,32 +953,6 @@ interface DocumentOpenView {
   sharedMode: SharedDocumentMode | null;
 }
 
-/** Encode workspace + optional file path into a URL hash. */
-function buildHash(workspaceId: string, filePath?: string | null): string {
-  const ws = encodeURIComponent(workspaceId);
-  if (!filePath) return `#${ws}`;
-  const fp = filePath.replace(/^\//, '');
-  return `#${ws}/${encodeURIComponent(fp)}`;
-}
-
-/** Decode the current URL hash into workspace id + file path. */
-function parseHash(): { workspaceId: string; filePath: string | null } | null {
-  const raw = window.location.hash.slice(1);
-  if (!raw) return null;
-  try {
-    const slashIdx = raw.indexOf('/');
-    if (slashIdx === -1) {
-      return { workspaceId: decodeURIComponent(raw), filePath: null };
-    }
-    return {
-      workspaceId: decodeURIComponent(raw.slice(0, slashIdx)),
-      filePath: '/' + decodeURIComponent(raw.slice(slashIdx + 1)),
-    };
-  } catch {
-    return null;
-  }
-}
-
 function dirnameOf(p: string): string {
   const clean = p.replace(/^\/+/, '');
   const idx = clean.lastIndexOf('/');
@@ -1005,25 +1003,13 @@ async function createMarkdownFile(
   path: string,
   content: string,
 ): Promise<void> {
-  if (getFileSystemProviderV2(provider)) {
-    try {
-      await writeProviderText(provider, path, content, 'create');
-    } catch (error: unknown) {
-      if (error instanceof FsError && error.code === 'already-exists') {
-        throw new Error('A document with that name already exists.');
-      }
-      throw error;
-    }
-  } else if (provider.commitFile) {
-    const result = await provider.commitFile(path, content, null);
-    if (result.status === 'conflict') {
+  try {
+    await writeProviderText(provider, path, content, 'create');
+  } catch (error: unknown) {
+    if (error instanceof FsError && error.code === 'already-exists') {
       throw new Error('A document with that name already exists.');
     }
-  } else {
-    if (await providerEntryExists(provider, path)) {
-      throw new Error('A document with that name already exists.');
-    }
-    await writeProviderText(provider, path, content);
+    throw error;
   }
 }
 
@@ -1051,9 +1037,9 @@ async function readProviderDirectory(
   provider: FileSystemProvider,
   path: string,
 ): Promise<FileSystemEntry[]> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (!providerV2) return provider.readDirectory(path);
-  const entries = await providerV2.readDirectory(parseWorkspacePath(path));
+  const entries = await requireFileSystemProviderV2(provider).readDirectory(
+    parseWorkspacePath(path),
+  );
   return entries.map((entry) => ({ kind: entry.kind, name: entry.name, path: entry.path }));
 }
 
@@ -1061,9 +1047,7 @@ async function readProviderText(
   provider: FileSystemProvider,
   path: string,
 ): Promise<string | null> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (!providerV2) return provider.readFile(path);
-  const file = await providerV2.readFile(parseWorkspacePath(path));
+  const file = await requireFileSystemProviderV2(provider).readFile(parseWorkspacePath(path));
   return file
     ? decodeUtf8Text(file.data, { label: 'The document', path: parseWorkspacePath(path) })
     : null;
@@ -1073,34 +1057,27 @@ async function pinnedProviderFileExists(
   provider: FileSystemProvider,
   path: string,
 ): Promise<boolean> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (!providerV2) return provider.exists(path);
-  const entry = await providerV2.stat(parseWorkspacePath(path));
+  const entry = await requireFileSystemProviderV2(provider).stat(parseWorkspacePath(path));
   if (!entry) return false;
   if (entry.kind !== 'file') throw new Error('The pinned path is no longer a document.');
   return true;
 }
 
-/** Delete one pinned file with the strongest conditional semantics offered by its provider. */
+/** Delete one pinned file only while it is still the version just seen. */
 async function removePinnedProviderFile(
   provider: FileSystemProvider,
   path: string,
 ): Promise<boolean> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (providerV2) {
-    const canonical = parseWorkspacePath(path);
-    const entry = await providerV2.stat(canonical);
-    if (!entry) return false;
-    if (entry.kind !== 'file') throw new Error('The pinned path is no longer a document.');
-    await providerV2.remove(canonical, {
-      recursive: false,
-      missing: 'error',
-      expectedVersion: entry.version,
-    });
-    return true;
-  }
-  if (!(await provider.exists(path))) return false;
-  await provider.delete(path);
+  const providerV2 = requireFileSystemProviderV2(provider);
+  const canonical = parseWorkspacePath(path);
+  const entry = await providerV2.stat(canonical);
+  if (!entry) return false;
+  if (entry.kind !== 'file') throw new Error('The pinned path is no longer a document.');
+  await providerV2.remove(canonical, {
+    recursive: false,
+    missing: 'error',
+    expectedVersion: entry.version,
+  });
   return true;
 }
 
@@ -1183,6 +1160,21 @@ async function createHostProviderFromWorkspace(
   }
   return createHostFileSystemProvider(ws.id, ws.name, ws.rootPath);
 }
+
+/** Where each kind of saved workspace gets its storage (see workspace-providers.ts). */
+const WORKSPACE_PROVIDER_SOURCES: WorkspaceProviderSources = {
+  transient: (workspaceId) => getTransientWorkspace(workspaceId)?.provider ?? null,
+  registerHostWorkspace: (workspaceId) => getDocBlocksHost().workspaces.register(workspaceId),
+  createHostProvider: (workspace, rootPath) =>
+    createHostFileSystemProvider(workspace.id, workspace.name, rootPath),
+  restoreBrowserFolder: async (workspaceId, silent) =>
+    (await loadNativeFileSystem()).tryRestoreNativeFolder(
+      workspaceId,
+      silent ? { prompt: false, mode: 'readwrite' } : {},
+    ),
+  createIndexedDbProvider: (workspace) =>
+    createIndexedDbFileSystemProvider(workspace.id, workspace.name),
+};
 
 // Below these pane widths the view tabs take a row of their own and every
 // remaining control drops below them. Electron needs the extra headroom
@@ -1280,12 +1272,23 @@ export function DocBlocksShell({
   firstRunGreeting,
 }: DocBlocksShellProps) {
   const osTheme = useOsTheme();
-  const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
-  const [accentColor, setAccentColor] = useState<AccentColor>(loadAccentColor);
-  const [interfaceFont, setInterfaceFont] = useState<InterfaceFontPreference>(loadInterfaceFont);
-  const [writeCanvasSettings, setWriteCanvasSettings] = useState<WriteCanvasPreferences>(
-    loadWriteCanvasPreferences,
+  const [themePreference, handleThemeChange] = usePersistedPreference<ThemePreference>(
+    loadThemePreference,
+    saveThemePreference,
   );
+  const [accentColor, handleAccentColorChange] = usePersistedPreference<AccentColor>(
+    loadAccentColor,
+    saveAccentColor,
+  );
+  const [interfaceFont, setInterfaceFont] = usePersistedPreference<InterfaceFontPreference>(
+    loadInterfaceFont,
+    saveInterfaceFont,
+  );
+  const [writeCanvasSettings, handleWriteCanvasSettingsChange] =
+    usePersistedPreference<WriteCanvasPreferences>(
+      loadWriteCanvasPreferences,
+      saveWriteCanvasPreferences,
+    );
   // The editor takes squisq's WriteCanvasSettings shape: numeric levers plus the
   // font scheme resolved to header/body CSS families. `fontScheme` itself stays
   // in the persisted preferences (and drives the Settings picker) but is not a
@@ -1377,11 +1380,6 @@ export function DocBlocksShell({
     [speech, openDictationSettings],
   );
 
-  const handleThemeChange = useCallback((pref: ThemePreference) => {
-    setThemePreference(pref);
-    saveThemePreference(pref);
-  }, []);
-
   // Keep the browser's theme-color metas in sync with the resolved theme so
   // the installed web app's titlebar (Window Controls Overlay caption area,
   // Android status bar) matches the shell chrome. Both media-attributed
@@ -1395,33 +1393,16 @@ export function DocBlocksShell({
     });
   }, [resolvedTheme]);
 
-  const handleAccentColorChange = useCallback((color: AccentColor) => {
-    setAccentColor(color);
-    saveAccentColor(color);
-  }, []);
+  const [proofingPreferences, handleProofingPreferencesChange] =
+    usePersistedPreference<ProofingPreferences>(loadProofingPreferences, saveProofingPreferences);
 
-  const handleWriteCanvasSettingsChange = useCallback((settings: WriteCanvasPreferences) => {
-    setWriteCanvasSettings(settings);
-    saveWriteCanvasPreferences(settings);
-  }, []);
-
-  const [proofingPreferences, setProofingPreferences] =
-    useState<ProofingPreferences>(loadProofingPreferences);
-  const handleProofingPreferencesChange = useCallback((settings: ProofingPreferences) => {
-    setProofingPreferences(settings);
-    saveProofingPreferences(settings);
-  }, []);
-
-  const [quickJotVisible, setQuickJotVisible] = useState(loadQuickJotVisible);
+  const [quickJotVisible, setQuickJotVisible] = usePersistedPreference(
+    loadQuickJotVisible,
+    saveQuickJotVisible,
+  );
   const quickJotSetting = useMemo(
-    () => ({
-      visible: quickJotVisible,
-      onChange: (visible: boolean) => {
-        setQuickJotVisible(visible);
-        saveQuickJotVisible(visible);
-      },
-    }),
-    [quickJotVisible],
+    () => ({ visible: quickJotVisible, onChange: setQuickJotVisible }),
+    [quickJotVisible, setQuickJotVisible],
   );
   /** True while Quick Jot holds the microphone; the editor's own dictation waits. */
   const [quickJotDictating, setQuickJotDictating] = useState(false);
@@ -1429,32 +1410,28 @@ export function DocBlocksShell({
   // Semantic search needs the host's embedding model and the worker index.
   const semanticSearchAvailable =
     workspaceIndexWorker !== undefined && hostSupports('semanticEmbeddings');
-  const [semanticSearchEnabled, setSemanticSearchEnabled] = useState(loadSemanticSearchEnabled);
-  const handleSemanticSearchChange = useCallback((enabled: boolean) => {
-    setSemanticSearchEnabled(enabled);
-    saveSemanticSearchEnabled(enabled);
-  }, []);
+  const [semanticSearchEnabled, handleSemanticSearchChange] = usePersistedPreference(
+    loadSemanticSearchEnabled,
+    saveSemanticSearchEnabled,
+  );
   // Present whenever the host can embed, so the index keeps the model's
   // chunking (and its vectors) while the switch is off.
   const hostSemanticSearch = useHostSemanticSearch(semanticSearchAvailable);
   const workspaceEmbedder = hostSemanticSearch.embedder;
 
-  const [viewPreferences, setViewPreferences] = useState<ViewPreferences>(loadViewPreferences);
-  const handleViewPreferencesChange = useCallback((prefs: ViewPreferences) => {
-    setViewPreferences(prefs);
-    saveViewPreferences(prefs);
-  }, []);
+  const [viewPreferences, handleViewPreferencesChange] = usePersistedPreference<ViewPreferences>(
+    loadViewPreferences,
+    saveViewPreferences,
+  );
   const shellRef = useRef<HTMLDivElement>(null);
   const formFactor = useFormFactor(shellRef);
-  const [sidebarPreference, setSidebarPreference] =
-    useState<DbSidebarPreference>(loadSidebarPreference);
+  const [sidebarPreference, updateSidebarPreference] = usePersistedPreference<DbSidebarPreference>(
+    loadSidebarPreference,
+    saveSidebarPreference,
+  );
   const layoutMode = resolveLayoutMode(formFactor, sidebarPreference);
   // One pane at a time: the sidebar becomes an overlay drawer over the editor.
   const singlePane = layoutMode === 'single-pane';
-  const updateSidebarPreference = useCallback((preference: DbSidebarPreference) => {
-    setSidebarPreference(preference);
-    saveSidebarPreference(preference);
-  }, []);
   const defaultPreviewViewportPreset = useResponsivePreviewViewportPreset();
   // Keep a true first visit in the compact file pane so the product can
   // explain itself before opening a document. Once the one-time welcome has
@@ -2070,12 +2047,11 @@ export function DocBlocksShell({
   };
 
   const [workspaceSettingsOpen, setWorkspaceSettingsOpen] = useState(false);
-  const [versioningPreference, setVersioningPreference] =
-    useState<VersioningPreference>(loadVersioningPreference);
-  const handleVersioningPreferenceChange = useCallback((pref: VersioningPreference) => {
-    setVersioningPreference(pref);
-    saveVersioningPreference(pref);
-  }, []);
+  const [versioningPreference, handleVersioningPreferenceChange] =
+    usePersistedPreference<VersioningPreference>(
+      loadVersioningPreference,
+      saveVersioningPreference,
+    );
   const effectiveVersioning =
     allowVersioning &&
     resolveVersioningEnabled(
@@ -2202,11 +2178,10 @@ export function DocBlocksShell({
   // The query, shared by the search pane and Home's search box.
   const [searchTextStore] = useState(createSearchTextStore);
   // Search covers every workspace on the device, or only the open one.
-  const [searchAllWorkspaces, setSearchAllWorkspaces] = useState(loadSearchAllWorkspaces);
-  const handleSearchAllWorkspacesChange = useCallback((all: boolean) => {
-    setSearchAllWorkspaces(all);
-    saveSearchAllWorkspaces(all);
-  }, []);
+  const [searchAllWorkspaces, handleSearchAllWorkspacesChange] = usePersistedPreference(
+    loadSearchAllWorkspaces,
+    saveSearchAllWorkspaces,
+  );
   // Every way of opening a document (explorer, quick-open, pins, links, restore)
   // ends in `selectedFile`, so recency and index priority follow it here.
   useEffect(() => {
@@ -2455,12 +2430,11 @@ export function DocBlocksShell({
       setExplorerKey((key) => key + 1);
     }
   }, [provider, workspaceOutputsResult]);
-  const [fileExplorerSortMode, setFileExplorerSortMode] =
-    useState<FileExplorerSortMode>(loadFileExplorerSortMode);
-  const handleFileExplorerSortModeChange = useCallback((mode: FileExplorerSortMode) => {
-    setFileExplorerSortMode(mode);
-    saveFileExplorerSortMode(mode);
-  }, []);
+  const [fileExplorerSortMode, handleFileExplorerSortModeChange] =
+    usePersistedPreference<FileExplorerSortMode>(
+      loadFileExplorerSortMode,
+      saveFileExplorerSortMode,
+    );
   const [initialView, setInitialView] = useState<EditorView>('wysiwyg');
   const [initialSharedMode, setInitialSharedMode] = useState<SharedDocumentMode | null>(null);
   // First-run gateway over the welcome document's Play view.
@@ -2874,7 +2848,7 @@ export function DocBlocksShell({
 
   /** Push a new history entry with the given hash. */
   const pushHash = useCallback((wsId: string, filePath?: string | null) => {
-    const hash = buildHash(wsId, filePath);
+    const hash = buildDocumentHash(wsId, filePath);
     if (window.location.hash !== hash) {
       window.history.pushState(null, '', hash);
     }
@@ -2902,45 +2876,32 @@ export function DocBlocksShell({
       // Transient (session-only) workspaces -- a loose file or `.dbk` opened
       // from the OS -- carry a pre-built in-memory provider in the registry.
       const transient = getTransientWorkspace(wsId);
-      let ws: WorkspaceDescriptor | undefined;
-      let fsProvider: FileSystemProvider | null = null;
-      if (transient) {
-        ws = transient.descriptor;
-        fsProvider = transient.provider;
-      } else {
-        const workspaces = await listWorkspaces();
-        ws = workspaces.find((w) => w.id === wsId);
-        if (!ws) return null;
-        if (ws.type === 'host-native') {
-          fsProvider = await createHostProviderFromWorkspace(ws);
-          if (!fsProvider) return null;
-        } else if (ws.type === 'native') {
-          const restored = await (
-            await loadNativeFileSystem()
-          ).tryRestoreNativeFolder(
-            ws.id,
-            folderAccess === 'silent' ? { prompt: false, mode: 'readwrite' } : {},
-          );
-          if (restored.kind !== 'ready') {
-            const request: FolderAccessRequest = {
-              workspace: ws,
-              filePath,
-              reason: restored.kind,
-              ...(view ? { view } : {}),
-            };
-            // Startup keeps the first folder it could not open (the last
-            // session's); a click replaces it with the one just asked for.
-            setFolderAccessRequest((current) =>
-              folderAccess === 'silent' ? (current ?? request) : request,
-            );
-            return null;
-          }
-          fsProvider = restored.provider;
-        } else {
-          fsProvider = await createIndexedDbFileSystemProvider(ws.id, ws.name);
-        }
+      const ws = transient
+        ? transient.descriptor
+        : (await listWorkspaces()).find((w) => w.id === wsId);
+      if (!ws) return null;
+      const opened = await openWorkspaceProvider(ws, WORKSPACE_PROVIDER_SOURCES, {
+        silent: folderAccess === 'silent',
+      });
+      if (opened.kind === 'folder-access') {
+        const request: FolderAccessRequest = {
+          workspace: ws,
+          filePath,
+          reason: opened.reason,
+          ...(view ? { view } : {}),
+        };
+        // Startup keeps the first folder it could not open (the last
+        // session's); a click replaces it with the one just asked for.
+        setFolderAccessRequest((current) =>
+          folderAccess === 'silent' ? (current ?? request) : request,
+        );
+        return null;
       }
-      if (!ws || !fsProvider) return null;
+      if (opened.kind === 'unavailable') {
+        noteSwallowed('workspace.open', opened.error);
+        return null;
+      }
+      const fsProvider = opened.provider;
       let adopted = false;
       try {
         await touchWorkspace(ws.id);
@@ -3406,104 +3367,74 @@ export function DocBlocksShell({
       workspaceAuthorityBarrier.markReady();
       if (!isCurrent()) return;
 
-      // Shared links are a distinct, bounded wire format. Never let malformed
-      // shared input fall through and become a workspace id.
-      const sharedHash = parseSharedDocumentHash(window.location.hash);
-      if (sharedHash.kind === 'invalid') {
-        setWorkspaceStartupError(sharedHash.message);
-        return;
-      }
-      if (sharedHash.kind === 'valid') {
-        try {
-          const opened = await startupOpenSharedDocumentRef.current(sharedHash.payload, requestId);
-          if (!isCurrent()) return;
-          if (!opened) {
-            setWorkspaceStartupError('This shared document link could not be opened.');
-          }
-        } catch (error: unknown) {
-          if (isCurrent()) {
-            setWorkspaceStartupError(
-              error instanceof Error
-                ? `This shared document link could not be opened: ${error.message}`
-                : 'This shared document link could not be opened.',
-            );
-          }
-        }
-        return;
-      }
-
-      // A page of the shell's own (Home, Tasks, a folder's page): open its
-      // workspace, then show the page once the workspace is in place.
-      const pageRoute = parseShellPageHash(window.location.hash);
-      if (pageRoute) {
-        const restoredWorkspaceId =
-          workspaceIdRemap[pageRoute.workspaceId] ?? pageRoute.workspaceId;
-        const restoredProvider = await openAtStartup(restoredWorkspaceId, null, false);
-        if (!isCurrent()) return;
-        if (restoredProvider) {
-          setPendingShellRoute({ workspaceId: restoredWorkspaceId, route: pageRoute.route });
+      // Each launch input in its order (startup-plan.ts), until one opens.
+      for (const attempt of planStartup({
+        hash: window.location.hash,
+        idRemap: workspaceIdRemap,
+        launchView: loadLaunchView(),
+        lastState: loadLastState(),
+      })) {
+        if (attempt.kind === 'shared-invalid') {
+          setWorkspaceStartupError(attempt.message);
           return;
         }
-      }
-
-      // Try restoring an ordinary workspace route from the URL hash first.
-      const hashState = parseHash();
-      if (hashState) {
-        const migratedWorkspaceId = workspaceIdRemap[hashState.workspaceId];
-        const restoredWorkspaceId = migratedWorkspaceId ?? hashState.workspaceId;
-        if (migratedWorkspaceId) {
-          window.history.replaceState(null, '', buildHash(restoredWorkspaceId, hashState.filePath));
-        }
-        const restoredProvider = await openAtStartup(
-          restoredWorkspaceId,
-          hashState.filePath,
-          false,
-        );
-        if (!isCurrent()) return;
-        if (restoredProvider) {
-          // If the hash had no file, check whether we should auto-select the welcome doc
-          if (!hashState.filePath) {
-            await startupSeedWelcomeFileRef.current(
-              restoredProvider,
-              isDefaultWorkspace(restoredProvider.id),
-              requestId,
-            );
+        if (attempt.kind === 'shared') {
+          try {
+            const opened = await startupOpenSharedDocumentRef.current(attempt.payload, requestId);
+            if (!isCurrent()) return;
+            if (!opened) {
+              setWorkspaceStartupError('This shared document link could not be opened.');
+            }
+          } catch (error: unknown) {
+            if (isCurrent()) {
+              setWorkspaceStartupError(
+                error instanceof Error
+                  ? `This shared document link could not be opened: ${error.message}`
+                  : 'This shared document link could not be opened.',
+              );
+            }
           }
           return;
         }
-      }
-
-      // Asked to open on Home: the last session's workspace, showing Home.
-      // A first run has no last session and still sees the welcome screen.
-      if (loadLaunchView() === 'home') {
-        const last = loadLastState();
-        if (last) {
-          const homeWorkspaceId = workspaceIdRemap[last.workspaceId] ?? last.workspaceId;
-          const opened = await openAtStartup(homeWorkspaceId, null, false);
+        if (attempt.kind === 'page' || attempt.kind === 'home') {
+          // Open the workspace, then show the page once it is in place.
+          const opened = await openAtStartup(attempt.workspaceId, null, false);
           if (!isCurrent()) return;
           if (opened) {
-            setPendingShellRoute({ workspaceId: homeWorkspaceId, route: { kind: 'home' } });
+            setPendingShellRoute({
+              workspaceId: attempt.workspaceId,
+              route: attempt.kind === 'home' ? { kind: 'home' } : attempt.route,
+            });
             return;
           }
+          continue;
         }
-      }
-
-      // Try restoring last viewed document from localStorage
-      const lastState = loadLastState();
-      if (lastState) {
-        const restoredWorkspaceId =
-          workspaceIdRemap[lastState.workspaceId] ?? lastState.workspaceId;
-        if (restoredWorkspaceId !== lastState.workspaceId) {
-          saveLastState({ ...lastState, workspaceId: restoredWorkspaceId });
+        if (attempt.kind === 'document') {
+          if (attempt.replaceHash) window.history.replaceState(null, '', attempt.replaceHash);
+          const opened = await openAtStartup(attempt.workspaceId, attempt.filePath, false);
+          if (!isCurrent()) return;
+          if (opened) {
+            // A route with no file may still show the welcome document.
+            if (!attempt.filePath) {
+              await startupSeedWelcomeFileRef.current(
+                opened,
+                isDefaultWorkspace(opened.id),
+                requestId,
+              );
+            }
+            return;
+          }
+          continue;
         }
-        const restoredProvider = await openAtStartup(
-          restoredWorkspaceId,
-          lastState.filePath,
+        if (attempt.remappedState) saveLastState(attempt.remappedState);
+        const opened = await openAtStartup(
+          attempt.workspaceId,
+          attempt.filePath,
           true,
-          lastState.view,
+          attempt.view,
         );
         if (!isCurrent()) return;
-        if (restoredProvider) return;
+        if (opened) return;
       }
 
       let fsProvider: FileSystemProvider | null = null;
@@ -3525,61 +3456,32 @@ export function DocBlocksShell({
           Number(defaultHostWorkspaceIds.has(b.id)) - Number(defaultHostWorkspaceIds.has(a.id)),
       );
       for (const ws of sorted) {
-        if (ws.type === 'host-native') {
-          const p = await createHostProviderFromWorkspace(ws);
-          if (!p) continue;
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          await touchWorkspace(ws.id);
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          fsProvider = p;
-          break;
-        } else if (ws.type === 'native') {
-          if (unopenedWorkspaceIds.has(ws.id)) continue;
-          const outcome = await (
-            await loadNativeFileSystem()
-          ).tryRestoreNativeFolder(ws.id, { prompt: false, mode: 'readwrite' });
-          if (outcome.kind !== 'ready') {
-            if (!isCurrent()) return;
-            const request: FolderAccessRequest = {
-              workspace: ws,
-              filePath: null,
-              reason: outcome.kind,
-            };
-            setFolderAccessRequest((current) => current ?? request);
-          } else {
-            const restored = outcome.provider;
-            if (!isCurrent()) {
-              await getFileSystemProviderV2(restored)?.dispose();
-              return;
-            }
-            await touchWorkspace(ws.id);
-            if (!isCurrent()) {
-              await getFileSystemProviderV2(restored)?.dispose();
-              return;
-            }
-            fsProvider = restored;
-            break;
-          }
-        } else {
-          const p = await createIndexedDbFileSystemProvider(ws.id, ws.name);
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          await touchWorkspace(ws.id);
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          fsProvider = p;
-          break;
+        if (ws.type === 'native' && unopenedWorkspaceIds.has(ws.id)) continue;
+        const opened = await openWorkspaceProvider(ws, WORKSPACE_PROVIDER_SOURCES, {
+          silent: true,
+        });
+        if (opened.kind === 'folder-access') {
+          if (!isCurrent()) return;
+          const request: FolderAccessRequest = {
+            workspace: ws,
+            filePath: null,
+            reason: opened.reason,
+          };
+          setFolderAccessRequest((current) => current ?? request);
+          continue;
         }
+        if (opened.kind === 'unavailable') {
+          noteSwallowed('workspace.startup', opened.error);
+          continue;
+        }
+        const release = async () => {
+          if (opened.owned) await getFileSystemProviderV2(opened.provider)?.dispose();
+        };
+        if (!isCurrent()) return release();
+        await touchWorkspace(ws.id);
+        if (!isCurrent()) return release();
+        fsProvider = opened.provider;
+        break;
       }
 
       if (!fsProvider) {
@@ -3669,7 +3571,7 @@ export function DocBlocksShell({
           '',
           shellPage && !selectedFile
             ? buildShellPageHash(activeWorkspaceId, shellPage)
-            : buildHash(activeWorkspaceId, selectedFile),
+            : buildDocumentHash(activeWorkspaceId, selectedFile),
         );
       };
       const sharedHash = parseSharedDocumentHash(requestedHash);
@@ -3711,7 +3613,7 @@ export function DocBlocksShell({
         return;
       }
 
-      const hashState = parseHash();
+      const hashState = parseDocumentHash(window.location.hash);
       if (hashState) {
         void openFromIds(hashState.workspaceId, hashState.filePath, false)
           .then((opened) => {
@@ -4349,30 +4251,29 @@ export function DocBlocksShell({
   const handleWorkspaceSelect = useCallback(
     async (ws: WorkspaceDescriptor): Promise<boolean> => {
       const requestId = ++navigationRequestRef.current;
-      let nextProvider: FileSystemProvider | null = null;
-      const transient = getTransientWorkspace(ws.id);
-      if (transient) {
-        nextProvider = transient.provider;
-      } else if (ws.type === 'host-native') {
-        nextProvider = await createHostProviderFromWorkspace(ws);
-        if (!nextProvider) return false;
-      } else if (ws.type === 'native') {
-        const restored = await (await loadNativeFileSystem()).tryRestoreNativeFolder(ws.id);
-        if (restored.kind !== 'ready') {
-          // The current workspace stays open; say why this one did not, with
-          // the way back in (ask again, or choose the folder again).
-          if (requestId === navigationRequestRef.current) {
-            setFolderAccessRequest({ workspace: ws, filePath: null, reason: restored.kind });
-          }
-          return false;
-        }
-        nextProvider = restored.provider;
-      } else {
-        nextProvider = await createIndexedDbFileSystemProvider(ws.id, ws.name);
+      const isCurrent = () => requestId === navigationRequestRef.current;
+      const outcome = await switchWorkspace({
+        open: () => openWorkspaceProvider(ws, WORKSPACE_PROVIDER_SOURCES),
+        isCurrent,
+        leaveCurrentDocument: () => transitionAwayFromDocument(requestId),
+        release: async (unadopted) => {
+          await getFileSystemProviderV2(unadopted)?.dispose();
+        },
+      });
+      if (outcome.kind === 'folder-access') {
+        // The current workspace stays open; say why this one did not, with
+        // the way back in (ask again, or choose the folder again).
+        if (isCurrent())
+          setFolderAccessRequest({ workspace: ws, filePath: null, reason: outcome.reason });
+        return false;
       }
-      if (requestId !== navigationRequestRef.current) return false;
-      if (!(await transitionAwayFromDocument(requestId))) return false;
-      setProvider(nextProvider);
+      if (outcome.kind === 'unavailable') {
+        noteSwallowed('workspace.switch', outcome.error);
+        if (isCurrent()) showToast('error', `“${ws.name}” couldn’t be opened. Try again.`);
+        return false;
+      }
+      if (outcome.kind !== 'switched') return false;
+      setProvider(outcome.provider);
       setActiveWorkspaceId(ws.id);
       adoptSelectedDocument(null);
       setSelectedFolder(null);
@@ -4380,7 +4281,7 @@ export function DocBlocksShell({
       pushHash(ws.id, null);
       return true;
     },
-    [adoptSelectedDocument, pushHash, transitionAwayFromDocument],
+    [adoptSelectedDocument, pushHash, showToast, transitionAwayFromDocument],
   );
 
   const unpinDocument = useCallback((document: Pick<PinnedDocument, 'workspaceId' | 'path'>) => {
@@ -4466,35 +4367,29 @@ export function DocBlocksShell({
       let ownsNextProvider = false;
       let adoptedNextProvider = nextProvider !== null;
       try {
-        if (!nextProvider) {
-          const transient = getTransientWorkspace(workspace.id);
-          if (transient) {
-            nextProvider = transient.provider;
-          } else if (workspace.type === 'host-native') {
-            nextProvider = hostSupports('nativeWorkspaces')
-              ? await createHostProviderFromWorkspace(workspace)
-              : null;
-            ownsNextProvider = nextProvider !== null;
-          } else if (workspace.type === 'native') {
-            const restored = await (
-              await loadNativeFileSystem()
-            ).tryRestoreNativeFolder(workspace.id);
-            if (restored.kind === 'ready') {
-              nextProvider = restored.provider;
-              ownsNextProvider = true;
-            } else if (requestId === navigationRequestRef.current) {
-              // The banner's way back in opens the pinned document after.
-              setPinnedAvailability(document, 'unknown');
-              setFolderAccessRequest({
-                workspace,
-                filePath: `/${document.path.replace(/^\/+/, '')}`,
-                reason: restored.kind,
-              });
-              return;
-            }
+        // A host folder can only open where this host keeps folders.
+        if (
+          !nextProvider &&
+          (workspace.type !== 'host-native' ||
+            hostSupports('nativeWorkspaces') ||
+            getTransientWorkspace(workspace.id))
+        ) {
+          const opened = await openWorkspaceProvider(workspace, WORKSPACE_PROVIDER_SOURCES);
+          if (opened.kind === 'ready') {
+            nextProvider = opened.provider;
+            ownsNextProvider = opened.owned;
+          } else if (opened.kind === 'folder-access') {
+            if (requestId !== navigationRequestRef.current) return;
+            // The banner's way back in opens the pinned document after.
+            setPinnedAvailability(document, 'unknown');
+            setFolderAccessRequest({
+              workspace,
+              filePath: `/${document.path.replace(/^\/+/, '')}`,
+              reason: opened.reason,
+            });
+            return;
           } else {
-            nextProvider = await createIndexedDbFileSystemProvider(workspace.id, workspace.name);
-            ownsNextProvider = true;
+            noteSwallowed('workspace.pinned-open', opened.error);
           }
         }
         if (requestId !== navigationRequestRef.current) return;
@@ -4736,52 +4631,32 @@ export function DocBlocksShell({
 
   const handleOpenFolder = useCallback(async () => {
     const requestId = ++navigationRequestRef.current;
-    try {
-      if (hostSupports('workspaceFolderPicker')) {
-        const info = await getDocBlocksHost().workspaces.pickFolder?.();
-        if (!info) return; // user cancelled
-        if (requestId !== navigationRequestRef.current) return;
-        const descriptor: WorkspaceDescriptor = {
-          id: info.id,
-          name: info.name,
-          type: 'host-native',
-          rootPath: info.rootPath,
-          lastOpened: new Date().toISOString(),
-        };
-        await saveWorkspace(descriptor);
-        if (requestId !== navigationRequestRef.current) return;
-        const provider = await createHostFileSystemProvider(info.id, info.name, info.rootPath);
-        if (!(await transitionAwayFromDocument(requestId))) return;
-        setProvider(provider);
-        setActiveWorkspaceId(descriptor.id);
-        adoptSelectedDocument(null);
-        setSelectedFolder(null);
-        setFolderEntries([]);
-        pushHash(descriptor.id, null);
-        return;
-      }
-
-      const nativeProvider = await (await loadNativeFileSystem()).openNativeFolder();
-      if (requestId !== navigationRequestRef.current) return;
-      const descriptor: WorkspaceDescriptor = {
-        id: nativeProvider.id,
-        name: nativeProvider.label,
-        type: 'native',
-        lastOpened: new Date().toISOString(),
-      };
-      await saveWorkspace(descriptor);
-      if (requestId !== navigationRequestRef.current) return;
-      if (!(await transitionAwayFromDocument(requestId))) return;
-      setProvider(nativeProvider);
-      setActiveWorkspaceId(descriptor.id);
-      adoptSelectedDocument(null);
-      setSelectedFolder(null);
-      setFolderEntries([]);
-      pushHash(descriptor.id, null);
-    } catch {
-      // User cancelled or API not supported
+    const outcome = await openFolder({
+      pick: hostSupports('workspaceFolderPicker')
+        ? pickHostFolder(async () => getDocBlocksHost().workspaces.pickFolder?.())
+        : pickBrowserFolder(async () => (await loadNativeFileSystem()).openNativeFolder()),
+      saveDescriptor: saveWorkspace,
+      createProvider: (descriptor) =>
+        createHostFileSystemProvider(descriptor.id, descriptor.name, descriptor.rootPath ?? ''),
+      isCurrent: () => requestId === navigationRequestRef.current,
+      leaveCurrentDocument: () => transitionAwayFromDocument(requestId),
+      release: async (unadopted) => {
+        await getFileSystemProviderV2(unadopted)?.dispose();
+      },
+    });
+    if (outcome.kind === 'failed') {
+      noteSwallowed(`workspace.open.${outcome.stage}`, outcome.error);
+      showToast('error', openFolderFailureText(outcome.stage, outcome.error));
+      return;
     }
-  }, [adoptSelectedDocument, pushHash, transitionAwayFromDocument]);
+    if (outcome.kind !== 'opened') return;
+    setProvider(outcome.provider);
+    setActiveWorkspaceId(outcome.descriptor.id);
+    adoptSelectedDocument(null);
+    setSelectedFolder(null);
+    setFolderEntries([]);
+    pushHash(outcome.descriptor.id, null);
+  }, [adoptSelectedDocument, pushHash, showToast, transitionAwayFromDocument]);
 
   // A workspace the host deletes along with the app (Android's on-device
   // storage) offers to move its documents into a folder that outlives it.
@@ -5131,15 +5006,9 @@ export function DocBlocksShell({
     }
     const path = `/${folderName}`;
     try {
-      const providerV2 = getFileSystemProviderV2(provider);
-      if (providerV2) {
-        await providerV2.createDirectory(parseWorkspacePath(path), { mode: 'create' });
-      } else {
-        if (await providerEntryExists(provider, path)) {
-          throw new Error('A file or folder with that name already exists.');
-        }
-        await provider.createDirectory(path);
-      }
+      await requireFileSystemProviderV2(provider).createDirectory(parseWorkspacePath(path), {
+        mode: 'create',
+      });
     } catch (error: unknown) {
       const message =
         error instanceof FsError && error.code === 'already-exists'
@@ -6344,23 +6213,13 @@ export function DocBlocksShell({
     [handleSelect],
   );
   const askActions = useMemo<AskActions | undefined>(
-    () =>
-      pageActions
-        ? {
-            run: async (action) =>
-              (await import('../Ai/chat-actions.js')).applyProposedAction(action, pageActions),
-            open: openAskPath,
-          }
-        : undefined,
+    () => (pageActions ? askActionsFor(pageActions, openAskPath) : undefined),
     [pageActions, openAskPath],
   );
   // A change the model proposed in Ask is written the same way once accepted,
   // and only into the workspace it was proposed in.
-  const askChangeTarget = useMemo<ChangeTarget | undefined>(
-    () =>
-      pageActions && activeWorkspaceId
-        ? { workspace: workspaceCatalogId(activeWorkspaceId), runner: pageActions }
-        : undefined,
+  const askChangeTarget = useMemo(
+    () => askChangeTargetFor(pageActions, activeWorkspaceId),
     [pageActions, activeWorkspaceId],
   );
   useReminderSync({
@@ -7338,7 +7197,7 @@ export function DocBlocksShell({
       }
       const [{ chatTurnsFromMarkdown }, { resetAskProposals }] = await Promise.all([
         import('../Ai/ask-chats.js'),
-        import('../Ai/ask-proposals.js'),
+        import('@bendyline/docblocks-engine/ai/ask-proposals'),
       ]);
       const turns = chatTurnsFromMarkdown(source, path, open.workspaceId);
       if (!turns || turns.length === 0) {
@@ -9243,7 +9102,6 @@ export function DocBlocksShell({
                 interfaceFont={interfaceFont}
                 onInterfaceFontChange={(font) => {
                   setInterfaceFont(font);
-                  saveInterfaceFont(font);
                 }}
                 onAccentColorChange={handleAccentColorChange}
                 writeCanvasSettings={writeCanvasSettings}

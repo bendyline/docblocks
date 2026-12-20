@@ -15,7 +15,11 @@ import { useEditorContext } from '@bendyline/squisq-editor-react';
 import { Dialog } from '../components/Dialog.js';
 import { unavailableSentence, useOptionalAiStatus } from '../Ai/ai-status.js';
 import { rebuildTimingsFromTranscript } from '../VoiceNotes/voice-note-timings.js';
-import { changedParagraphs, cleanUpNotes, type CleanUpNotesResult } from './notes-cleanup.js';
+import {
+  changedParagraphs,
+  cleanUpNotes,
+  type CleanUpNotesResult,
+} from '@bendyline/docblocks-engine/ai/notes-cleanup';
 
 const PREVIEW_LIMIT = 40;
 

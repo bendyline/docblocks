@@ -40,9 +40,9 @@ import {
   type AiChatKnowledgeSource,
 } from '@bendyline/docblocks/host';
 import type { TaskGateway } from '../Tasks/task-operations.js';
-import type { StagedChange } from './ask-changes.js';
-import { citationsToFootnotes, noteLink } from './knowledge-citations.js';
-import { noteTitleFor, type AskTurn } from './workspace-ask.js';
+import type { StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import { citationsToFootnotes, noteLink } from '@bendyline/docblocks-engine/ai/knowledge-citations';
+import { noteTitleFor, type AskTurn } from '@bendyline/docblocks-engine/ai/workspace-ask';
 import { workspaceCatalogId } from './workspace-grounding.js';
 
 export type ChatStorage = Pick<

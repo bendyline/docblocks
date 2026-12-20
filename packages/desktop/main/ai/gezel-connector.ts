@@ -22,11 +22,12 @@ import {
   withoutUv,
   type NativeFileManifest,
 } from './gezel-staged-native.js';
+import { APP } from '../app-identity.js';
 
 type GezelSdkModule = typeof import('@bendyline/gezel-app-sdk');
 type GezelHostSdkModule = typeof import('@bendyline/gezel-app-sdk/host');
-export const GEZEL_APP_ID = 'docblocks';
-export const GEZEL_APP_NAME = 'DocBlocks';
+export const GEZEL_APP_ID = APP.gezelAppId;
+export const GEZEL_APP_NAME = APP.productName;
 export const GEZEL_SCOPES: readonly string[] = ['openai', 'knowledge'];
 
 export interface AiCredentialStore {

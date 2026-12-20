@@ -10,11 +10,11 @@ import {
   saveChatTurn,
   type ChatStore,
 } from '../src/Ai/ask-chats.js';
-import type { StagedChange } from '../src/Ai/ask-changes.js';
-import { chatDocumentPaths, listChats } from '../src/Ai/chat-folders.js';
+import type { StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import { chatDocumentPaths, listChats } from '@bendyline/docblocks-engine/ai/chat-folders';
 import { createProviderTaskGateway } from '../src/Tasks/task-operations.js';
 import { workspaceCatalogId } from '../src/Ai/workspace-grounding.js';
-import type { AskTurn } from '../src/Ai/workspace-ask.js';
+import type { AskTurn } from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 const p = parseWorkspacePath;
 let sequence = 0;

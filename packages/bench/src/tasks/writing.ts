@@ -18,7 +18,7 @@
  * text, and the desktop's own fact check for details no source shows.
  */
 
-import { buildDraftRequest, runDraft } from '@bendyline/docblocks-react/ai';
+import { buildDraftRequest, runDraft } from '@bendyline/docblocks-engine/ai';
 import type { BenchCaseInfo, BenchCheck, BenchJudgeSpec } from '../contract.js';
 import { readFixture, readFixtureJson } from '../fixtures.js';
 import { unsourcedDetails } from '../grounding.js';

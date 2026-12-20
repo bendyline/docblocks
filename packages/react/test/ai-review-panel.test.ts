@@ -12,7 +12,7 @@ import type {
   DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
 
-import { REVIEW_PASSES } from '../src/Ai/ai-assistant.js';
+import { REVIEW_PASSES } from '@bendyline/docblocks-engine/ai/ai-assistant';
 import { AiReviewPanel } from '../src/Ai/AiEditorAssistant.js';
 
 // The root Mocha/tsx loader does not inherit the package's react-jsx setting.

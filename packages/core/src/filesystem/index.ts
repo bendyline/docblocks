@@ -7,7 +7,12 @@ export type {
   FileMeta,
   FileCommitResult,
 } from './types.js';
-export { getFileSystemProviderV2, hasFileSystemProviderV2 } from './types.js';
+export {
+  getFileSystemProviderV2,
+  hasFileSystemProviderV2,
+  requireFileSystemProviderV2,
+} from './types.js';
+export { FileSystemTextFacade } from './text-facade.js';
 export {
   resolveWikiArticlePath,
   findWikiArticle,

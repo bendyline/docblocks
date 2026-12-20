@@ -21,7 +21,7 @@ import {
 } from '@bendyline/docblocks/host';
 import type { SpeechInstallEvent, SpeechSynthesizeEvent } from '@bendyline/docblocks/host';
 
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { KokoroEngine, type KokoroChannel } from './speech/kokoro-engine.js';
 import { kokoroLexiconDir, onnxRuntimeBinding } from './speech/kokoro-frontend.js';
 import type { KokoroReply } from './speech/kokoro-runtime.js';
@@ -37,6 +37,7 @@ import {
 import { WhisperEngine } from './speech/whisper-engine.js';
 import { findWhisperBinary } from './speech/whisper-location.js';
 import { bundledNativeUnavailableReason, nativePlatformVersions } from './native-platform.js';
+import { SPEECH_CHANNELS, SPEECH_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 
@@ -208,7 +209,7 @@ export function registerSpeechIpc(service: SpeechService): void {
 
   service.onStatus((status) => {
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.webContents.isDestroyed()) win.webContents.send('speech:status', status);
+      if (!win.webContents.isDestroyed()) win.webContents.send(SPEECH_EVENTS.status.name, status);
     }
   });
 
@@ -243,30 +244,29 @@ export function registerSpeechIpc(service: SpeechService): void {
     ids.add(requestId);
   };
 
-  registerTrustedIpcHandler('speech:status', 0, () => service.status());
-  registerTrustedIpcHandler('speech:catalog', 0, () => service.catalog());
-  registerTrustedIpcHandler('speech:getPreferences', 0, () => service.getPreferences());
+  handleTrustedChannel(SPEECH_CHANNELS.status, () => service.status());
+  handleTrustedChannel(SPEECH_CHANNELS.catalog, () => service.catalog());
+  handleTrustedChannel(SPEECH_CHANNELS.getPreferences, () => service.getPreferences());
 
-  registerTrustedIpcHandler('speech:setPreferences', 1, (_event, value: unknown) => {
+  handleTrustedChannel(SPEECH_CHANNELS.setPreferences, (_event, value: unknown) => {
     const patch = parseSpeechPreferencesPatch(value);
     if (!patch) throw new Error('Invalid speech preferences');
     return service.setPreferences(patch);
   });
 
-  registerTrustedIpcHandler('speech:prepare', 1, (_event, value: unknown) => {
+  handleTrustedChannel(SPEECH_CHANNELS.prepare, (_event, value: unknown) => {
     const kind = parseSpeechModelKind(value);
     if (!kind) throw new Error('Invalid speech engine kind');
     return service.prepare(kind);
   });
 
-  registerTrustedIpcHandler('speech:removeModel', 1, (_event, value: unknown) => {
+  handleTrustedChannel(SPEECH_CHANNELS.removeModel, (_event, value: unknown) => {
     if (!isSpeechModelId(value)) throw new Error('Invalid speech model id');
     return service.removeModel(value);
   });
 
-  registerTrustedIpcHandler(
-    'speech:install:start',
-    2,
+  handleTrustedChannel(
+    SPEECH_CHANNELS.installStart,
     (event, requestIdValue: unknown, modelIdValue: unknown): void => {
       const requestId = parseRequestId(requestIdValue);
       if (!isSpeechModelId(modelIdValue)) throw new Error('Invalid speech model id');
@@ -279,14 +279,14 @@ export function registerSpeechIpc(service: SpeechService): void {
         (installEvent: SpeechInstallEvent) => {
           if (installEvent.kind !== 'progress') installOwners.get(ownerId)?.delete(requestId);
           if (!sender.isDestroyed()) {
-            sender.send('speech:install:event', { requestId, event: installEvent });
+            sender.send(SPEECH_EVENTS.install.name, { requestId, event: installEvent });
           }
         },
       );
     },
   );
 
-  registerTrustedIpcHandler('speech:install:cancel', 1, (event, requestIdValue: unknown): void => {
+  handleTrustedChannel(SPEECH_CHANNELS.installCancel, (event, requestIdValue: unknown): void => {
     const requestId = parseRequestId(requestIdValue);
     if (installOwners.get(event.sender.id)?.has(requestId)) {
       service.cancelInstall(streamKey(event.sender.id, requestId));
@@ -294,7 +294,7 @@ export function registerSpeechIpc(service: SpeechService): void {
   });
 
   if (service.sttAvailable) {
-    registerTrustedIpcHandler('speech:transcribe', 1, (_event, value: unknown) => {
+    handleTrustedChannel(SPEECH_CHANNELS.transcribe, (_event, value: unknown) => {
       const request = parseSpeechTranscribeRequest(value);
       if (!request) throw new Error('Invalid transcription request');
       return service.transcribe(request);
@@ -302,9 +302,8 @@ export function registerSpeechIpc(service: SpeechService): void {
   }
 
   if (service.ttsAvailable) {
-    registerTrustedIpcHandler(
-      'speech:synthesize:start',
-      2,
+    handleTrustedChannel(
+      SPEECH_CHANNELS.synthesizeStart,
       (event, requestIdValue: unknown, requestValue: unknown): void => {
         const requestId = parseRequestId(requestIdValue);
         const request = parseSpeechSynthesizeRequest(requestValue);
@@ -320,16 +319,15 @@ export function registerSpeechIpc(service: SpeechService): void {
               synthesisOwners.get(ownerId)?.delete(requestId);
             }
             if (!sender.isDestroyed()) {
-              sender.send('speech:synthesize:event', { requestId, event: synthEvent });
+              sender.send(SPEECH_EVENTS.synthesize.name, { requestId, event: synthEvent });
             }
           },
         );
       },
     );
 
-    registerTrustedIpcHandler(
-      'speech:synthesize:cancel',
-      1,
+    handleTrustedChannel(
+      SPEECH_CHANNELS.synthesizeCancel,
       (event, requestIdValue: unknown): void => {
         const requestId = parseRequestId(requestIdValue);
         if (synthesisOwners.get(event.sender.id)?.has(requestId)) {

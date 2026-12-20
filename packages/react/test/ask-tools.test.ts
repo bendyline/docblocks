@@ -8,21 +8,25 @@ import type {
 } from '@bendyline/docblocks/host';
 import { parseAiTurnRequest, parseWorkspacePassageUri } from '@bendyline/docblocks/host';
 
-import { createChangeStore, type EditChange } from '../src/Ai/ask-changes.js';
+import { createChangeStore, type EditChange } from '@bendyline/docblocks-engine/ai/ask-changes';
 import {
   ASK_TOOLS,
   createAskSources,
   createAskToolRunner,
   type AskStep,
-} from '../src/Ai/ask-tools.js';
-import { ASK_TURN_INSTRUCTIONS, askTurnContext, startAskTurn } from '../src/Ai/ask-turn.js';
+} from '@bendyline/docblocks-engine/ai/ask-tools';
+import {
+  ASK_TURN_INSTRUCTIONS,
+  askTurnContext,
+  startAskTurn,
+} from '@bendyline/docblocks-engine/ai/ask-turn';
 import {
   findFolder,
   findNote,
   notesNamedIn,
   type AskHit,
   type AskWorkspace,
-} from '../src/Ai/ask-workspace.js';
+} from '@bendyline/docblocks-engine/ai/ask-workspace';
 
 const TODO =
   '# Gezel Todo\n\n- [ ] Format search results\n- [x] Rename _files with the note\n- [ ] Format search results\n';

@@ -15,11 +15,14 @@ import type {
 
 import { AiAskPanel, type AiAskPanelProps, type AskNotice } from '../src/Ai/AiAskPanel.js';
 import type { AskChats } from '../src/Ai/AskChatList.js';
-import type { ChangeRunner, StagedChange } from '../src/Ai/ask-changes.js';
-import type { AskActions } from '../src/Ai/ask-proposals.js';
-import type { AskWorkspace } from '../src/Ai/ask-workspace.js';
-import type { ProposedAction } from '../src/Ai/chat-actions.js';
-import { noteTitleFor, type WorkspaceAskSession } from '../src/Ai/workspace-ask.js';
+import type { ChangeRunner, StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import type { AskActions } from '@bendyline/docblocks-engine/ai/ask-proposals';
+import type { AskWorkspace } from '@bendyline/docblocks-engine/ai/ask-workspace';
+import type { ProposedAction } from '@bendyline/docblocks-engine/ai/chat-actions';
+import {
+  noteTitleFor,
+  type WorkspaceAskSession,
+} from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 

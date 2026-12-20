@@ -14,6 +14,8 @@ import {
   revokeExternalResource,
 } from './external-files.js';
 import { bindOwnerGrantRevocation } from './owner-revocation.js';
+import { APP } from './app-identity.js';
+import { OPEN_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 const MARKDOWN_EXT = /\.(md|markdown|mdown|mkd|mdx|txt)$/i;
 const BUNDLE_EXT = /\.(dbk|zip)$/i;
@@ -64,7 +66,7 @@ export function resolveOpenUrl(
 ): Extract<OpenRequest, { kind: 'workspace-file' }> | null {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'docblocks:') return null;
+    if (parsed.protocol !== `${APP.deepLinkScheme}:`) return null;
     const filePath = parsed.searchParams.get('path');
     return filePath ? toWorkspaceFileRequest(filePath) : null;
   } catch {
@@ -104,7 +106,9 @@ export function resolveOpenRequests(argv: readonly string[]): ResolvedOpenReques
   for (const arg of argv) {
     if (!arg || typeof arg !== 'string') continue;
 
-    const request = arg.startsWith('docblocks://') ? resolveOpenUrl(arg) : resolveFilePath(arg);
+    const request = arg.startsWith(`${APP.deepLinkScheme}://`)
+      ? resolveOpenUrl(arg)
+      : resolveFilePath(arg);
     if (request) requests.push(request);
   }
 
@@ -114,7 +118,7 @@ export function resolveOpenRequests(argv: readonly string[]): ResolvedOpenReques
 export function sendOpenRequest(win: BrowserWindow, request: ResolvedOpenRequest): boolean {
   if (request.kind === 'workspace-file') {
     try {
-      win.webContents.send('open-request', request satisfies OpenRequest);
+      win.webContents.send(OPEN_EVENTS.request.name, request satisfies OpenRequest);
       return true;
     } catch {
       // The renderer may have disappeared between the OS event and delivery.
@@ -142,7 +146,7 @@ export function sendOpenRequest(win: BrowserWindow, request: ResolvedOpenRequest
   };
   try {
     bindOwnerGrantRevocation(win.webContents, () => revokeExternalOwner(ownerId));
-    win.webContents.send('open-request', publicRequest);
+    win.webContents.send(OPEN_EVENTS.request.name, publicRequest);
     return true;
   } catch {
     // A token that never reached its renderer has no useful lifetime.

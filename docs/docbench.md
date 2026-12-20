@@ -33,11 +33,11 @@ adapter calls the functions the editor calls:
   at the context window;
 - replies are read by the same readers, with the same repairs and retries;
 - the review loop is the panel's own (`reviewDocument` and
-  `readReviewReply` in `packages/react/src/Ai/review-run.ts`, which the
+  `readReviewReply` in `packages/engine/src/ai/review-run.ts`, which the
   Review panel also uses);
 - budgets follow the context window the endpoint reports, as the desktop's do.
 
-The pipelines are exported without UI from `@bendyline/docblocks-react/ai`.
+The pipelines are exported without UI from `@bendyline/docblocks-engine/ai`.
 Some reach Squisq's editor package, which expects a DOM, so the pack
 registers happy-dom before loading them (`packages/bench/src/dom.ts`).
 
@@ -134,8 +134,8 @@ shard (the handboek's docbench table and model pages) and a
 Gilde release ships, Gezel's `/v1/models` carries a `docbench` block on every
 measured model, installed or downloadable. For downloadable models it also
 sends `docbench_recommendation`, a second ranking by measured quality among
-the models that fit this device. DocBlocks reads both through
-[ai-models.ts](../packages/desktop/main/ai/ai-models.ts). It prefers the
+the models that fit this device. DocBlocks reads both through the model
+policy in [ai-host.ts](../packages/desktop/main/ai/ai-host.ts). It prefers the
 docbench ranking over Gezel's general one, which weighs agent work DocBlocks
 never does. The `docbench` result then crosses the host boundary as
 `AiModelDocbench` (validated in `parseAiModelDocbench`), and Settings → AI

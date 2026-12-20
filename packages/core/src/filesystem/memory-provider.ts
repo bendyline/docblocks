@@ -1,8 +1,10 @@
 /**
  * In-memory filesystem used by transient loose-file and DBK workspaces.
  *
- * MemoryFileSystemProviderV2 is authoritative. This class is the temporary
- * text-oriented v1 facade retained while callers migrate to the byte contract.
+ * MemoryFileSystemProviderV2 is authoritative. This class is the shared text
+ * facade over it, plus what only memory needs: synchronous seeding, whole-tree
+ * snapshots for DBK import, and keeping whether a file was written as text or
+ * bytes so a DBK export writes it back the same way.
  */
 
 import { FsError, type FsOperation } from './fs-error.js';
@@ -10,7 +12,8 @@ import {
   MemoryFileSystemProviderV2,
   type MemoryFileSystemV2ReplacementFile,
 } from './memory-provider-v2.js';
-import type { FileCommitResult, FileSystemEntry, FileSystemProvider, FileMeta } from './types.js';
+import { FileSystemTextFacade } from './text-facade.js';
+import type { FileCommitResult } from './types.js';
 import { parseWorkspacePath, type WorkspacePath } from './workspace-path.js';
 import { decodeUtf8Text } from './utf8.js';
 
@@ -70,15 +73,9 @@ function decode(data: ArrayBuffer, path?: WorkspacePath): string {
  * Synchronous seed/snapshot replacement methods remain because DBK import
  * fully stages external bytes before publishing one atomic in-memory swap.
  */
-export class MemoryFileSystemProvider implements FileSystemProvider {
-  public readonly id: string;
-  public readonly label: string;
-  public readonly v2: MemoryFileSystemProviderV2;
-
+export class MemoryFileSystemProvider extends FileSystemTextFacade<MemoryFileSystemProviderV2> {
   public constructor(id: string, label: string) {
-    this.id = id;
-    this.label = label;
-    this.v2 = new MemoryFileSystemProviderV2(id, label);
+    super(new MemoryFileSystemProviderV2(id, label));
   }
 
   /** Monotonic version of the complete in-memory tree. */
@@ -117,67 +114,17 @@ export class MemoryFileSystemProvider implements FileSystemProvider {
     this.v2.seedText(entryPath(path, 'write'), content);
   }
 
-  public async readFile(path: string): Promise<string | null> {
-    const canonical = canonicalPath(path);
-    const file = await this.v2.readFile(canonical);
-    return file ? decode(file.data, canonical) : null;
-  }
-
-  public async writeFile(path: string, content: string): Promise<void> {
+  /** Recorded as text, so a DBK export writes it back as text. */
+  public override async writeFile(path: string, content: string): Promise<void> {
     await this.v2.writeText(canonicalPath(path), content, { createParents: true });
   }
 
-  public commitFile(
+  public override commitFile(
     path: string,
     content: string,
     expectedContent: string | null,
   ): Promise<FileCommitResult> {
     return this.v2.commitText(canonicalPath(path), content, expectedContent);
-  }
-
-  public async delete(path: string): Promise<void> {
-    await this.v2.remove(canonicalPath(path), { recursive: true, missing: 'ignore' });
-  }
-
-  public async rename(oldPath: string, newPath: string): Promise<void> {
-    await this.v2.move(canonicalPath(oldPath), canonicalPath(newPath), {
-      createParents: true,
-    });
-  }
-
-  public async readDirectory(path: string): Promise<FileSystemEntry[]> {
-    const canonical = canonicalPath(path);
-    try {
-      const entries = await this.v2.readDirectory(canonical);
-      return entries.map((entry) => ({
-        kind: entry.kind,
-        name: entry.name,
-        path: entry.path,
-      }));
-    } catch (error: unknown) {
-      // Preserve the v1 missing-directory behavior only on the compatibility facade.
-      if (error instanceof FsError && error.code === 'not-found') return [];
-      throw error;
-    }
-  }
-
-  public async exists(path: string): Promise<boolean> {
-    return (await this.v2.stat(canonicalPath(path))) !== null;
-  }
-
-  public async createDirectory(path: string): Promise<void> {
-    await this.v2.createDirectory(canonicalPath(path), { createParents: true });
-  }
-
-  public async stat(path: string): Promise<FileMeta | null> {
-    const entry = await this.v2.stat(canonicalPath(path));
-    if (!entry || entry.kind !== 'file') return null;
-    return {
-      name: entry.name,
-      path: entry.path,
-      size: entry.size,
-      lastModified: entry.lastModified,
-    };
   }
 
   /**
@@ -186,11 +133,11 @@ export class MemoryFileSystemProvider implements FileSystemProvider {
    * not a filter. Gating on it made `readBinary` report an existing text file as
    * missing, which no other provider does and which callers read as "no file".
    */
-  public async readBinary(path: string): Promise<ArrayBuffer | null> {
+  public override async readBinary(path: string): Promise<ArrayBuffer | null> {
     return this.v2.readCompatibilityFile(canonicalPath(path))?.data ?? null;
   }
 
-  public async writeBinary(path: string, data: ArrayBuffer | Uint8Array): Promise<void> {
+  public override async writeBinary(path: string, data: ArrayBuffer | Uint8Array): Promise<void> {
     await this.v2.writeBinary(canonicalPath(path), data, { createParents: true });
   }
 }

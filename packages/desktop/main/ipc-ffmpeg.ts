@@ -2,8 +2,9 @@
 
 import { spawn } from 'node:child_process';
 import { HOST_WIRE_LIMITS } from '@bendyline/docblocks/host';
+import { FFMPEG_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 
 const PROBE_TIMEOUT_MS = 5_000;
 const PROBE_OUTPUT_LIMIT = 64 * 1024;
@@ -56,12 +57,12 @@ async function detectFfmpeg(): Promise<string | null> {
 export function registerFfmpegIpc(): void {
   const sandboxed = process.mas === true;
 
-  registerTrustedIpcHandler('ffmpeg:available', 0, async () => {
+  handleTrustedChannel(FFMPEG_CHANNELS.available, async () => {
     if (sandboxed) return false;
     return (await detectFfmpeg()) !== null;
   });
 
-  registerTrustedIpcHandler('ffmpeg:version', 0, async () => {
+  handleTrustedChannel(FFMPEG_CHANNELS.version, async () => {
     if (sandboxed) return null;
     return detectFfmpeg();
   });

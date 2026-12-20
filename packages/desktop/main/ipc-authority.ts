@@ -1,6 +1,9 @@
 import { app, ipcMain } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { isTrustedRendererUrl } from '@bendyline/docblocks/host';
+import { channelArgumentCounts } from '@bendyline/docblocks/host/ipc';
+
+import type { ChannelRegistrar } from './ipc-channel-registrar.js';
 
 const DEVELOPMENT_RENDERER_ORIGIN = 'http://localhost:5221';
 
@@ -28,6 +31,19 @@ export function assertTrustedIpcSender(event: PrivilegedIpcEvent): WebContents {
 export function assertIpcArgumentCount(args: readonly unknown[], expected: number): void {
   if (args.length !== expected) throw new Error('Invalid privileged IPC argument count');
 }
+
+/**
+ * Register a channel defined as data in `@bendyline/docblocks/host/ipc`: the
+ * sender check and argument count here, then the channel's own parsers, so
+ * the handler only ever sees validated arguments.
+ */
+export const handleTrustedChannel: ChannelRegistrar = (channel, handler) => {
+  registerTrustedIpcHandler(
+    channel.name,
+    channelArgumentCounts(channel),
+    (event, ...values: unknown[]) => handler(event, ...channel.parse(values)),
+  );
+};
 
 /** Register one owner/origin-checked invoke boundary with an exact argument shape. */
 export function registerTrustedIpcHandler<TArgs extends unknown[], TResult>(

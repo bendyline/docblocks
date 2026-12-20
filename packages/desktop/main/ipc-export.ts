@@ -1,6 +1,6 @@
 /** Native save-target selection backed by exact owner-scoped grants. */
 
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
 import type {
   IpcMainInvokeEvent,
   MessageBoxOptions,
@@ -37,7 +37,7 @@ import {
   sanitizeExportFilename,
 } from './export-targets.js';
 import { atomicWriteBinary, withFileMutationLocks } from './file-commit.js';
-import { assertIpcArgumentCount, assertTrustedIpcSender } from './ipc-authority.js';
+import { assertTrustedIpcSender, handleTrustedChannel } from './ipc-authority.js';
 import { bindOwnerGrantRevocation } from './owner-revocation.js';
 import { isSandboxed, startAccessingBookmark } from './security-scoped.js';
 import {
@@ -46,6 +46,7 @@ import {
   type PersistedExportTarget,
   type PersistedExportTargetAccess,
 } from './settings.js';
+import { EXPORTS_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 const boundOwners = new WeakSet<WebContents>();
 const uploads = new ExportTransfers();
@@ -315,34 +316,34 @@ async function showReplacementConfirmation(
 }
 
 export function registerExportIpc(): void {
-  ipcMain.handle('exports:openSaved', async (event, ...args: unknown[]): Promise<void> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 2);
-    await openSavedExport(owner.id, storageKey(args[0]), requireGrant(args[1]), {
-      beginAccess: startAccessingBookmark,
-      openDefault: (absolutePath) => shell.openPath(absolutePath),
-      openInDocBlocks: (absolutePath) => {
-        const window = BrowserWindow.fromWebContents(owner);
-        const request = resolveOpenRequests([absolutePath])[0];
-        if (!window || !request || !sendOpenRequest(window, request)) {
-          throw new Error('The saved Markdown could not be opened in DocBlocks');
-        }
-      },
-    });
-  });
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.openSaved,
+    async (event, ...args: unknown[]): Promise<void> => {
+      const owner = ownerFor(event);
+      await openSavedExport(owner.id, storageKey(args[0]), requireGrant(args[1]), {
+        beginAccess: startAccessingBookmark,
+        openDefault: (absolutePath) => shell.openPath(absolutePath),
+        openInDocBlocks: (absolutePath) => {
+          const window = BrowserWindow.fromWebContents(owner);
+          const request = resolveOpenRequests([absolutePath])[0];
+          if (!window || !request || !sendOpenRequest(window, request)) {
+            throw new Error('The saved Markdown could not be opened in DocBlocks');
+          }
+        },
+      });
+    },
+  );
 
-  ipcMain.handle('exports:resolveTarget', async (event, ...args: unknown[]) => {
+  handleTrustedChannel(EXPORTS_CHANNELS.resolveTarget, async (event, ...args: unknown[]) => {
     const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 2);
     const [documentValue, fileValue] = args;
     return mintResolvedTarget(owner.id, storageKey(documentValue), requireFilename(fileValue));
   });
 
-  ipcMain.handle(
-    'exports:pickTarget',
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.pickTarget,
     async (event, ...args: unknown[]): Promise<{ grantId: string; displayPath: string } | null> => {
       const owner = ownerFor(event);
-      assertIpcArgumentCount(args, 3);
       const [documentValue, fileValue, grantValue] = args;
       return pickTarget(
         event,
@@ -354,11 +355,10 @@ export function registerExportIpc(): void {
     },
   );
 
-  ipcMain.handle(
-    'exports:save',
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.save,
     async (event, ...args: unknown[]): Promise<{ grantId: string; displayPath: string } | null> => {
       const owner = ownerFor(event);
-      assertIpcArgumentCount(args, 4);
       const [documentValue, fileValue, grantValue, dataValue] = args;
       const documentKey = storageKey(documentValue);
       const filename = requireFilename(fileValue);
@@ -378,38 +378,41 @@ export function registerExportIpc(): void {
 
   // Exports too large for one message (long videos) arrive in bounded chunks.
   // The grant is required up front so no bytes move before authority exists.
-  ipcMain.handle('exports:beginSave', async (event, ...args: unknown[]): Promise<string> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 4);
-    const [documentValue, fileValue, grantValue, sizeValue] = args;
-    const documentKey = storageKey(documentValue);
-    const filename = requireFilename(fileValue);
-    const grantId = requireGrant(grantValue);
-    const target = await resolveGrantedTarget(owner.id, documentKey, filename, grantId);
-    return withExportSaveErrors(target.absolutePath, () =>
-      uploads.begin(
-        owner.id,
-        { documentKey, filename, grantId, absolutePath: target.absolutePath },
-        sizeValue,
-      ),
-    );
-  });
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.beginSave,
+    async (event, ...args: unknown[]): Promise<string> => {
+      const owner = ownerFor(event);
+      const [documentValue, fileValue, grantValue, sizeValue] = args;
+      const documentKey = storageKey(documentValue);
+      const filename = requireFilename(fileValue);
+      const grantId = requireGrant(grantValue);
+      const target = await resolveGrantedTarget(owner.id, documentKey, filename, grantId);
+      return withExportSaveErrors(target.absolutePath, () =>
+        uploads.begin(
+          owner.id,
+          { documentKey, filename, grantId, absolutePath: target.absolutePath },
+          sizeValue,
+        ),
+      );
+    },
+  );
 
-  ipcMain.handle('exports:writeChunk', async (event, ...args: unknown[]): Promise<void> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 3);
-    const [transferValue, offsetValue, dataValue] = args;
-    const transferId = requireTransferId(transferValue);
-    await withUploadErrors(owner.id, transferId, () =>
-      uploads.writeChunk(owner.id, transferId, offsetValue, dataValue),
-    );
-  });
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.writeChunk,
+    async (event, ...args: unknown[]): Promise<void> => {
+      const owner = ownerFor(event);
+      const [transferValue, offsetValue, dataValue] = args;
+      const transferId = requireTransferId(transferValue);
+      await withUploadErrors(owner.id, transferId, () =>
+        uploads.writeChunk(owner.id, transferId, offsetValue, dataValue),
+      );
+    },
+  );
 
-  ipcMain.handle(
-    'exports:finishSave',
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.finishSave,
     async (event, ...args: unknown[]): Promise<{ grantId: string; displayPath: string } | null> => {
       const owner = ownerFor(event);
-      assertIpcArgumentCount(args, 1);
       const transferId = requireTransferId(args[0]);
       return withUploadErrors(owner.id, transferId, () =>
         uploads.finish(owner.id, transferId, (upload) =>
@@ -423,9 +426,11 @@ export function registerExportIpc(): void {
     },
   );
 
-  ipcMain.handle('exports:closeTransfer', async (event, ...args: unknown[]): Promise<void> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 1);
-    await uploads.close(owner.id, requireTransferId(args[0]));
-  });
+  handleTrustedChannel(
+    EXPORTS_CHANNELS.closeTransfer,
+    async (event, ...args: unknown[]): Promise<void> => {
+      const owner = ownerFor(event);
+      await uploads.close(owner.id, requireTransferId(args[0]));
+    },
+  );
 }

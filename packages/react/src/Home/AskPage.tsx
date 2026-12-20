@@ -1,8 +1,8 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { AiAskPanel, type AiAskPanelProps } from '../Ai/AiAskPanel.js';
 import { AskChatList } from '../Ai/AskChatList.js';
-import { resetAskProposals } from '../Ai/ask-proposals.js';
-import { createWorkspaceAskSession } from '../Ai/workspace-ask.js';
+import { resetAskProposals } from '@bendyline/docblocks-engine/ai/ask-proposals';
+import { createWorkspaceAskSession } from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 /**
  * Ask as a page of its own: the workspace's saved chats beside the same

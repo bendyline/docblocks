@@ -7,7 +7,7 @@
  * unchanged.
  */
 
-import { cleanUpNotes } from '@bendyline/docblocks-react/ai';
+import { cleanUpNotes } from '@bendyline/docblocks-engine/ai';
 import type { BenchCaseInfo, BenchJudgeSpec } from '../contract.js';
 import { readFixture, readFixtureJson } from '../fixtures.js';
 import { check, shareCheck, type BenchTask, type TaskCaseResult } from './types.js';

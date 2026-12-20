@@ -18,6 +18,7 @@ export default defineConfig({
     'voice-notes/index': 'src/voice-notes/index.ts',
     'host/index': 'src/host/index.ts',
     'host/mobile': 'src/host/mobile-wire.ts',
+    'host/ipc': 'src/host/ipc.ts',
     'share/index': 'src/share/index.ts',
     'vscode/index': 'src/vscode/index.ts',
     'mcp/index': 'src/mcp/index.ts',

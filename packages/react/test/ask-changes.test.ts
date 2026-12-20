@@ -6,7 +6,7 @@ import {
   applyNoteEdits,
   createChangeStore,
   lineChanges,
-} from '../src/Ai/ask-changes.js';
+} from '@bendyline/docblocks-engine/ai/ask-changes';
 import { createPageActions } from '../src/Home/page-actions.js';
 import { createProviderTaskGateway } from '../src/Tasks/task-operations.js';
 

@@ -96,6 +96,7 @@
   },
   "dependencies": {
     "@bendyline/docblocks": "2.9.1",
+    "@bendyline/docblocks-engine": "1.0.0",
     "@bendyline/gezel-app-kit": "1.0.0",
     "@bendyline/gezel-retrieval": "1.0.3",
     "@bendyline/squisq": "2.15.0",

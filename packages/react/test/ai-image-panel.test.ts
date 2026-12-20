@@ -27,7 +27,7 @@ import {
   imageAltText,
   imageMarkdown,
   imageSlug,
-} from '../src/Ai/insert-generated-image.js';
+} from '@bendyline/docblocks-engine/ai/insert-generated-image';
 import { AiImageSettings } from '../src/Settings/AiImageSettings.js';
 import { imageModelFacts } from '../src/Settings/image-model-facts.js';
 

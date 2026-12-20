@@ -14,7 +14,7 @@ import {
   illustrationTokens,
   inventedNumbers,
   realizeIllustration,
-} from '../src/Ai/illustration.js';
+} from '@bendyline/docblocks-engine/ai/illustration';
 
 const PICTURE =
   '<svg viewBox="0 0 640 200">\n' +

@@ -23,8 +23,10 @@ renderer/   Vite + React app — mounts <DocBlocksShell>; runs in a browser cont
 
 Key main-process modules:
 
-- `ipc-fs.ts` / `ipc-workspaces.ts` / `ipc-shell.ts` — IPC handlers behind the host API
-- `workspace-roots.ts` — whitelist enforcement: the renderer can only read/write inside folders the user has explicitly granted. **New `ipc-fs` operations must respect it.**
+- `ipc-fs-v2.ts` → `filesystem-v2-ipc-service.ts` → `node-workspace-filesystem-v2.ts` — the one storage bridge (`host.fsV2`); there is no text `fs` bridge
+- `ipc-workspaces.ts` / `ipc-shell.ts` — other IPC handlers behind the host API
+- `workspace-roots.ts` — whitelist enforcement: the renderer can only read/write inside folders the user has explicitly granted. **New filesystem operations must respect it.**
+- `diagnostics.ts` / `rotating-log.ts` — `main.log` in the OS logs folder (Help › Show Log Files); `renderer-recovery.ts` reloads a renderer that died and offers a reload for one that hangs
 - `menu.ts` / `tray.ts` — native menu and tray integration
 - `updater.ts` — auto-update via electron-updater (checks this repo's GitHub Releases)
 - `settings.ts`, `open-requests.ts`, `icloud-detect.ts` — persisted app settings, open-file handling, iCloud Drive detection

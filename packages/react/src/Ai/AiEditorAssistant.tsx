@@ -37,7 +37,7 @@ import { useDocumentActionMenu } from '../components/useDocumentActionMenu.js';
 import { unavailableSentence, useAiStatus, useLiveAiStatus } from './ai-status.js';
 import { AiDiagramDialog, DiagramPreview } from './AiDiagrams.js';
 import { AiTableAnalysisDialog } from './AiTableAnalysis.js';
-import { hasChartableData, type LocatedTable } from './chart-sources.js';
+import { hasChartableData, type LocatedTable } from '@bendyline/docblocks-engine/ai/chart-sources';
 import { contextMenuOnTable, locateContextMenuTable } from './table-target.js';
 import { AiGenerationStatus, type AiGenerationState } from './AiGenerationStatus.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
@@ -45,12 +45,14 @@ import {
   asksForStory,
   factCheckRequest,
   factsNeedReview,
-  useAiKnowledge,
-  useFactCheck,
-} from './ai-knowledge.js';
-import { citationsToFootnotes, stripCitationMarkers } from './knowledge-citations.js';
+} from '@bendyline/docblocks-engine/ai/ai-knowledge';
+import { useAiKnowledge, useFactCheck } from './ai-knowledge.js';
+import {
+  citationsToFootnotes,
+  stripCitationMarkers,
+} from '@bendyline/docblocks-engine/ai/knowledge-citations';
 import { AiReportButton } from './AiOutputReport.js';
-import { draftCapacityNotice } from './draft-capacity.js';
+import { draftCapacityNotice } from '@bendyline/docblocks-engine/ai/draft-capacity';
 import {
   AI_INSTRUCTION_CHARACTERS,
   AI_REWRITE_SELECTION_CHARACTERS,
@@ -60,9 +62,12 @@ import {
   findUniqueExcerpt,
   type AiDraftMode,
   type AiReviewFinding,
-} from './ai-assistant.js';
-import { draftToApply, settleDraft } from './draft-run.js';
-import { locateReviewExcerpt, type ExcerptLocation } from './review-locate.js';
+} from '@bendyline/docblocks-engine/ai/ai-assistant';
+import { draftToApply, settleDraft } from '@bendyline/docblocks-engine/ai/draft-run';
+import {
+  locateReviewExcerpt,
+  type ExcerptLocation,
+} from '@bendyline/docblocks-engine/ai/review-locate';
 import { canReveal, revealSourceRange } from './review-reveal.js';
 import {
   numberReviewFindings,
@@ -70,14 +75,18 @@ import {
   reviewStepRequest,
   startReviewRun,
   type ReviewRun,
-} from './review-run.js';
+} from '@bendyline/docblocks-engine/ai/review-run';
 import {
   AI_REVIEW_STYLE_DEFINITIONS,
   AI_REVIEW_STYLES,
   isAiReviewStyle,
   type AiReviewStyle,
-} from './review-styles.js';
-import { STUDY_AID_KINDS, STUDY_AID_LABELS, type StudyAidKind } from './study-aids.js';
+} from '@bendyline/docblocks-engine/ai/review-styles';
+import {
+  STUDY_AID_KINDS,
+  STUDY_AID_LABELS,
+  type StudyAidKind,
+} from '@bendyline/docblocks-engine/ai/study-aids';
 
 // The study viewers and pipeline load only when one of their dialogs opens.
 const AiStudyDialog = lazy(() =>

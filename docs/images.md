@@ -61,11 +61,11 @@ checks the PNG signature of a finished render.
 ## Desktop main
 
 - `main/ai/ai-image-service.ts` (`AiImageService`) reads the live connection's
-  image surface from `AiService.imageProvider()` on every call, and **never**
-  reaches `AiService`'s failure handling: a missing images grant or a full
-  graphics card is an image problem and must not tear down the connection
-  chat uses. It serializes nothing itself (Gezel queues renders) but caps
-  renders in flight at two across windows.
+  image surface from the AI host's `imageProvider()` (`main/ai/ai-host.ts`) on
+  every call, and **never** reaches the host's failure handling: a missing
+  images grant or a full graphics card is an image problem and must not tear
+  down the connection chat uses. It serializes nothing itself (Gezel queues
+  renders) but caps renders in flight at two across windows.
 - `main/ai/gezel-connector.ts` asks the SDK for `images: true` in every build
   and adapts `connection.images` to the provider-neutral `ProviderImages`.
   On MAS, `scripts/prepare-mas-gezel.cjs` moves `gezel-sd-server` into
@@ -89,7 +89,7 @@ checks the PNG signature of a finished render.
   AI menu, the Insert menu ("Image from a description…") or the context menu
   ("Generate image from selection…", which prefills the description). Results
   stay in the panel until inserted or discarded.
-- Inserting (`Ai/insert-generated-image.ts`) saves the PNG to the document's
+- Inserting (`engine/src/ai/insert-generated-image.ts`) saves the PNG to the document's
   `<stem>_files/` folder through the media provider and inserts an image block
   at the cursor as one undo step. File names carry the seed and a time stamp,
   because the media provider overwrites a file of the same name.
@@ -134,7 +134,7 @@ Illustrate offers the **Design graphic** kind when a design model is chosen in
 Settings and installed. It follows the diagram rule: the model never writes the
 image prompt.
 
-1. **Brief** (`Ai/design-brief.ts`): the chat model returns JSON — a title, a
+1. **Brief** (`engine/src/ai/design-brief.ts`): the chat model returns JSON — a title, a
    layout (poster, infographic, title-card, comparison, timeline, stats),
    labels, numbers and a style. Every label and number must come from the
    passage (numbers by value, labels by a shared word, or verbatim for a token

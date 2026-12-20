@@ -18,7 +18,6 @@ import type {
   AiResult,
   DocBlocksHostAiAPI,
   DocBlocksHostAPI,
-  DocBlocksHostFsAPI,
   DocBlocksHostFsV2API,
   DocBlocksHostExternalAPI,
   DocBlocksHostGitAPI,
@@ -37,13 +36,34 @@ import type {
   HostPrepareCloseResult,
   DocBlocksHostMenuAPI,
   HostEnvironment,
-  HostFileSystemV2WatchMessage,
   MenuCommand,
   OpenRequest,
   UpdaterStatus,
 } from '@bendyline/docblocks/host';
-import type { FileSystemEntry, FileMeta } from '@bendyline/docblocks/filesystem';
+import {
+  AI_CHANNELS,
+  AI_KIT_CHANNEL_PREFIX,
+  CLIPBOARD_CHANNELS,
+  DIAGNOSTICS_CHANNELS,
+  DIAGNOSTICS_EVENTS,
+  EXPORTS_CHANNELS,
+  EXTERNAL_CHANNELS,
+  FFMPEG_CHANNELS,
+  FILE_SYSTEM_V2_CHANNELS,
+  FILE_SYSTEM_V2_EVENTS,
+  GIT_CHANNELS,
+  GIT_EVENTS,
+  LIFECYCLE_EVENTS,
+  MENU_EVENTS,
+  OPEN_EVENTS,
+  SHELL_CHANNELS,
+  TRAY_CHANNELS,
+  UPDATER_CHANNELS,
+  UPDATER_EVENTS,
+  WORKSPACES_CHANNELS,
+} from '@bendyline/docblocks/host/ipc';
 import { BufferedEventChannel } from './buffered-event-channel.js';
+import { invoker, listen, notify } from './channel-invoker.js';
 import {
   parseAiAvailabilityArgument,
   parseAiImagesAvailabilityArgument,
@@ -66,173 +86,106 @@ const openRequestChannel = new BufferedEventChannel<OpenRequest>(
     if (request.kind === 'external-file' || request.kind === 'external-bundle') {
       // A bounded preload backlog can discard an old navigation request. Its
       // opaque main-side capability must not outlive the request that owned it.
-      void ipcRenderer.invoke('external:revoke', request.resourceId).catch(() => undefined);
+      void ipcRenderer
+        .invoke(EXTERNAL_CHANNELS.revoke.name, request.resourceId)
+        .catch(() => undefined);
     }
   },
 );
-ipcRenderer.on('open-request', (_event, value: unknown) => {
+ipcRenderer.on(OPEN_EVENTS.request.name, (_event, value: unknown) => {
   const request = parseOpenRequest(value);
   if (request) openRequestChannel.publish(request);
 });
 
 // ── fs ──────────────────────────────────────────────────────────────
 
-const fsApi: DocBlocksHostFsAPI = {
-  readFile: (workspaceId, p) => ipcRenderer.invoke('fs:readFile', workspaceId, p),
-  writeFile: (workspaceId, p, content) =>
-    ipcRenderer.invoke('fs:writeFile', workspaceId, p, content),
-  commitFile: (workspaceId, p, content, expectedContent) =>
-    ipcRenderer.invoke('fs:commitFile', workspaceId, p, content, expectedContent),
-  delete: (workspaceId, p) => ipcRenderer.invoke('fs:delete', workspaceId, p),
-  rename: (workspaceId, o, n) => ipcRenderer.invoke('fs:rename', workspaceId, o, n),
-  readDirectory: (workspaceId, p) =>
-    ipcRenderer.invoke('fs:readDirectory', workspaceId, p) as Promise<FileSystemEntry[]>,
-  exists: (workspaceId, p) => ipcRenderer.invoke('fs:exists', workspaceId, p),
-  createDirectory: (workspaceId, p) => ipcRenderer.invoke('fs:createDirectory', workspaceId, p),
-  stat: (workspaceId, p) =>
-    ipcRenderer.invoke('fs:stat', workspaceId, p) as Promise<FileMeta | null>,
-  readBinary: (workspaceId, p) =>
-    ipcRenderer.invoke('fs:readBinary', workspaceId, p) as Promise<ArrayBuffer | null>,
-  writeBinary: (workspaceId, p, data) => ipcRenderer.invoke('fs:writeBinary', workspaceId, p, data),
-  watch(workspaceId, onChange) {
-    const subscriptionId = `sub-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    let listening = true;
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      payload: { subscriptionId: string; path: string },
-    ) => {
-      if (payload.subscriptionId === subscriptionId) onChange(payload.path);
-    };
-    const stopListening = () => {
-      if (!listening) return;
-      listening = false;
-      ipcRenderer.removeListener('fs:watch:event', listener);
-    };
-    ipcRenderer.on('fs:watch:event', listener);
-    const subscribed = ipcRenderer.invoke('fs:watch:subscribe', workspaceId, subscriptionId);
-    void subscribed.catch(stopListening);
-    return () => {
-      stopListening();
-      void subscribed
-        .then(() => ipcRenderer.invoke('fs:watch:unsubscribe', workspaceId, subscriptionId))
-        .catch(() => undefined);
-    };
-  },
-};
-
+const fs = FILE_SYSTEM_V2_CHANNELS;
 const fsV2Api: DocBlocksHostFsV2API = {
-  beginRead: (instanceId, p) => ipcRenderer.invoke('fs:v2:beginRead', instanceId, p),
-  readChunk: (instanceId, id, offset) =>
-    ipcRenderer.invoke('fs:v2:readChunk', instanceId, id, offset),
-  beginWrite: (instanceId, p, size, options) =>
-    ipcRenderer.invoke('fs:v2:beginWrite', instanceId, p, size, options),
-  writeChunk: (instanceId, id, offset, data) =>
-    ipcRenderer.invoke('fs:v2:writeChunk', instanceId, id, offset, data),
-  finishWrite: (instanceId, id) => ipcRenderer.invoke('fs:v2:finishWrite', instanceId, id),
-  closeTransfer: (instanceId, id) => ipcRenderer.invoke('fs:v2:closeTransfer', instanceId, id),
-  open: (request) => ipcRenderer.invoke('fs:v2:open', request),
-  stat: (instanceId, p) => ipcRenderer.invoke('fs:v2:stat', instanceId, p),
-  readFile: (instanceId, p) => ipcRenderer.invoke('fs:v2:readFile', instanceId, p),
-  readDirectory: (instanceId, p) => ipcRenderer.invoke('fs:v2:readDirectory', instanceId, p),
-  beginEnumerate: (instanceId, p) => ipcRenderer.invoke('fs:v2:beginEnumerate', instanceId, p),
-  continueEnumerate: (instanceId, cursor) =>
-    ipcRenderer.invoke('fs:v2:continueEnumerate', instanceId, cursor),
-  closeEnumerate: (instanceId, cursor) =>
-    ipcRenderer.invoke('fs:v2:closeEnumerate', instanceId, cursor),
-  writeFile: (instanceId, p, data, options) =>
-    ipcRenderer.invoke('fs:v2:writeFile', instanceId, p, data, options),
-  createDirectory: (instanceId, p, options) =>
-    ipcRenderer.invoke('fs:v2:createDirectory', instanceId, p, options),
-  remove: (instanceId, p, options) => ipcRenderer.invoke('fs:v2:remove', instanceId, p, options),
-  move: (instanceId, oldPath, newPath, options) =>
-    ipcRenderer.invoke('fs:v2:move', instanceId, oldPath, newPath, options),
-  snapshot: (instanceId) => ipcRenderer.invoke('fs:v2:snapshot', instanceId),
-  watchSubscribe: (instanceId, subscriptionId) =>
-    ipcRenderer.invoke('fs:v2:watchSubscribe', instanceId, subscriptionId),
-  watchUnsubscribe: (instanceId, subscriptionId) =>
-    ipcRenderer.invoke('fs:v2:watchUnsubscribe', instanceId, subscriptionId),
-  dispose: (instanceId) => ipcRenderer.invoke('fs:v2:dispose', instanceId),
-  onWatchMessage(listener) {
-    const handler = (_event: Electron.IpcRendererEvent, message: HostFileSystemV2WatchMessage) =>
-      listener(message);
-    ipcRenderer.on('fs:v2:watchMessage', handler);
-    return () => ipcRenderer.removeListener('fs:v2:watchMessage', handler);
-  },
+  beginRead: invoker(fs.beginRead),
+  readChunk: invoker(fs.readChunk),
+  beginWrite: invoker(fs.beginWrite),
+  writeChunk: invoker(fs.writeChunk),
+  finishWrite: invoker(fs.finishWrite),
+  closeTransfer: invoker(fs.closeTransfer),
+  open: invoker(fs.open),
+  stat: invoker(fs.stat),
+  readFile: invoker(fs.readFile),
+  readDirectory: invoker(fs.readDirectory),
+  beginEnumerate: invoker(fs.beginEnumerate),
+  continueEnumerate: invoker(fs.continueEnumerate),
+  closeEnumerate: invoker(fs.closeEnumerate),
+  writeFile: invoker(fs.writeFile),
+  createDirectory: invoker(fs.createDirectory),
+  remove: invoker(fs.remove),
+  move: invoker(fs.move),
+  snapshot: invoker(fs.snapshot),
+  watchSubscribe: invoker(fs.watchSubscribe),
+  watchUnsubscribe: invoker(fs.watchUnsubscribe),
+  dispose: invoker(fs.dispose),
+  onWatchMessage: (listener) => listen(FILE_SYSTEM_V2_EVENTS.watchMessage, listener),
 };
 
 // ── external (single OS-opened files) ───────────────────────────────
 
 const externalApi: DocBlocksHostExternalAPI = {
-  readText: (resourceId) =>
-    ipcRenderer.invoke('external:readText', resourceId) as Promise<string | null>,
-  readBinary: (resourceId) =>
-    ipcRenderer.invoke('external:readBinary', resourceId) as Promise<ArrayBuffer | null>,
-  writeText: (resourceId, content) => ipcRenderer.invoke('external:writeText', resourceId, content),
-  writeBinary: (resourceId, data) => ipcRenderer.invoke('external:writeBinary', resourceId, data),
-  commitText: (resourceId, content, expectedContent) =>
-    ipcRenderer.invoke('external:commitText', resourceId, content, expectedContent),
-  commitBinary: (resourceId, data, expectedVersion) =>
-    ipcRenderer.invoke('external:commitBinary', resourceId, data, expectedVersion),
-  readRelativeMedia: (resourceId, relativePath) =>
-    ipcRenderer.invoke(
-      'external:readRelativeMedia',
-      resourceId,
-      relativePath,
-    ) as Promise<ArrayBuffer | null>,
-  revoke: (resourceId) => ipcRenderer.invoke('external:revoke', resourceId),
+  readText: invoker(EXTERNAL_CHANNELS.readText),
+  readBinary: invoker(EXTERNAL_CHANNELS.readBinary),
+  writeText: invoker(EXTERNAL_CHANNELS.writeText),
+  writeBinary: invoker(EXTERNAL_CHANNELS.writeBinary),
+  commitText: invoker(EXTERNAL_CHANNELS.commitText),
+  commitBinary: invoker(EXTERNAL_CHANNELS.commitBinary),
+  readRelativeMedia: invoker(EXTERNAL_CHANNELS.readRelativeMedia),
+  revoke: invoker(EXTERNAL_CHANNELS.revoke),
 };
 
 // ── workspaces ──────────────────────────────────────────────────────
 
 const workspacesApi: DocBlocksHostWorkspacesAPI = {
-  list: () => ipcRenderer.invoke('workspaces:list') as Promise<ElectronWorkspaceInfo[]>,
-  listMissing: () => ipcRenderer.invoke('workspaces:listMissing') as Promise<string[]>,
-  getDefault: () => ipcRenderer.invoke('workspaces:getDefault') as Promise<ElectronWorkspaceInfo>,
-  pickFolder: () =>
-    ipcRenderer.invoke('workspaces:pickFolder') as Promise<ElectronWorkspaceInfo | null>,
-  register: (workspaceId) => ipcRenderer.invoke('workspaces:register', workspaceId),
-  unregister: (id) => ipcRenderer.invoke('workspaces:unregister', id),
+  list: invoker(WORKSPACES_CHANNELS.list),
+  listMissing: invoker(WORKSPACES_CHANNELS.listMissing),
+  getDefault: invoker(WORKSPACES_CHANNELS.getDefault),
+  pickFolder: invoker(WORKSPACES_CHANNELS.pickFolder),
+  register: invoker(WORKSPACES_CHANNELS.register),
+  unregister: invoker(WORKSPACES_CHANNELS.unregister),
 };
 
 // ── shell ───────────────────────────────────────────────────────────
 
 const shellApi: DocBlocksHostShellAPI = {
-  revealInFolder: (workspaceId, workspacePath) =>
-    ipcRenderer.invoke('shell:revealInFolder', workspaceId, workspacePath ?? ''),
-  openWorkspaceFolder: (workspaceId) =>
-    ipcRenderer.invoke('shell:openWorkspaceFolder', workspaceId),
-  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  revealInFolder: invoker(SHELL_CHANNELS.revealInFolder),
+  openWorkspaceFolder: invoker(SHELL_CHANNELS.openWorkspaceFolder),
+  openExternal: invoker(SHELL_CHANNELS.openExternal),
 };
 
 const clipboardApi: DocBlocksHostClipboardAPI = {
-  writeText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
-  writeWorkspacePath: (workspaceId, workspacePath) =>
-    ipcRenderer.invoke('clipboard:writeWorkspacePath', workspaceId, workspacePath),
+  writeText: invoker(CLIPBOARD_CHANNELS.writeText),
+  writeWorkspacePath: invoker(CLIPBOARD_CHANNELS.writeWorkspacePath),
 };
 
 // ── exports ─────────────────────────────────────────────────────────
 
 const exportApi: DocBlocksHostExportAPI = {
-  openSaved: (documentId, grantId) => ipcRenderer.invoke('exports:openSaved', documentId, grantId),
-  resolveTarget: (documentId, filename) =>
-    ipcRenderer.invoke('exports:resolveTarget', documentId, filename),
+  openSaved: invoker(EXPORTS_CHANNELS.openSaved),
+  resolveTarget: invoker(EXPORTS_CHANNELS.resolveTarget),
   pickTarget: (documentId, filename, currentGrantId) =>
-    ipcRenderer.invoke('exports:pickTarget', documentId, filename, currentGrantId ?? null),
-  save: (documentId, filename, grantId, data) =>
-    ipcRenderer.invoke('exports:save', documentId, filename, grantId, data),
-  beginSave: (documentId, filename, grantId, size) =>
-    ipcRenderer.invoke('exports:beginSave', documentId, filename, grantId, size),
-  writeChunk: (transferId, offset, data) =>
-    ipcRenderer.invoke('exports:writeChunk', transferId, offset, data),
-  finishSave: (transferId) => ipcRenderer.invoke('exports:finishSave', transferId),
-  closeTransfer: (transferId) => ipcRenderer.invoke('exports:closeTransfer', transferId),
+    ipcRenderer.invoke(
+      EXPORTS_CHANNELS.pickTarget.name,
+      documentId,
+      filename,
+      currentGrantId ?? null,
+    ),
+  save: invoker(EXPORTS_CHANNELS.save),
+  beginSave: invoker(EXPORTS_CHANNELS.beginSave),
+  writeChunk: invoker(EXPORTS_CHANNELS.writeChunk),
+  finishSave: invoker(EXPORTS_CHANNELS.finishSave),
+  closeTransfer: invoker(EXPORTS_CHANNELS.closeTransfer),
 };
 
 // ── ffmpeg ──────────────────────────────────────────────────────────
 
 const ffmpegApi: DocBlocksHostFfmpegAPI = {
-  available: () => ipcRenderer.invoke('ffmpeg:available'),
-  version: () => ipcRenderer.invoke('ffmpeg:version'),
+  available: invoker(FFMPEG_CHANNELS.available),
+  version: invoker(FFMPEG_CHANNELS.version),
 };
 
 // ── git ─────────────────────────────────────────────────────────────
@@ -242,30 +195,25 @@ function mintId(prefix: string): string {
 }
 
 const gitApi: DocBlocksHostGitAPI = {
-  capabilities: () => ipcRenderer.invoke('git:capabilities'),
-  detectRepo: (workspaceId) => ipcRenderer.invoke('git:detectRepo', workspaceId),
-  grantExpandedRepo: (workspaceId, opts) =>
-    ipcRenderer.invoke('git:grantExpandedRepo', workspaceId, opts),
-  init: (workspaceId) => ipcRenderer.invoke('git:init', workspaceId),
-  status: (repositoryId) => ipcRenderer.invoke('git:status', repositoryId),
-  stage: (repositoryId, paths) => ipcRenderer.invoke('git:stage', repositoryId, paths),
-  unstage: (repositoryId, paths) => ipcRenderer.invoke('git:unstage', repositoryId, paths),
-  discard: (repositoryId, paths) => ipcRenderer.invoke('git:discard', repositoryId, paths),
-  commit: (repositoryId, message, paths) =>
-    ipcRenderer.invoke('git:commit', repositoryId, message, paths),
-  push: (repositoryId, opts) => ipcRenderer.invoke('git:push', repositoryId, opts),
-  pull: (repositoryId) => ipcRenderer.invoke('git:pull', repositoryId),
-  fetch: (repositoryId) => ipcRenderer.invoke('git:fetch', repositoryId),
-  listBranches: (repositoryId) => ipcRenderer.invoke('git:listBranches', repositoryId),
-  createBranch: (repositoryId, name, opts) =>
-    ipcRenderer.invoke('git:createBranch', repositoryId, name, opts),
-  checkoutBranch: (repositoryId, name) =>
-    ipcRenderer.invoke('git:checkoutBranch', repositoryId, name),
-  log: (repositoryId, opts) => ipcRenderer.invoke('git:log', repositoryId, opts),
-  commitFiles: (repositoryId, sha) => ipcRenderer.invoke('git:commitFiles', repositoryId, sha),
-  readFileAtRevision: (repositoryId, p, revision) =>
-    ipcRenderer.invoke('git:readFileAtRevision', repositoryId, p, revision),
-  listRemotes: (repositoryId) => ipcRenderer.invoke('git:listRemotes', repositoryId),
+  capabilities: invoker(GIT_CHANNELS.capabilities),
+  detectRepo: invoker(GIT_CHANNELS.detectRepo),
+  grantExpandedRepo: invoker(GIT_CHANNELS.grantExpandedRepo),
+  init: invoker(GIT_CHANNELS.init),
+  status: invoker(GIT_CHANNELS.status),
+  stage: invoker(GIT_CHANNELS.stage),
+  unstage: invoker(GIT_CHANNELS.unstage),
+  discard: invoker(GIT_CHANNELS.discard),
+  commit: invoker(GIT_CHANNELS.commit),
+  push: invoker(GIT_CHANNELS.push),
+  pull: invoker(GIT_CHANNELS.pull),
+  fetch: invoker(GIT_CHANNELS.fetch),
+  listBranches: invoker(GIT_CHANNELS.listBranches),
+  createBranch: invoker(GIT_CHANNELS.createBranch),
+  checkoutBranch: invoker(GIT_CHANNELS.checkoutBranch),
+  log: invoker(GIT_CHANNELS.log),
+  commitFiles: invoker(GIT_CHANNELS.commitFiles),
+  readFileAtRevision: invoker(GIT_CHANNELS.readFileAtRevision),
+  listRemotes: invoker(GIT_CHANNELS.listRemotes),
   clone(url, onProgress) {
     const operationId = mintId('clone');
     const listener = (
@@ -276,20 +224,20 @@ const gitApi: DocBlocksHostGitAPI = {
         onProgress({ phase: payload.phase, percent: payload.percent, detail: payload.detail });
       }
     };
-    ipcRenderer.on('git:clone:progress', listener);
+    ipcRenderer.on(GIT_EVENTS.cloneProgress.name, listener);
     const result = (
-      ipcRenderer.invoke('git:clone', url, operationId) as Promise<
+      ipcRenderer.invoke(GIT_CHANNELS.clone.name, url, operationId) as Promise<
         GitResult<ElectronWorkspaceInfo | null>
       >
-    ).finally(() => ipcRenderer.removeListener('git:clone:progress', listener));
+    ).finally(() => ipcRenderer.removeListener(GIT_EVENTS.cloneProgress.name, listener));
     return {
       result,
       cancel: () => {
-        ipcRenderer.invoke('git:clone:cancel', operationId).catch(() => undefined);
+        ipcRenderer.invoke(GIT_CHANNELS.cloneCancel.name, operationId).catch(() => undefined);
       },
     };
   },
-  createPullRequest: (repositoryId) => ipcRenderer.invoke('git:createPullRequest', repositoryId),
+  createPullRequest: invoker(GIT_CHANNELS.createPullRequest),
   onStatusChanged(repositoryId, listener) {
     const subscriptionId = mintId('git-status');
     const fn = (
@@ -298,12 +246,14 @@ const gitApi: DocBlocksHostGitAPI = {
     ) => {
       if (payload.subscriptionId === subscriptionId) listener(payload.status);
     };
-    ipcRenderer.on('git:status:event', fn);
-    ipcRenderer.invoke('git:status:subscribe', repositoryId, subscriptionId).catch(() => undefined);
+    ipcRenderer.on(GIT_EVENTS.status.name, fn);
+    ipcRenderer
+      .invoke(GIT_CHANNELS.statusSubscribe.name, repositoryId, subscriptionId)
+      .catch(() => undefined);
     return () => {
-      ipcRenderer.removeListener('git:status:event', fn);
+      ipcRenderer.removeListener(GIT_EVENTS.status.name, fn);
       ipcRenderer
-        .invoke('git:status:unsubscribe', repositoryId, subscriptionId)
+        .invoke(GIT_CHANNELS.statusUnsubscribe.name, repositoryId, subscriptionId)
         .catch(() => undefined);
     };
   },
@@ -312,13 +262,13 @@ const gitApi: DocBlocksHostGitAPI = {
 // ── updater ─────────────────────────────────────────────────────────
 
 const updaterApi: DocBlocksHostUpdaterAPI = {
-  checkForUpdates: () => ipcRenderer.invoke('updater:checkForUpdates'),
-  getVersion: () => ipcRenderer.invoke('updater:getVersion'),
-  quitAndInstall: () => ipcRenderer.invoke('updater:quitAndInstall'),
+  checkForUpdates: invoker(UPDATER_CHANNELS.checkForUpdates),
+  getVersion: invoker(UPDATER_CHANNELS.getVersion),
+  quitAndInstall: invoker(UPDATER_CHANNELS.quitAndInstall),
   onStatus(listener) {
     const fn = (_event: Electron.IpcRendererEvent, status: UpdaterStatus) => listener(status);
-    ipcRenderer.on('updater:status', fn);
-    return () => ipcRenderer.removeListener('updater:status', fn);
+    ipcRenderer.on(UPDATER_EVENTS.status.name, fn);
+    return () => ipcRenderer.removeListener(UPDATER_EVENTS.status.name, fn);
   },
 };
 
@@ -355,7 +305,11 @@ function parseFactCheckResult(value: unknown): AiResult<AiFactCheck> {
  * catalogs, chat and tool turns, each answer parsed before the page sees it
  * and each stream's id minted here, then scoped by main to this renderer.
  */
-const kitAi = createAiHostBridge({ ipcRenderer, channelPrefix: 'ai', appName: 'DocBlocks' });
+const kitAi = createAiHostBridge({
+  ipcRenderer,
+  channelPrefix: AI_KIT_CHANNEL_PREFIX,
+  appName: 'DocBlocks',
+});
 
 /**
  * DocBlocks' namespace over the kit's. Its port has the same shapes; its
@@ -367,10 +321,10 @@ const aiApi = {
   async checkFacts(value) {
     const request = parseAiFactCheckRequest(value);
     if (!request) return { ok: false, error: aiFailure('That text is too long to check.') };
-    return parseFactCheckResult(await ipcRenderer.invoke('ai:checkFacts', request));
+    return parseFactCheckResult(await ipcRenderer.invoke(AI_CHANNELS.checkFacts.name, request));
   },
   async deviceFit() {
-    const fit = parseAiDeviceFit(await ipcRenderer.invoke('ai:deviceFit'));
+    const fit = parseAiDeviceFit(await ipcRenderer.invoke(AI_CHANNELS.deviceFit.name));
     if (!fit) throw new Error('Invalid AI device fit');
     return fit;
   },
@@ -385,12 +339,12 @@ const cancelCloseListeners = new Set<(requestId: string) => void>();
 const resumeListeners = new Set<() => void>();
 
 // The computer woke or was unlocked: whatever a sync client did meanwhile was not watched.
-ipcRenderer.on('lifecycle:resume', () => {
+ipcRenderer.on(LIFECYCLE_EVENTS.resume.name, () => {
   for (const listener of [...resumeListeners]) listener();
 });
 
 ipcRenderer.on(
-  'lifecycle:prepare-close',
+  LIFECYCLE_EVENTS.prepareClose.name,
   async (_event: Electron.IpcRendererEvent, request: HostPrepareCloseRequest) => {
     let result: HostPrepareCloseResult;
     if (!prepareCloseListener) {
@@ -410,20 +364,23 @@ ipcRenderer.on(
         };
       }
     }
-    ipcRenderer.send('lifecycle:prepare-close-result', {
+    ipcRenderer.send(LIFECYCLE_EVENTS.prepareCloseResult.name, {
       requestId: request.requestId,
       result,
     });
   },
 );
 
-ipcRenderer.on('lifecycle:cancel-close', (_event: Electron.IpcRendererEvent, requestId: string) => {
-  for (const listener of [...cancelCloseListeners]) listener(requestId);
-});
+ipcRenderer.on(
+  LIFECYCLE_EVENTS.cancelClose.name,
+  (_event: Electron.IpcRendererEvent, requestId: string) => {
+    for (const listener of [...cancelCloseListeners]) listener(requestId);
+  },
+);
 
 const lifecycleApi: DocBlocksHostLifecycleAPI = {
   requestWindowClose() {
-    ipcRenderer.send('lifecycle:request-window-close');
+    ipcRenderer.send(LIFECYCLE_EVENTS.requestWindowClose.name);
   },
   onPrepareClose(listener) {
     prepareCloseListener = listener;
@@ -445,8 +402,8 @@ const lifecycleApi: DocBlocksHostLifecycleAPI = {
 
 function onMenuCommand(listener: (cmd: MenuCommand) => void): () => void {
   const fn = (_event: Electron.IpcRendererEvent, cmd: MenuCommand) => listener(cmd);
-  ipcRenderer.on('menu:command', fn);
-  return () => ipcRenderer.removeListener('menu:command', fn);
+  ipcRenderer.on(MENU_EVENTS.command.name, fn);
+  return () => ipcRenderer.removeListener(MENU_EVENTS.command.name, fn);
 }
 
 function onOpenRequest(listener: (request: OpenRequest) => void): () => void {
@@ -458,7 +415,7 @@ const menuApi: DocBlocksHostMenuAPI = {
     // Send plain, structured-cloneable records. The main process re-validates
     // the payload before building any menu item — nothing here is trusted.
     ipcRenderer.send(
-      'menu:setPinnedDocuments',
+      MENU_EVENTS.setPinnedDocuments.name,
       documents.map((document) => ({
         workspaceId: document.workspaceId,
         workspaceName: document.workspaceName,
@@ -466,8 +423,8 @@ const menuApi: DocBlocksHostMenuAPI = {
       })),
     );
   },
-  getTrayEnabled: () => ipcRenderer.invoke('tray:getEnabled'),
-  setTrayEnabled: (enabled) => ipcRenderer.invoke('tray:setEnabled', enabled),
+  getTrayEnabled: invoker(TRAY_CHANNELS.getEnabled),
+  setTrayEnabled: invoker(TRAY_CHANNELS.setEnabled),
 };
 
 // ── env ─────────────────────────────────────────────────────────────
@@ -489,7 +446,6 @@ const env: HostEnvironment = {
 
 const host: DocBlocksHostAPI = {
   env,
-  fs: fsApi,
   fsV2: fsV2Api,
   external: externalApi,
   workspaces: workspacesApi,
@@ -512,6 +468,11 @@ const host: DocBlocksHostAPI = {
     ? { embeddings: createEmbeddingsApi(ipcRenderer) }
     : {}),
   notifications: createNotificationsApi(ipcRenderer),
+  // Fire-and-forget into main's log file; main re-parses and rate-limits.
+  diagnostics: {
+    log: (entry) => notify(DIAGNOSTICS_EVENTS.log, entry),
+    revealLogs: invoker(DIAGNOSTICS_CHANNELS.revealLogs),
+  },
   onMenuCommand,
   onOpenRequest,
 };

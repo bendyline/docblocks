@@ -111,6 +111,8 @@ async function readProviderDirectory(
 ): Promise<FileSystemEntry[]> {
   const canonical = parseWorkspacePath(path);
   const readOnce = async (): Promise<FileSystemEntry[]> => {
+    // FileExplorer is published: it still lists a provider written against
+    // the text interface alone. Every built-in provider takes the v2 path.
     const providerV2 = getFileSystemProviderV2(provider);
     if (!providerV2) return provider.readDirectory(path);
     const entries = await providerV2.readDirectory(canonical);

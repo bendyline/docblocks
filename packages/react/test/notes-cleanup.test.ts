@@ -9,7 +9,7 @@ import {
   cleanSpokenText,
   cleanUpNotes,
   cleanUpNotesQuickly,
-} from '../src/Speech/notes-cleanup.js';
+} from '@bendyline/docblocks-engine/ai/notes-cleanup';
 
 describe('Clean up notes: the quick pass', () => {
   it('takes out fillers, stutters and words or phrases said twice', () => {

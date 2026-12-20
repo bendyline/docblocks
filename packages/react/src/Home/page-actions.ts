@@ -40,12 +40,7 @@ import {
   type KindFolder,
   type TasksFolder,
 } from '@bendyline/docblocks/folders';
-import {
-  localTimeOf,
-  parseCapture,
-  type DueValue,
-  type LocalDate,
-} from '@bendyline/docblocks/properties';
+import { localTimeOf, parseCapture, type LocalDate } from '@bendyline/docblocks/properties';
 import {
   completeTask,
   createTask,
@@ -55,6 +50,7 @@ import {
   type TaskGateway,
 } from '../Tasks/task-operations.js';
 import { voiceNoteFileStem, voiceNoteMarkdown } from '@bendyline/docblocks/voice-notes';
+import type { DescribedTask } from '@bendyline/docblocks-engine/ai/page-writes';
 import type { TaskItem } from '../Tasks/task-model.js';
 import { attachmentFileName, attachmentReference, type AttachmentFile } from './attachments.js';
 
@@ -87,14 +83,7 @@ export interface PageActionHost {
   readonly keepVersion?: (path: WorkspacePath, source: string) => Promise<void>;
 }
 
-/** A task described field by field, as Ask proposes one. */
-export interface DescribedTask {
-  readonly linkedDocument?: string;
-  readonly title: string;
-  readonly due?: DueValue;
-  readonly category?: string;
-  readonly notes?: string;
-}
+export type { DescribedTask };
 
 /** A finished recording, ready to become a voice note. */
 export interface VoiceNoteAudio {

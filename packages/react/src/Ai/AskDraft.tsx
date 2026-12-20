@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { AiFactCheck, DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
-import { asksForStory, factCheckRequest } from './ai-knowledge.js';
+import { asksForStory, factCheckRequest } from '@bendyline/docblocks-engine/ai/ai-knowledge';
 import { AiFactsIndicator } from './AiKnowledgeIndicator.js';
-import type { AskTurn } from './workspace-ask.js';
-import { editable, validDraft, type Draft, type DraftRevision } from './ask-draft.js';
+import type { AskTurn } from '@bendyline/docblocks-engine/ai/workspace-ask';
+import {
+  editable,
+  validDraft,
+  type Draft,
+  type DraftRevision,
+} from '@bendyline/docblocks-engine/ai/ask-draft';
 
 export interface DraftReview {
   ai: Pick<DocBlocksHostAiAPI, 'checkFacts'>;

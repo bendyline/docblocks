@@ -134,6 +134,11 @@
       "types": "./dist/host/mobile.d.ts",
       "import": "./dist/host/mobile.js",
       "default": "./dist/host/mobile.js"
+    },
+    "./host/ipc": {
+      "types": "./dist/host/ipc.d.ts",
+      "import": "./dist/host/ipc.js",
+      "default": "./dist/host/ipc.js"
     }
   },
   "scripts": {

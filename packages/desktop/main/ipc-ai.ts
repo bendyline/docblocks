@@ -17,11 +17,12 @@ import {
   parseAiFactCheckRequest,
   parseAiImagePreferencesPatch,
   parseAiImageRequest,
+  reportDiagnostic,
 } from '@bendyline/docblocks/host';
 import type { AiImageEvent, AiImageInstallEvent } from '@bendyline/docblocks/host';
 import { registerAiHostIpc, type IpcMainLike } from '@bendyline/gezel-app-kit/electron-main';
 
-import { assertTrustedIpcSender, registerTrustedIpcHandler } from './ipc-authority.js';
+import { assertTrustedIpcSender, handleTrustedChannel } from './ipc-authority.js';
 import { OwnerOnlyFileCredentialStore } from './ai/ai-credentials.js';
 import { refusedRequest } from './ai/ai-errors.js';
 import { createDocBlocksAiHost, type DocBlocksAiHost } from './ai/ai-host.js';
@@ -35,6 +36,7 @@ import { resolveGezelNativeHost } from './ai/gezel-native-host.js';
 import { imageGraphicsDriverBlock } from './ai/graphics-driver.js';
 import { ImagePreferenceStore } from './ai/image-preferences.js';
 import { readSettings, updateSettings } from './settings.js';
+import { AI_CHANNELS, AI_EVENTS, AI_KIT_CHANNEL_PREFIX } from '@bendyline/docblocks/host/ipc';
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 
@@ -114,20 +116,20 @@ export function registerAiIpc(host: DocBlocksAiHost, images: AiImageService | nu
     ipcMain: ipcMain as unknown as IpcMainLike,
     isTrustedSender,
     renderers: () => BrowserWindow.getAllWindows().map((win) => win.webContents),
-    channelPrefix: 'ai',
+    channelPrefix: AI_KIT_CHANNEL_PREFIX,
     // A request the page built wrong: log its shape (never its text) and say
     // so in DocBlocks' words.
     onRefused(kind, value) {
       const refusal = refusedRequest(kind, value);
-      console.warn(refusal.log);
+      reportDiagnostic('warn', 'ai.ipc', refusal.log);
       return refusal.error;
     },
   });
 
   // Provider-free: asked while AI is off.
-  registerTrustedIpcHandler('ai:deviceFit', 0, () => host.deviceFit());
+  handleTrustedChannel(AI_CHANNELS.deviceFit, () => host.deviceFit());
   // Mechanical and provider-free: it works whatever the connection state.
-  registerTrustedIpcHandler('ai:checkFacts', 1, (_event, value: unknown) => {
+  handleTrustedChannel(AI_CHANNELS.checkFacts, (_event, value: unknown) => {
     const request = parseAiFactCheckRequest(value);
     if (!request) throw new Error('Invalid fact check request');
     return { ok: true, value: checkFacts(request) };
@@ -175,31 +177,31 @@ export function registerAiIpc(host: DocBlocksAiHost, images: AiImageService | nu
   function registerImageIpc(images: AiImageService): void {
     images.onAccess((access) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.isDestroyed()) win.webContents.send('ai:images:access', access);
+        if (!win.webContents.isDestroyed())
+          win.webContents.send(AI_EVENTS.imagesAccess.name, access);
       }
     });
-    registerTrustedIpcHandler('ai:images:access', 0, () => images.access());
-    registerTrustedIpcHandler('ai:images:requestAccess', 0, () => images.requestAccess());
-    registerTrustedIpcHandler('ai:images:models', 0, () => images.models());
-    registerTrustedIpcHandler('ai:images:styles', 0, () => images.styles());
-    registerTrustedIpcHandler('ai:images:removeStyle', 1, (_event, value: unknown) => {
+    handleTrustedChannel(AI_CHANNELS.imagesAccess, () => images.access());
+    handleTrustedChannel(AI_CHANNELS.imagesRequestAccess, () => images.requestAccess());
+    handleTrustedChannel(AI_CHANNELS.imagesModels, () => images.models());
+    handleTrustedChannel(AI_CHANNELS.imagesStyles, () => images.styles());
+    handleTrustedChannel(AI_CHANNELS.imagesRemoveStyle, (_event, value: unknown) => {
       if (!isAiImageModelId(value)) throw new Error('Invalid image style id');
       return images.removeStyle(value);
     });
-    registerTrustedIpcHandler('ai:images:remove', 1, (_event, value: unknown) => {
+    handleTrustedChannel(AI_CHANNELS.imagesRemove, (_event, value: unknown) => {
       if (!isAiImageModelId(value)) throw new Error('Invalid image model id');
       return images.removeModel(value);
     });
-    registerTrustedIpcHandler('ai:images:getPreferences', 0, () => images.getPreferences());
-    registerTrustedIpcHandler('ai:images:setPreferences', 1, (_event, value: unknown) => {
+    handleTrustedChannel(AI_CHANNELS.imagesGetPreferences, () => images.getPreferences());
+    handleTrustedChannel(AI_CHANNELS.imagesSetPreferences, (_event, value: unknown) => {
       const patch = parseAiImagePreferencesPatch(value);
       if (!patch) throw new Error('Invalid image preferences');
       return images.setPreferences(patch);
     });
 
-    registerTrustedIpcHandler(
-      'ai:images:generate:start',
-      2,
+    handleTrustedChannel(
+      AI_CHANNELS.imagesGenerateStart,
       (event, requestIdValue: unknown, requestValue: unknown): void => {
         const requestId = parseRequestId(requestIdValue);
         const request = parseAiImageRequest(requestValue);
@@ -211,12 +213,12 @@ export function registerAiIpc(host: DocBlocksAiHost, images: AiImageService | nu
         images.startGenerate(streamKey(ownerId, requestId), request, (imageEvent: AiImageEvent) => {
           if (imageEvent.kind !== 'progress') renderOwners.get(ownerId)?.delete(requestId);
           if (!sender.isDestroyed()) {
-            sender.send('ai:images:generate:event', { requestId, event: imageEvent });
+            sender.send(AI_EVENTS.imagesGenerate.name, { requestId, event: imageEvent });
           }
         });
       },
     );
-    registerTrustedIpcHandler('ai:images:generate:cancel', 1, (event, requestIdValue: unknown) => {
+    handleTrustedChannel(AI_CHANNELS.imagesGenerateCancel, (event, requestIdValue: unknown) => {
       const requestId = parseRequestId(requestIdValue);
       const ownerId = event.sender.id;
       if (renderOwners.get(ownerId)?.has(requestId)) {
@@ -224,9 +226,8 @@ export function registerAiIpc(host: DocBlocksAiHost, images: AiImageService | nu
       }
     });
 
-    registerTrustedIpcHandler(
-      'ai:images:install:start',
-      2,
+    handleTrustedChannel(
+      AI_CHANNELS.imagesInstallStart,
       (event, requestIdValue: unknown, modelIdValue: unknown): void => {
         const requestId = parseRequestId(requestIdValue);
         if (!isAiImageModelId(modelIdValue)) throw new Error('Invalid image model id');
@@ -242,22 +243,21 @@ export function registerAiIpc(host: DocBlocksAiHost, images: AiImageService | nu
               imageInstallOwners.get(ownerId)?.delete(requestId);
             }
             if (!sender.isDestroyed()) {
-              sender.send('ai:images:install:event', { requestId, event: installEvent });
+              sender.send(AI_EVENTS.imagesInstall.name, { requestId, event: installEvent });
             }
           },
         );
       },
     );
-    registerTrustedIpcHandler('ai:images:install:cancel', 1, (event, requestIdValue: unknown) => {
+    handleTrustedChannel(AI_CHANNELS.imagesInstallCancel, (event, requestIdValue: unknown) => {
       const requestId = parseRequestId(requestIdValue);
       const ownerId = event.sender.id;
       if (imageInstallOwners.get(ownerId)?.has(requestId)) {
         images.cancelInstall(streamKey(ownerId, requestId));
       }
     });
-    registerTrustedIpcHandler(
-      'ai:images:install-style:start',
-      2,
+    handleTrustedChannel(
+      AI_CHANNELS.imagesInstallStyleStart,
       (event, requestIdValue: unknown, styleIdValue: unknown): void => {
         const requestId = parseRequestId(requestIdValue);
         if (!isAiImageModelId(styleIdValue)) throw new Error('Invalid image style id');
@@ -270,21 +270,17 @@ export function registerAiIpc(host: DocBlocksAiHost, images: AiImageService | nu
             imageInstallOwners.get(ownerId)?.delete(requestId);
           }
           if (!sender.isDestroyed()) {
-            sender.send('ai:images:install-style:event', { requestId, event: installEvent });
+            sender.send(AI_EVENTS.imagesInstallStyle.name, { requestId, event: installEvent });
           }
         });
       },
     );
-    registerTrustedIpcHandler(
-      'ai:images:install-style:cancel',
-      1,
-      (event, requestIdValue: unknown) => {
-        const requestId = parseRequestId(requestIdValue);
-        const ownerId = event.sender.id;
-        if (imageInstallOwners.get(ownerId)?.has(requestId)) {
-          images.cancelInstall(streamKey(ownerId, requestId));
-        }
-      },
-    );
+    handleTrustedChannel(AI_CHANNELS.imagesInstallStyleCancel, (event, requestIdValue: unknown) => {
+      const requestId = parseRequestId(requestIdValue);
+      const ownerId = event.sender.id;
+      if (imageInstallOwners.get(ownerId)?.has(requestId)) {
+        images.cancelInstall(streamKey(ownerId, requestId));
+      }
+    });
   }
 }

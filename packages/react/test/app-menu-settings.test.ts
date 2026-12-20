@@ -168,7 +168,6 @@ describe('AppMenu settings', () => {
         appVersion: '0.0.0-test',
         isDev: true,
       },
-      fs: {},
     };
     const container = document.createElement('div');
     document.body.append(container);

@@ -17,17 +17,21 @@ import type {
 } from '@bendyline/docblocks/host';
 
 import { AiTableAnalysisDialog } from '../src/Ai/AiTableAnalysis.js';
-import type { CompiledChart } from '../src/Ai/chart-compile.js';
-import { enumerateCharts, seriesCandidate } from '../src/Ai/chart-candidates.js';
-import { chartMenu, describeRecipe } from '../src/Ai/chart-plan.js';
-import { headerUnit, profileTable } from '../src/Ai/chart-profile.js';
-import { namedColumns, requestCharts, requestMenu } from '../src/Ai/chart-request.js';
+import type { CompiledChart } from '@bendyline/docblocks-engine/ai/chart-compile';
+import { enumerateCharts, seriesCandidate } from '@bendyline/docblocks-engine/ai/chart-candidates';
+import { chartMenu, describeRecipe } from '@bendyline/docblocks-engine/ai/chart-plan';
+import { headerUnit, profileTable } from '@bendyline/docblocks-engine/ai/chart-profile';
+import {
+  namedColumns,
+  requestCharts,
+  requestMenu,
+} from '@bendyline/docblocks-engine/ai/chart-request';
 import {
   findDataSources,
   locateTableAtOffset,
   locateTableByCells,
   type TableDataSource,
-} from '../src/Ai/chart-sources.js';
+} from '@bendyline/docblocks-engine/ai/chart-sources';
 import {
   checkFinding,
   columnSummaries,
@@ -36,7 +40,7 @@ import {
   parseFindings,
   withoutNames,
   tableNames,
-} from '../src/Ai/table-findings.js';
+} from '@bendyline/docblocks-engine/ai/table-findings';
 import {
   contextMenuOnTable,
   locateContextMenuTable,

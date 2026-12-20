@@ -17,7 +17,6 @@ const VALID_ENV = Object.freeze({
 function electronHost(): Record<string, unknown> {
   return {
     env: { ...VALID_ENV },
-    fs: { readFile: () => undefined },
     fsV2: { open: () => undefined },
     external: { readText: () => undefined, readRelativeMedia: () => undefined },
     workspaces: {
