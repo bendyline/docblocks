@@ -4,13 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   admitAttempt,
-  recordNetworkChange,
+  recordInterruption,
   type AttemptInfo,
 } from '../../../e2e/helpers/network-change-retry.js';
 
 /**
- * Local E2E runs retry a test once, and only when a network change broke the
- * attempt before. The gate is the part that keeps every other failure on its
+ * Local E2E runs retry a test once, and only when a network change or a sleep
+ * broke the attempt before. The gate is the part that keeps every other failure on its
  * first run, so a record must earn exactly one retry of exactly one test.
  */
 describe('E2E network-change retry gate', () => {
@@ -40,28 +40,28 @@ describe('E2E network-change retry gate', () => {
   });
 
   it('runs a retry after a recorded network change, once', async () => {
-    await recordNetworkChange(attempt(0));
+    await recordInterruption(attempt(0));
     expect(await admitAttempt(attempt(1))).to.equal(undefined);
     // The record is spent: a further retry needs a network change of its own.
     expect(await admitAttempt(attempt(2))).to.contain('Retry #2 did not run');
   });
 
   it('lets each attempt that a network change broke earn the next', async () => {
-    await recordNetworkChange(attempt(0));
+    await recordInterruption(attempt(0));
     expect(await admitAttempt(attempt(1))).to.equal(undefined);
-    await recordNetworkChange(attempt(1));
+    await recordInterruption(attempt(1));
     expect(await admitAttempt(attempt(2))).to.equal(undefined);
   });
 
   it('drops a record an earlier run left behind when a test starts over', async () => {
     // A run whose final attempt hit a network change leaves its record unspent.
-    await recordNetworkChange(attempt(1));
+    await recordInterruption(attempt(1));
     expect(await admitAttempt(attempt(0))).to.equal(undefined);
     expect(await admitAttempt(attempt(1))).to.contain('Retry #1 did not run');
   });
 
   it('keeps records apart per test, repeats included', async () => {
-    await recordNetworkChange(attempt(0, 'a1b2c3d4-repeat1'));
+    await recordInterruption(attempt(0, 'a1b2c3d4-repeat1'));
     expect(await admitAttempt(attempt(1, 'a1b2c3d4'))).to.contain('did not run');
     expect(await admitAttempt(attempt(1, 'a1b2c3d4-repeat2'))).to.contain('did not run');
     expect(await admitAttempt(attempt(1, 'a1b2c3d4-repeat1'))).to.equal(undefined);

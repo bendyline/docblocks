@@ -61,7 +61,7 @@ squisq-custom-themes: ${writeCustomThemesToFrontmatter([BRAND])}
 
 Body copy rendered with the document-scoped brand.
 
-:::note
+:::notice
 This directive intentionally exercises fidelity diagnostics.
 :::
 `;

@@ -7,6 +7,8 @@ for (const [name, sample] of [
   ['Organize errands', 'Gather the library books'],
 ] as const) {
   test(`Welcome opens an editable example in one tap · ${name}`, async ({ page }, info) => {
+    // Room for the proofing engine's own minute below, on top of two page loads.
+    test.setTimeout(120_000);
     const engine = watchHarperEngine(page);
     await page.goto('/');
     const welcome = page.locator('.db-mobile-first-run:visible, .db-welcome-gateway:visible');
@@ -31,12 +33,15 @@ for (const [name, sample] of [
     // parallel WebKit load harper's engine can trap (an upstream defect, see
     // adaptive-proofing-tap.spec.ts) and then never finishes; that says nothing
     // about the starter, so this run skips the check and records why.
+    // The page and the worker each fetch both ~15 MB binaries first. That takes
+    // a second or two on a quiet machine, but 16 s has been seen on a busy one
+    // with nothing wrong, so allow the minute the other proofing specs do.
     await expect(async () => {
       if (engine.fatal()) return;
       await expect(page.locator('.squisq-proof-status')).toHaveText('✓ Proofing', {
         timeout: 1000,
       });
-    }).toPass({ timeout: 20000 });
+    }).toPass({ timeout: 60_000 });
     const crash = engine.fatal();
     if (crash) {
       info.annotations.push({

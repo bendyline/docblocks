@@ -23,8 +23,8 @@ import {
   type RuntimeError,
 } from './console-guard.js';
 import {
-  admitAttempt,
-  recordNetworkChange,
+  recordInterruption,
+  runAttempt,
   type NetworkChangeRetryOptions,
 } from './network-change-retry.js';
 
@@ -47,7 +47,7 @@ interface RuntimeErrorFixtures {
   runtimeErrorAllowances: AllowedRuntimeError[];
   /** Allow further runtime errors for the current test only. */
   allowRuntimeErrors: (...allowances: readonly AllowedRuntimeError[]) => void;
-  /** Auto fixture: refuses a retry that no network change earned. */
+  /** Auto fixture: refuses a retry that no network change or sleep earned. */
   networkChangeRetryGate: void;
   /** Auto fixture: installed for every test, asserted at teardown. */
   runtimeErrorGuard: void;
@@ -59,13 +59,9 @@ export const test = base.extend<RuntimeErrorFixtures & NetworkChangeRetryOptions
   // Declared before the guard so a refused retry stops before it opens a page.
   networkChangeRetryGate: [
     async ({ networkChangeRetriesOnly }, use, testInfo) => {
-      if (networkChangeRetriesOnly) {
-        const refusal = await admitAttempt(testInfo);
-        if (refusal !== undefined) throw new Error(refusal);
-      }
-      await use();
+      await runAttempt(networkChangeRetriesOnly, use, testInfo);
     },
-    { auto: true },
+    { auto: true, timeout: 0 },
   ],
 
   runtimeErrorAllowances: async ({ page: _page }, use) => {
@@ -96,14 +92,14 @@ export const test = base.extend<RuntimeErrorFixtures & NetworkChangeRetryOptions
         if (errors.length > 0) await attachRuntimeErrors(testInfo, errors);
         const networkChange = describeNetworkChange(errors);
         if (networkChange === undefined) return;
-        if (networkChangeRetriesOnly) await recordNetworkChange(testInfo);
+        if (networkChangeRetriesOnly) await recordInterruption(testInfo);
         throw new Error(networkChange);
       }
       const unexpected = unexpectedRuntimeErrors(readErrors(), runtimeErrorAllowances);
       if (unexpected.length === 0) return;
       await attachRuntimeErrors(testInfo, unexpected);
       if (networkChangeRetriesOnly && describeNetworkChange(unexpected) !== undefined) {
-        await recordNetworkChange(testInfo);
+        await recordInterruption(testInfo);
       }
       throw new Error(formatRuntimeErrors(unexpected));
     },

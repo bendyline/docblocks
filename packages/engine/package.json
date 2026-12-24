@@ -58,12 +58,12 @@
   },
   "dependencies": {
     "@bendyline/docblocks": "2.9.1",
-    "@bendyline/gezel-app-kit": "1.0.0",
-    "@bendyline/squisq": "2.15.0",
-    "@bendyline/squisq-formats": "2.9.0"
+    "@bendyline/gezel-app-kit": "1.0.1",
+    "@bendyline/squisq": "2.15.1",
+    "@bendyline/squisq-formats": "2.9.1"
   },
   "devDependencies": {
-    "@bendyline/squisq-editor-react": "2.15.0",
+    "@bendyline/squisq-editor-react": "2.15.1",
     "mocha": "11.3.0",
     "typescript": "5.9.3"
   }

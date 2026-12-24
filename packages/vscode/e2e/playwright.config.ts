@@ -11,8 +11,8 @@ export function createVscodeWebE2EConfig(
     globalSetup: path.resolve(__dirname, 'global-setup.ts'),
     fullyParallel: false,
     forbidOnly: isCI,
-    // Locally, one retry and only for a test a network change broke (see
-    // e2e/helpers/network-change-retry.ts). CI keeps its retries for any failure.
+    // Locally, one retry and only for a test a network change or a sleep broke
+    // (see e2e/helpers/network-change-retry.ts). CI keeps its retries for any failure.
     retries: isCI ? 2 : 1,
     workers: 1,
     reporter: isCI ? 'github' : [['list'], ['html', { open: 'never' }]],

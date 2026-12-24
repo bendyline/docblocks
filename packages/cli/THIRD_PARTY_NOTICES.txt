@@ -15,13 +15,13 @@ This notice is included in the published npm tarball. Transitive packages instal
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
 | @antfu/install-pkg | 2.1.0 | MIT | https://github.com/antfu-collective/install-pkg |
-| @bendyline/gezel-app-kit | 1.0.0 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/squisq | 2.15.0 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-cli | 2.9.49 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-formats | 2.9.0 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-graph | 2.13.1 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-react | 2.13.0 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-video | 2.4.38 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/gezel-app-kit | 1.0.1 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/squisq | 2.15.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-cli | 2.9.50 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-formats | 2.9.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-graph | 2.13.2 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-react | 2.13.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-video | 2.4.39 | MIT | https://github.com/bendyline/squisq |
 | @braintree/sanitize-url | 7.1.2 | MIT | https://github.com/braintree/sanitize-url |
 | @chevrotain/types | 11.1.2 | Apache-2.0 | https://github.com/Chevrotain/chevrotain |
 | @ffmpeg/ffmpeg | 0.12.15 | MIT | https://github.com/ffmpegwasm/ffmpeg.wasm |
@@ -117,7 +117,7 @@ This notice is included in the published npm tarball. Transitive packages instal
 | cose-base | 1.0.3 | MIT | https://github.com/iVis-at-Bilkent/cose-base |
 | cose-base | 2.2.0 | MIT | https://github.com/iVis-at-Bilkent/cose-base |
 | cross-spawn | 7.1.2 | MIT | git@github.com:moxystudio/node-cross-spawn |
-| cytoscape | 3.35.0 | MIT | https://github.com/cytoscape/cytoscape.js |
+| cytoscape | 3.35.1 | MIT | https://github.com/cytoscape/cytoscape.js |
 | cytoscape-cose-bilkent | 4.1.0 | MIT | https://github.com/cytoscape/cytoscape.js-cose-bilkent |
 | cytoscape-fcose | 2.2.0 | MIT | https://github.com/iVis-at-Bilkent/cytoscape.js-fcose |
 | d3 | 7.9.2 | ISC | https://github.com/d3/d3 |
@@ -171,7 +171,7 @@ This notice is included in the published npm tarball. Transitive packages instal
 | es-define-property | 1.0.1 | MIT | https://github.com/ljharb/es-define-property |
 | es-errors | 1.3.0 | MIT | https://github.com/ljharb/es-errors |
 | es-object-atoms | 1.1.2 | MIT | https://github.com/ljharb/es-object-atoms |
-| es-toolkit | 1.53.2 | MIT | https://github.com/toss/es-toolkit |
+| es-toolkit | 1.54.0 | MIT | https://github.com/toss/es-toolkit |
 | escape-html | 1.0.3 | MIT | https://github.com/component/escape-html |
 | escape-string-regexp | 5.0.0 | MIT | https://github.com/sindresorhus/escape-string-regexp |
 | etag | 1.8.1 | MIT | https://github.com/jshttp/etag |
@@ -410,7 +410,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/gezel-app-kit@1.0.0
+Components: @bendyline/gezel-app-kit@1.0.1
 Source files: node_modules/@bendyline/gezel-app-kit/LICENSE
 ==============================================================================
 MIT License
@@ -436,7 +436,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-cli@2.9.49, @bendyline/squisq-formats@2.9.0, @bendyline/squisq-graph@2.13.1, @bendyline/squisq-react@2.13.0, @bendyline/squisq-video@2.4.38, @bendyline/squisq@2.15.0
+Components: @bendyline/squisq-cli@2.9.50, @bendyline/squisq-formats@2.9.1, @bendyline/squisq-graph@2.13.2, @bendyline/squisq-react@2.13.1, @bendyline/squisq-video@2.4.39, @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq-cli/LICENSE, node_modules/@bendyline/squisq-formats/LICENSE, node_modules/@bendyline/squisq-graph/LICENSE, node_modules/@bendyline/squisq-react/LICENSE, node_modules/@bendyline/squisq-video/LICENSE, node_modules/@bendyline/squisq/LICENSE
 ==============================================================================
 MIT License
@@ -706,7 +706,7 @@ This software contains code derived from the Puppeteer project (https://github.c
 available under the Apache 2.0 license (https://github.com/puppeteer/puppeteer/blob/master/LICENSE).
 
 ==============================================================================
-Components: @bendyline/squisq-cli@2.9.49
+Components: @bendyline/squisq-cli@2.9.50
 Source files: node_modules/@bendyline/squisq-cli/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-cli
@@ -726,7 +726,7 @@ Copyright and complete license texts for these dependencies are included in
 their respective npm distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-cli@2.9.49
+Components: @bendyline/squisq-cli@2.9.50
 Source files: node_modules/@bendyline/squisq-cli/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-cli
@@ -794,7 +794,7 @@ COMPONENTS
 - decode-named-character-reference@1.3.0 (MIT); files: license
 - delaunator@5.1.0 (ISC); files: LICENSE
 - devlop@1.1.0 (MIT); files: license
-- dompurify@3.4.17 ((MPL-2.0 OR Apache-2.0)); files: LICENSE, LICENSE-MPL
+- dompurify@3.5.1 ((MPL-2.0 OR Apache-2.0)); files: LICENSE, LICENSE-MPL
 - entities@6.0.1 (BSD-2-Clause); files: LICENSE
 - es-toolkit@1.49.0 (MIT); files: LICENSE
 - escape-string-regexp@5.0.0 (MIT); files: license
@@ -2304,7 +2304,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-dompurify@3.4.17 - LICENSE
+dompurify@3.5.1 - LICENSE
 ==============================================================================
 
                                  Apache License
@@ -2510,7 +2510,7 @@ dompurify@3.4.17 - LICENSE
    limitations under the License.
 
 ==============================================================================
-dompurify@3.4.17 - LICENSE-MPL
+dompurify@3.5.1 - LICENSE-MPL
 ==============================================================================
 Mozilla Public License Version 2.0
 ==================================
@@ -6066,7 +6066,7 @@ The above copyright notice and this permission notice shall be included in all c
 **THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.**
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.9.0
+Components: @bendyline/squisq-formats@2.9.1
 Source files: node_modules/@bendyline/squisq-formats/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-formats
@@ -6092,7 +6092,7 @@ texts for these dependencies are included in their respective npm
 distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.9.0
+Components: @bendyline/squisq-formats@2.9.1
 Source files: node_modules/@bendyline/squisq-formats/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-formats
@@ -6835,7 +6835,7 @@ given a different name.
 $Id$
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.2
 Source files: node_modules/@bendyline/squisq-graph/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-graph
@@ -6853,7 +6853,7 @@ This package has no third-party runtime dependencies. The layout engine and its
 worker entry are Squisq-authored (MIT).
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.2
 Source files: node_modules/@bendyline/squisq-graph/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-graph
@@ -6865,7 +6865,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq-react@2.13.0
+Components: @bendyline/squisq-react@2.13.1
 Source files: node_modules/@bendyline/squisq-react/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-react
@@ -6890,7 +6890,7 @@ third-party license texts for the complete standalone bundle graph are shipped
 in THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq-react@2.13.0
+Components: @bendyline/squisq-react@2.13.1
 Source files: node_modules/@bendyline/squisq-react/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-react
@@ -6956,7 +6956,7 @@ COMPONENTS
 - decode-named-character-reference@1.3.0 (MIT); files: license
 - delaunator@5.1.0 (ISC); files: LICENSE
 - devlop@1.1.0 (MIT); files: license
-- dompurify@3.4.17 ((MPL-2.0 OR Apache-2.0)); files: LICENSE, LICENSE-MPL
+- dompurify@3.5.1 ((MPL-2.0 OR Apache-2.0)); files: LICENSE, LICENSE-MPL
 - entities@6.0.1 (BSD-2-Clause); files: LICENSE
 - es-toolkit@1.49.0 (MIT); files: LICENSE
 - escape-string-regexp@5.0.0 (MIT); files: license
@@ -8466,7 +8466,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-dompurify@3.4.17 - LICENSE
+dompurify@3.5.1 - LICENSE
 ==============================================================================
 
                                  Apache License
@@ -8672,7 +8672,7 @@ dompurify@3.4.17 - LICENSE
    limitations under the License.
 
 ==============================================================================
-dompurify@3.4.17 - LICENSE-MPL
+dompurify@3.5.1 - LICENSE-MPL
 ==============================================================================
 Mozilla Public License Version 2.0
 ==================================
@@ -11989,7 +11989,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-video@2.4.38
+Components: @bendyline/squisq-video@2.4.39
 Source files: node_modules/@bendyline/squisq-video/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-video
@@ -12014,7 +12014,7 @@ Copyright and complete license texts for the listed dependencies are included
 in their respective npm distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-video@2.4.38
+Components: @bendyline/squisq-video@2.4.39
 Source files: node_modules/@bendyline/squisq-video/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-video
@@ -12026,7 +12026,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq@2.15.0
+Components: @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq
@@ -12057,7 +12057,7 @@ third-party license texts for bundled code and data are shipped in
 THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq@2.15.0
+Components: @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq
@@ -13237,7 +13237,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: cytoscape@3.35.0
+Components: cytoscape@3.35.1
 Source files: node_modules/cytoscape/LICENSE
 ==============================================================================
 Copyright (c) 2016-2026, The Cytoscape Consortium.
@@ -13261,7 +13261,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: cytoscape@3.35.0
+Components: cytoscape@3.35.1
 Source files: node_modules/cytoscape/license-update.mjs
 ==============================================================================
 import fs from 'fs';
@@ -14362,7 +14362,7 @@ THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRE
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-Components: es-toolkit@1.53.2
+Components: es-toolkit@1.54.0
 Source files: node_modules/es-toolkit/LICENSE
 ==============================================================================
 MIT License
@@ -14388,7 +14388,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: es-toolkit@1.53.2
+Components: es-toolkit@1.54.0
 Source files: node_modules/es-toolkit/NOTICE
 ==============================================================================
 es-toolkit

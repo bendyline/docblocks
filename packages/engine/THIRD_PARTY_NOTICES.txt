@@ -14,10 +14,10 @@ This notice is included in the published npm tarball. Transitive packages instal
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
-| @bendyline/gezel-app-kit | 1.0.0 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/squisq | 2.15.0 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-formats | 2.9.0 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-graph | 2.13.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/gezel-app-kit | 1.0.1 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/squisq | 2.15.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-formats | 2.9.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-graph | 2.13.2 | MIT | https://github.com/bendyline/squisq |
 | @napi-rs/canvas | 0.1.100 | MIT | https://github.com/Brooooooklyn/canvas |
 | @napi-rs/canvas-android-arm64 | 0.1.100 | MIT | https://www.npmjs.com/package/@napi-rs/canvas-android-arm64 |
 | @napi-rs/canvas-darwin-arm64 | 0.1.100 | MIT | https://www.npmjs.com/package/@napi-rs/canvas-darwin-arm64 |
@@ -174,7 +174,7 @@ The following locked packages declare a license identifier but publish no packag
 | @pdf-lib/fontkit | 1.1.1 | MIT | https://github.com/Hopding/fontkit |
 
 ==============================================================================
-Components: @bendyline/gezel-app-kit@1.0.0
+Components: @bendyline/gezel-app-kit@1.0.1
 Source files: node_modules/@bendyline/gezel-app-kit/LICENSE
 ==============================================================================
 MIT License
@@ -200,7 +200,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.9.0, @bendyline/squisq-graph@2.13.1, @bendyline/squisq@2.15.0
+Components: @bendyline/squisq-formats@2.9.1, @bendyline/squisq-graph@2.13.2, @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq-formats/LICENSE, node_modules/@bendyline/squisq-graph/LICENSE, node_modules/@bendyline/squisq/LICENSE
 ==============================================================================
 MIT License
@@ -907,7 +907,7 @@ The above copyright notice and this permission notice shall be included in all c
 **THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.**
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.9.0
+Components: @bendyline/squisq-formats@2.9.1
 Source files: node_modules/@bendyline/squisq-formats/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-formats
@@ -933,7 +933,7 @@ texts for these dependencies are included in their respective npm
 distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.9.0
+Components: @bendyline/squisq-formats@2.9.1
 Source files: node_modules/@bendyline/squisq-formats/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-formats
@@ -1676,7 +1676,7 @@ given a different name.
 $Id$
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.2
 Source files: node_modules/@bendyline/squisq-graph/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-graph
@@ -1694,7 +1694,7 @@ This package has no third-party runtime dependencies. The layout engine and its
 worker entry are Squisq-authored (MIT).
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.2
 Source files: node_modules/@bendyline/squisq-graph/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-graph
@@ -1706,7 +1706,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq@2.15.0
+Components: @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq
@@ -1737,7 +1737,7 @@ third-party license texts for bundled code and data are shipped in
 THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq@2.15.0
+Components: @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq
