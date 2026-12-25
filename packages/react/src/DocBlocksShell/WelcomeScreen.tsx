@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { JobStarters, type StartWork } from '../components/JobStarters.js';
 import { CloseIcon } from '../icons.js';
 import { contentFromDataTransfer, type PastedContent } from './pasted-document.js';
 
@@ -7,7 +8,7 @@ import { contentFromDataTransfer, type PastedContent } from './pasted-document.j
  * shell in `packages/site/index.html` shows the same sentence, so the message
  * does not change when the app takes over.
  */
-export const WELCOME_HEADLINE = 'The Markdown editor that turns one file into anything.';
+export const WELCOME_HEADLINE = 'Turn notes into next steps.';
 
 /**
  * What a first-run screen greets the user with, unless the host has already
@@ -17,10 +18,10 @@ export const WELCOME_GREETING = 'Welcome to DocBlocks';
 
 /** What that means, for someone who has never heard of Markdown. */
 export const WELCOME_SUMMARY =
-  'Write the way you normally would, then share the same file as a PDF, a Word document, a slide deck, or a video.';
+  'Make a plan, a class handout or a checklist. Edit it here, share a PDF or present it as slides.';
 
 /** The trust line, kept apart so it can sit on its own line beneath the summary. */
-export const WELCOME_PRIVACY_NOTE = 'No account, and your documents stay on this device.';
+export const WELCOME_PRIVACY_NOTE = 'No account needed. You choose where to keep your files.';
 
 /**
  * Where the browser build sends visitors who want another DocBlocks app: the
@@ -48,6 +49,7 @@ function carriesSomething(event: DragEvent): boolean {
 
 export interface WelcomeScreenProps {
   /** Opens the New Document dialog. */
+  startWork?: StartWork;
   onCreateDocument: () => void;
   /** Shows the welcome document, already selected, in Write. */
   onTour: () => void;
@@ -77,12 +79,13 @@ export interface WelcomeScreenProps {
  * have, or read the welcome one -- instead of the full editor chrome. The
  * welcome document's editor mounts underneath (inert), so taking the tour is
  * instant. Bringing something is also a paste with nothing focused, or a drop
- * anywhere on the screen: the quickest way to see one's own words as slides.
+ * anywhere on the screen: the quickest way to begin writing.
  *
  * The class names predate this screen (it replaced a toast) and are what the
  * suites and the shell's other entry points look for.
  */
 export function WelcomeScreen({
+  startWork,
   onCreateDocument,
   onTour,
   onDismiss,
@@ -169,9 +172,10 @@ export function WelcomeScreen({
           <h1 id="db-welcome-gateway-title">{WELCOME_HEADLINE}</h1>
           <p>{WELCOME_SUMMARY}</p>
           <p className="db-welcome-gateway-note">{WELCOME_PRIVACY_NOTE}</p>
+          {startWork && <JobStarters {...startWork} />}
           <div className="db-welcome-gateway-actions">
             <button type="button" className="db-welcome-gateway-primary" onClick={onCreateDocument}>
-              Create a document
+              More templates
             </button>
             {onBringContent && (
               <button type="button" className="db-welcome-gateway-bring" onClick={onBringContent}>
@@ -203,6 +207,7 @@ export function WelcomeScreen({
 
 export interface CompactWelcomeScreenProps {
   /** Opens the New Document dialog. */
+  startWork?: StartWork;
   onCreateDocument: () => void;
   /** Shows the welcome document in the editor. */
   onTour: () => void;
@@ -221,6 +226,7 @@ export interface CompactWelcomeScreenProps {
  * the suites look for.
  */
 export function CompactWelcomeScreen({
+  startWork,
   onCreateDocument,
   onTour,
   onDismiss,
@@ -239,13 +245,14 @@ export function CompactWelcomeScreen({
         <CloseIcon />
       </button>
       <div className="db-mobile-first-run-body">
-        <p className="db-mobile-first-run-eyebrow">Local-first Markdown editor</p>
+        <p className="db-mobile-first-run-eyebrow">Turn notes into next steps.</p>
         <h1 id="db-mobile-first-run-title">{greeting}</h1>
         <p>{WELCOME_SUMMARY}</p>
         <p className="db-mobile-first-run-note">{WELCOME_PRIVACY_NOTE}</p>
+        {startWork && <JobStarters {...startWork} />}
         <div className="db-mobile-first-run-actions">
           <button type="button" onClick={onCreateDocument}>
-            Create a document
+            More templates
           </button>
           {onBringContent && (
             <button
@@ -253,7 +260,7 @@ export function CompactWelcomeScreen({
               className="db-mobile-first-run-secondary"
               onClick={onBringContent}
             >
-              {COMPACT_WELCOME_BRING_CONTENT_LABEL}
+              {startWork ? 'Paste text' : COMPACT_WELCOME_BRING_CONTENT_LABEL}
             </button>
           )}
           <button type="button" className="db-mobile-first-run-secondary" onClick={onTour}>
@@ -268,42 +275,36 @@ export function CompactWelcomeScreen({
 /**
  * One file becoming a PDF page, a slide, and a video frame, on a 9 s CSS
  * loop. Purely illustrative: the copy beside it says the same thing, so it is
- * hidden from assistive technology, and reduced motion shows the three
- * results side by side instead.
+ * hidden from assistive technology, and reduced motion holds on the page.
  */
 function WelcomeLoop() {
   return (
     <div className="db-welcome-loop" aria-hidden="true">
       <div className="db-welcome-loop-source">
-        <span className="db-welcome-loop-file">Lisbon.md</span>
-        <code>
-          <span className="db-welcome-loop-mark"># </span>Lisbon in three days
-          {'\n'}Trams, tiles, and pastries.
-          {'\n\n'}
-          <span className="db-welcome-loop-mark">## </span>Day one
-          {'\n'}
-          <span className="db-welcome-loop-mark">- </span>Ride Tram 28
-          {'\n'}
-          <span className="db-welcome-loop-mark">- </span>Sunset at Graça
-        </code>
+        <span className="db-welcome-loop-file">Science handout</span>
+        <p>
+          <strong>Where did the water go?</strong>
+        </p>
+        <p>A puddle formed after the rain. By lunch it was gone.</p>
+        <p>Draw the puddle in the morning and at lunchtime.</p>
       </div>
       <div className="db-welcome-loop-arrow">&rarr;</div>
       <div className="db-welcome-loop-stage">
         <div className="db-welcome-loop-frame db-welcome-loop-frame--page">
-          <strong>Lisbon in three days</strong>
-          <span>Trams, tiles, and pastries.</span>
-          <em>Day one</em>
-          <span>&bull; Ride Tram 28</span>
-          <span>&bull; Sunset at Graça</span>
+          <strong>Where did the water go?</strong>
+          <span>A puddle formed after the rain. By lunch it was gone.</span>
+          <em>Draw the puddle</em>
+          <span>&bull; In the morning</span>
+          <span>&bull; At lunchtime</span>
         </div>
         <div className="db-welcome-loop-frame db-welcome-loop-frame--slide">
-          <strong>Lisbon in three days</strong>
-          <span>Trams, tiles, and pastries.</span>
+          <strong>Where did the water go?</strong>
+          <span>A puddle formed after the rain. By lunch it was gone.</span>
         </div>
         <div className="db-welcome-loop-frame db-welcome-loop-frame--video">
-          <em>Day one</em>
-          <span>&bull; Ride Tram 28</span>
-          <span>&bull; Sunset at Graça</span>
+          <em>Draw the puddle</em>
+          <span>&bull; In the morning</span>
+          <span>&bull; At lunchtime</span>
           <i className="db-welcome-loop-play">&#9654;</i>
           <i className="db-welcome-loop-progress" />
         </div>

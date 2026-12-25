@@ -72,6 +72,7 @@ describe('open after export', () => {
           createElement(ExportToolbarControls, {
             selectedFile: '/report.md',
             trigger,
+            pdfWorkerSrc: 'test-worker.js',
             showVideoExport: false,
             destinationAdapter: adapter,
           }),
@@ -105,6 +106,23 @@ describe('open after export', () => {
     await act(async () => button('Save MD')!.click());
     await until(() => !document.querySelector('.db-export-dialog'));
     expect(calls).to.deep.equal(['save']);
+  });
+
+  it('sends the PDF to the native share sheet without writing or opening a file', async () => {
+    saveExportOptions({ ...DEFAULT_OPTIONS, format: 'pdf' });
+    adapter.shareBlob = async (blob, filename) => {
+      calls.push(filename + ' ' + blob.type);
+      return 'presented';
+    };
+    await mount();
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Export document"]')!.click(),
+    );
+    await until(() => !!button('Preview PDF'));
+    await act(async () => button('Preview PDF')!.click());
+    await act(async () => button('Share PDF')!.click());
+    await until(() => !document.querySelector('.db-export-dialog'));
+    expect(calls).to.deep.equal(['report.pdf application/pdf']);
   });
 
   it('opens exactly the successful save result after writing', async () => {

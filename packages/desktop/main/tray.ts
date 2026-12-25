@@ -19,11 +19,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parsePinnedMenuDocuments } from '@bendyline/docblocks/host';
 import type { HostPinnedDocument, MenuCommand } from '@bendyline/docblocks/host';
-import { assertTrustedIpcSender, registerTrustedIpcHandler } from './ipc-authority.js';
+import { assertTrustedIpcSender, handleTrustedChannel } from './ipc-authority.js';
 import { sendOpenRequest } from './open-requests.js';
 import { readSettings, updateSettings } from './settings.js';
 import { buildTrayMenuTemplate } from './tray-menu-template.js';
 import { showAndFocusWindow } from './window-activation.js';
+import { APP } from './app-identity.js';
+import { MENU_EVENTS, TRAY_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 export interface TrayWindowHost {
   /** The main window while it is alive, otherwise null. */
@@ -94,7 +96,7 @@ function flushDeferredActions(win: BrowserWindow): void {
 }
 
 function sendCommand(command: MenuCommand): void {
-  deliver((win) => win.webContents.send('menu:command', command));
+  deliver((win) => win.webContents.send(MENU_EVENTS.command.name, command));
 }
 
 function buildMenu(): Menu {
@@ -125,7 +127,7 @@ function showTray(): void {
   if (!image || image.isEmpty()) return; // no icon — don't create a broken tray
 
   tray = new Tray(image);
-  tray.setToolTip('DocBlocks');
+  tray.setToolTip(APP.productName);
   // Windows opens a notification-area menu on right-click only; a left click
   // conventionally brings the app forward. macOS and Linux open the menu.
   if (process.platform === 'win32') tray.on('click', () => deliver(() => undefined));
@@ -145,8 +147,8 @@ function hideTray(): void {
 export function registerTray(host: TrayWindowHost, enabled: boolean): void {
   windowHost = host;
 
-  ipcMain.removeAllListeners('menu:setPinnedDocuments');
-  ipcMain.on('menu:setPinnedDocuments', (event, payload: unknown) => {
+  ipcMain.removeAllListeners(MENU_EVENTS.setPinnedDocuments.name);
+  ipcMain.on(MENU_EVENTS.setPinnedDocuments.name, (event, payload: unknown) => {
     try {
       assertTrustedIpcSender(event);
     } catch {
@@ -158,14 +160,12 @@ export function registerTray(host: TrayWindowHost, enabled: boolean): void {
     if (win && event.sender === win.webContents) flushDeferredActions(win);
   });
 
-  registerTrustedIpcHandler(
-    'tray:getEnabled',
-    0,
+  handleTrustedChannel(
+    TRAY_CHANNELS.getEnabled,
     async (): Promise<boolean> => (await readSettings()).tray?.enabled === true,
   );
-  registerTrustedIpcHandler(
-    'tray:setEnabled',
-    1,
+  handleTrustedChannel(
+    TRAY_CHANNELS.setEnabled,
     async (_event, enabled: unknown): Promise<boolean> => {
       if (typeof enabled !== 'boolean') throw new Error('tray:setEnabled expects a boolean');
       await updateSettings((settings) => {
@@ -186,7 +186,7 @@ export function trayVisible(): boolean {
 }
 
 export function destroyTray(): void {
-  ipcMain.removeAllListeners('menu:setPinnedDocuments');
+  ipcMain.removeAllListeners(MENU_EVENTS.setPinnedDocuments.name);
   ipcMain.removeHandler('tray:getEnabled');
   ipcMain.removeHandler('tray:setEnabled');
   hideTray();

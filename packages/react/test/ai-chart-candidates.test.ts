@@ -15,13 +15,13 @@ import { fileURLToPath } from 'node:url';
 import { flattenBlocks, markdownToDoc } from '@bendyline/squisq/doc';
 import { csvDataReader } from '@bendyline/squisq-formats/data';
 import { extractPlainText, parseMarkdown, type MarkdownTable } from '@bendyline/squisq/markdown';
-import { profileTable, headerUnit } from '../src/Ai/chart-profile.js';
+import { profileTable, headerUnit } from '@bendyline/docblocks-engine/ai/chart-profile';
 import {
   chartSignature,
   enumerateCharts,
   signatureMatches,
   type ChartCandidate,
-} from '../src/Ai/chart-candidates.js';
+} from '@bendyline/docblocks-engine/ai/chart-candidates';
 
 const corpusDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

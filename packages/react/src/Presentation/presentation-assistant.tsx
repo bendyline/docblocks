@@ -27,7 +27,8 @@ export function createPresentationAssistant(ai: DocBlocksHostAiAPI): Summarizati
     },
     onReadinessChange: (listener) => ai.onStatus(() => listener()),
     suggestSlides: async (plan, { signal, onProgress, onBeat, skip }) => {
-      const { refinePresentationPlan } = await import('./presentation-ai.js');
+      const { refinePresentationPlan } =
+        await import('@bendyline/docblocks-engine/ai/presentation-ai');
       await refinePresentationPlan(ai, plan, {
         signal,
         onProgress,

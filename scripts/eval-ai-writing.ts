@@ -30,7 +30,7 @@ import path from 'node:path';
 
 import type { AiChatRequest } from '@bendyline/docblocks/host';
 
-import { buildDraftRequest } from '../packages/react/src/Ai/ai-assistant.js';
+import { buildDraftRequest } from '../packages/engine/src/ai/ai-assistant.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const fixtures = path.join(root, 'packages/bench/fixtures/ai-diagrams');

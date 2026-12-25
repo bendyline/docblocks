@@ -121,9 +121,10 @@ for (const { surface, source, fontDir } of SURFACE_STYLESHEETS) {
 }
 
 /**
- * The chrome's sans and metadata faces. These are not Squisq stacks, so they
- * are required explicitly: regenerating fonts.css upstream would otherwise
- * drop them from a surface silently, and the chrome would fall back per OS.
+ * The chrome's face, and Inconsolata for the Write-canvas font picker. These
+ * are not Squisq stacks, so they are required explicitly: regenerating
+ * fonts.css upstream would otherwise drop them from a surface silently, and
+ * they would fall back per OS.
  */
 const CHROME_FAMILIES = ['DocBlocks Fixed UI', 'Inconsolata'] as const;
 

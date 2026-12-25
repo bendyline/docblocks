@@ -12,7 +12,7 @@ import {
   createWorkspaceAskSession,
   type AskChat,
   type AskTurn,
-} from '../src/Ai/workspace-ask.js';
+} from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 const passage = {
   uri: 'knowledge://local/ws-1/garden/roses.md#line=3-9',
@@ -166,6 +166,17 @@ describe('Ask', () => {
     expect(checks[0]).to.deep.include({ citations: true, evidence: [passage.text] });
     expect(session.getSnapshot().generation).to.equal(null);
     expect(notified).to.be.greaterThan(2);
+  });
+
+  it('does not fact-check a story it was asked to write, even from the notes', async () => {
+    const { ai, checks } = fakeAi();
+    const session = createWorkspaceAskSession();
+    session.configure({ ai, findPassages: async () => [passage] });
+    await session.ask('Write a bedtime story about the aphids in the rose bed');
+    const [answered] = session.getSnapshot().turns;
+    expect(answered).to.deep.include({ status: 'done', facts: null });
+    expect(answered?.knowledge?.outcome).to.equal('used');
+    expect(checks).to.have.length(0);
   });
 
   it('chats with the model when no note matches, and checks nothing it did not source', async () => {

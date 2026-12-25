@@ -40,6 +40,7 @@ import {
   MessageSquarePlus,
   MessagesSquare,
   Mic,
+  MicVocal,
   NotebookPen,
   PanelLeft,
   Paperclip,
@@ -290,6 +291,11 @@ export function DictateIcon() {
 /** Home's modules: features that are off until the person adds them. */
 export function AiIcon() {
   return <ShellIcon icon={Sparkles} />;
+}
+
+/** A voice note: a recording that becomes a document. */
+export function VoiceNoteIcon() {
+  return <ShellIcon icon={MicVocal} />;
 }
 
 export function NarrationIcon() {

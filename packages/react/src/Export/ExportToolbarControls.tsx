@@ -11,6 +11,7 @@ import {
   lazy,
   Suspense,
   useState,
+  useImperativeHandle,
   useCallback,
   useEffect,
   useRef,
@@ -44,6 +45,7 @@ import {
 import type { ExportBlobSaver, ExportConverterOverrides } from './run-export.js';
 import { browserSaveMode, saveActionLabel } from './browser-save.js';
 import { buildExportFilename } from './export-filename.js';
+import { exportHeading } from './export-heading.js';
 import { hostErrorDetail } from './host-error.js';
 import { PdfReplacementsError, PresentationInvalidError } from './export-errors.js';
 import { createImageSaveOutput } from './image-save.js';
@@ -70,6 +72,8 @@ function loadRunExportModule(): Promise<typeof import('./run-export.js')> {
 }
 
 export interface ExportToolbarControlsProps {
+  pdfWorkerSrc?: string | undefined;
+  pdfShortcut?: React.Ref<() => void>;
   /** Currently selected file path — used to derive the download filename. */
   selectedFile: string | null;
   /** Media container for resolving images during export. */
@@ -171,9 +175,19 @@ function SharedModeInitializer({ mode }: { mode: SharedDocumentMode }) {
 
   useEffect(() => {
     if (appliedRef.current) return;
-    appliedRef.current = true;
-    setSelectedDisplayMode(SHARED_USE_MODES[mode]);
-    setActiveView('preview');
+    // The preview provider clears any previous selection in its own
+    // mount effect. Apply the link once that reset has run, including on
+    // a warm navigation where the toolbar is already loaded.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      appliedRef.current = true;
+      setSelectedDisplayMode(SHARED_USE_MODES[mode]);
+      setActiveView('preview');
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [mode, setActiveView, setSelectedDisplayMode]);
 
   return null;
@@ -256,6 +270,8 @@ function quickLabel(
 }
 
 export function ExportToolbarControls({
+  pdfWorkerSrc,
+  pdfShortcut,
   selectedFile,
   mediaContainer,
   workspaceContainer,
@@ -273,8 +289,9 @@ export function ExportToolbarControls({
   speech,
   defaultThemeId,
 }: ExportToolbarControlsProps) {
-  const { markdownSource, markdownDoc } = useEditorContext();
+  const { markdownSource, markdownDoc, setActiveView } = useEditorContext();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pdfFirst, setPdfFirst] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [fileShare, setFileShare] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -309,6 +326,7 @@ export function ExportToolbarControls({
   const [pdfReplacements, setPdfReplacements] = useState<{
     options: ExportOptions;
     quick: boolean;
+    share?: boolean;
   } | null>(null);
   const [destinationTarget, setDestinationTarget] = useState<ExportDestinationTarget | null>(null);
   const [quickDestination, setQuickDestination] = useState<ResolvedQuickDestination | null>(null);
@@ -472,7 +490,17 @@ export function ExportToolbarControls({
     [destinationAdapter, selectedFile],
   );
 
+  const showPdf = useCallback(() => {
+    closeMenu(true);
+    setFileShare(false);
+    setPdfFirst(true);
+    setExportError(null);
+    setDialogOpen(true);
+    void refreshDestination({ ...dialogInitial, format: 'pdf' });
+  }, [closeMenu, dialogInitial, refreshDestination]);
+  useImperativeHandle(pdfShortcut, () => showPdf, [showPdf]);
   const handleOpenDialog = useCallback(() => {
+    setPdfFirst(false);
     setFileShare(false);
     closeMenu(true);
     setExportError(null);
@@ -616,8 +644,27 @@ export function ExportToolbarControls({
     };
   }, [mediaEditRenders]);
 
+  const previewPdf = useCallback(
+    async (options: ExportOptions) => {
+      const { runExport } = await loadRunExportModule();
+      let result: Blob | undefined;
+      await runExport(
+        markdownSource,
+        selectedFile,
+        { ...options, format: 'pdf' },
+        mediaContainer,
+        (blob) => {
+          result = blob;
+        },
+        converterOverrides,
+      );
+      if (!result) throw new Error('No preview');
+      return result;
+    },
+    [markdownSource, selectedFile, mediaContainer, converterOverrides],
+  );
   const handleExport = useCallback(
-    async (opts: ExportOptions, allowPdfReplacements = false) => {
+    async (opts: ExportOptions, allowPdfReplacements = false, share = fileShare) => {
       setExporting(true);
       setExportError(null);
       setPdfReplacements(null);
@@ -626,7 +673,7 @@ export function ExportToolbarControls({
       setExportCompletion(null);
       try {
         let exportTarget = destinationTarget;
-        if (!fileShare && destinationAdapter?.pickBeforeSave) {
+        if (!share && destinationAdapter?.pickBeforeSave) {
           const filename = buildExportFilename(selectedFile, opts);
           exportTarget = await destinationAdapter.pickTarget(filename, destinationTarget);
           if (!exportTarget) return;
@@ -639,7 +686,7 @@ export function ExportToolbarControls({
           selectedFile,
           opts,
           mediaContainer,
-          fileShare && destinationAdapter?.shareBlob
+          share && destinationAdapter?.shareBlob
             ? async (blob, filename) => {
                 const outcome = await destinationAdapter.shareBlob!(blob, filename);
                 if (outcome === 'cancelled') throw new ExportCancelledError();
@@ -655,7 +702,7 @@ export function ExportToolbarControls({
         // Only a completed export dismisses the dialog. Closing in a
         // `finally` used to make a failure look exactly like a success.
         setDialogOpen(false);
-        if (!fileShare) {
+        if (!share) {
           setExportCompletion({
             filename: buildExportFilename(selectedFile, opts),
             target: savedTarget,
@@ -665,7 +712,7 @@ export function ExportToolbarControls({
         if (savedTarget) await openSaved(savedTarget);
       } catch (caught: unknown) {
         if (caught instanceof PdfReplacementsError) {
-          setPdfReplacements({ options: opts, quick: false });
+          setPdfReplacements({ options: opts, quick: false, share });
         }
         if (!(caught instanceof ExportCancelledError)) setExportError(exportErrorMessage(caught));
       } finally {
@@ -764,7 +811,7 @@ export function ExportToolbarControls({
   const handleSaveWithReplacements = useCallback(() => {
     if (!pdfReplacements) return;
     if (pdfReplacements.quick) void handleQuickExport(true);
-    else void handleExport(pdfReplacements.options, true);
+    else void handleExport(pdfReplacements.options, true, pdfReplacements.share);
   }, [handleExport, handleQuickExport, pdfReplacements]);
 
   const handleDismissExportNotice = useCallback(() => {
@@ -851,6 +898,17 @@ export function ExportToolbarControls({
       >
         Export document...
       </button>
+      {pdfWorkerSrc && (
+        <button
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="db-toolbar-menu-item"
+          onClick={showPdf}
+        >
+          Preview PDF
+        </button>
+      )}
       {destinationAdapter?.shareBlob && (
         <button
           type="button"
@@ -858,6 +916,7 @@ export function ExportToolbarControls({
           tabIndex={-1}
           className="db-toolbar-menu-item"
           onClick={() => {
+            setPdfFirst(false);
             setFileShare(true);
             closeMenu(true);
             setExportError(null);
@@ -998,14 +1057,23 @@ export function ExportToolbarControls({
       {dialogOpen && (
         <Suspense fallback={null}>
           <ExportDialog
-            initial={dialogInitial}
+            initial={pdfFirst ? { ...dialogInitial, format: 'pdf' } : dialogInitial}
+            previewInitially={pdfFirst}
+            outputName={(opts) => buildExportFilename(selectedFile, opts)}
+            documentHeading={exportHeading(markdownSource)}
+            pdfPreview={pdfWorkerSrc ? { worker: pdfWorkerSrc, generate: previewPdf } : undefined}
             documentThemes={documentThemes}
             exporting={exporting}
             exportingLabel={exportStage}
             error={exportError}
             errorAction={
               pdfReplacements
-                ? { label: 'Save PDF with replacements', onClick: handleSaveWithReplacements }
+                ? {
+                    label: pdfReplacements.share
+                      ? 'Share PDF with replacements'
+                      : 'Save PDF with replacements',
+                    onClick: handleSaveWithReplacements,
+                  }
                 : null
             }
             openAfterSave={
@@ -1014,7 +1082,7 @@ export function ExportToolbarControls({
                 : undefined
             }
             destination={
-              destinationAdapter && destinationAdapter.showDestination !== false
+              !fileShare && destinationAdapter && destinationAdapter.showDestination !== false
                 ? {
                     value: destinationTarget?.displayPath ?? '',
                     onPick: handlePickDestination,
@@ -1022,7 +1090,21 @@ export function ExportToolbarControls({
                   }
                 : undefined
             }
+            openView={
+              previewSettings
+                ? (mode) => {
+                    handleCloseDialog();
+                    previewSettings.setSelectedDisplayMode(mode);
+                    setActiveView('preview');
+                  }
+                : undefined
+            }
             onExport={handleExport}
+            onSharePdf={
+              !fileShare && destinationAdapter?.shareBlob
+                ? (opts) => void handleExport(opts, false, true)
+                : undefined
+            }
             onOptionsChange={destinationAdapter ? handleOptionsChange : undefined}
             actionLabel={(options) => {
               const extension =

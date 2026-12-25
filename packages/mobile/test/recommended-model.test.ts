@@ -124,6 +124,8 @@ describe('recommended model on a phone (bundled Gezel catalog)', () => {
   const phones = [
     { name: '4 GB', budget: 2 * GB, physical: 4 * GB },
     { name: '6 GB', budget: 3 * GB, physical: 6 * GB },
+    // An iPhone 14 with the Increased Memory Limit: Gezel's catalog ranks Nanbeige first here.
+    { name: '6 GB (raised limit)', budget: 4 * GB, physical: 6 * GB },
     { name: '8 GB', budget: 5 * GB, physical: 8 * GB },
     { name: '12 GB', budget: 8 * GB, physical: 12 * GB },
   ];
@@ -132,6 +134,9 @@ describe('recommended model on a phone (bundled Gezel catalog)', () => {
     it(`offers one measured model as a single action on a ${memory.name} phone`, async () => {
       const ai = phone(memory, [llama]);
       const recommended = await recommendation(ai);
+      // Nanbeige ranks first on a 6 GB phone but needs far more memory than
+      // its download suggests; DocBlocks never recommends it.
+      assert.doesNotMatch(recommended.label, /nanbeige/i);
       const buttons = await settingsButtons(ai);
       const action = buttons.find((label) => label.startsWith('Add recommended model ('));
       assert.ok(action, `Settings offered: ${JSON.stringify(buttons)}`);
@@ -142,7 +147,7 @@ describe('recommended model on a phone (bundled Gezel catalog)', () => {
   }
 
   it('still steers to the download when Apple Foundation Models is ready', async () => {
-    const ai = phone(phones[2]!, [llama, apple]);
+    const ai = phone(phones.find((memory) => memory.name === '8 GB')!, [llama, apple]);
     const models = await ai.models();
     assert.ok(models.ok);
     const ready = models.value.filter((model) => model.availability === 'available');

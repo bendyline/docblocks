@@ -11,7 +11,7 @@ try {
   } else if (process.argv[2] === undefined) {
     linkGezel();
     process.stdout.write(
-      'Linked desktop Gezel to ../gezel. Run npm run build:gezel-linked, then restart Electron.\n',
+      'Linked Gezel (desktop SDK and the app kit) to ../gezel. Run npm run build:gezel-linked, then restart Electron.\n',
     );
   } else {
     throw new Error('Usage: link-gezel.ts [--check | --unlink]');

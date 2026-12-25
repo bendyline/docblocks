@@ -17,7 +17,7 @@ import { splitJotTask, type JotDraft, type JotOutcome } from './quick-jot-model.
 export interface QuickJotActions {
   /** Always offered. */
   readonly toDocument: (draft: JotDraft) => Promise<JotOutcome>;
-  /** Absent when the workspace has no tasks folder: the button is not shown. */
+  /** Optional for hosts that cannot create tasks. */
   readonly toTask?: (draft: JotDraft) => Promise<JotOutcome>;
   /** Absent when the workspace has no journal: the button is not shown. */
   readonly toJournal?: (draft: JotDraft) => Promise<JotOutcome>;
@@ -34,6 +34,7 @@ export interface QuickJotActionHost {
   readonly report: (kind: 'success' | 'error', message: string) => void;
   readonly today: () => LocalDate;
   readonly offersTask: boolean;
+  readonly onTaskSaved?: (path: string) => void;
   readonly offersJournal: boolean;
   /** The Markdown a jot's text becomes; the paste pipeline's reading by default. */
   readonly toMarkdown?: (text: string) => Promise<string>;
@@ -91,6 +92,7 @@ export function createQuickJotActions(host: QuickJotActionHost): QuickJotActions
     if (path === null) return 'kept';
     const files = filesOf(draft);
     if (files.length > 0 && !(await host.actions.attach(path, files))) return 'text-used';
+    host.onTaskSaved?.(path);
     host.report('success', `Added ${quoted(capture.title)} to your tasks.`);
     return 'used';
   };

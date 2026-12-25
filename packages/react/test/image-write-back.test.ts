@@ -35,11 +35,13 @@ describe('image write-back', () => {
 
   it('turns a failed save into plain words for the editor to show', async () => {
     const failing = {
-      writeBinary: async () => {
-        throw new FsError('quota-exceeded', 'QuotaExceededError: IDB transaction aborted', {
-          operation: 'write',
-          path: 'photo.jpg',
-        });
+      v2: {
+        writeFile: async () => {
+          throw new FsError('quota-exceeded', 'QuotaExceededError: IDB transaction aborted', {
+            operation: 'write',
+            path: 'photo.jpg',
+          });
+        },
       },
     } as unknown as FileSystemProvider;
     const leaveFailures: string[] = [];

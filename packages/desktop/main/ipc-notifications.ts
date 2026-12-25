@@ -7,10 +7,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { app, Notification, type BrowserWindow } from 'electron';
 import { parseBadgeCount, type NotificationPermission } from '@bendyline/docblocks/host';
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { sendOpenRequest } from './open-requests.js';
 import { ReminderScheduler, type ReminderNotice, type StoredReminders } from './reminders.js';
 import { showAndFocusWindow } from './window-activation.js';
+import { NOTIFICATIONS_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 export interface ReminderWindowHost {
   getWindow(): BrowserWindow | null;
@@ -88,12 +89,12 @@ export async function createNotificationService(
   });
   await scheduler.start();
 
-  registerTrustedIpcHandler('notifications:status', 0, () => permission());
-  registerTrustedIpcHandler('notifications:requestPermission', 0, () => permission());
-  registerTrustedIpcHandler('notifications:syncReminders', 1, async (_event, value: unknown) => {
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.status, () => permission());
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.requestPermission, () => permission());
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.syncReminders, async (_event, value: unknown) => {
     await scheduler.sync(value);
   });
-  registerTrustedIpcHandler('notifications:setBadge', 1, (_event, value: unknown) => {
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.setBadge, (_event, value: unknown) => {
     // macOS (dock) and Linux (Unity launchers) show it; elsewhere this is a no-op.
     app.setBadgeCount(parseBadgeCount(value));
   });

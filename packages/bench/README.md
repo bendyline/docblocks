@@ -3,7 +3,7 @@
 The docbench task pack: DocBlocks' AI workloads (resume review, SVG
 illustrations, slide suggestions, and more to come) as a model benchmark.
 
-It runs the product's real pipelines from `@bendyline/docblocks-react/ai`
+It runs the product's real pipelines from `@bendyline/docblocks-engine/ai`
 against any OpenAI-compatible endpoint and writes one outcome per case:
 whether the product could use the reply, deterministic checks, the artifact,
 and what a judge needs. Gezel's `eval:docbench` drives it, judges the

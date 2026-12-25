@@ -29,7 +29,12 @@ import {
   imageProgressText,
   useImageAccess,
 } from './ai-image-access.js';
-import { imageAltText, imageMarkdown, saveGeneratedImage } from './insert-generated-image.js';
+import {
+  imageAltText,
+  imageMarkdown,
+  saveGeneratedImage,
+} from '@bendyline/docblocks-engine/ai/insert-generated-image';
+import { modelShortName } from '@bendyline/docblocks-engine/ai/model-name';
 
 export interface AiImagePanelProps {
   ai: DocBlocksHostAiAPI;
@@ -254,8 +259,10 @@ export function AiImagePanel({ ai, onClose }: AiImagePanelProps) {
   };
 
   const blocked = imageAccessSentence(access);
-  const modelLabel = (id: string | null) =>
-    (models ?? []).find((entry) => entry.id === id)?.label ?? 'the image model';
+  const modelLabel = (id: string | null) => {
+    const label = (models ?? []).find((entry) => entry.id === id)?.label;
+    return label ? modelShortName(label) : 'the image model';
+  };
 
   return (
     <aside className="db-ai-review-panel db-ai-image-panel" aria-label="Generate image">
@@ -278,7 +285,7 @@ export function AiImagePanel({ ai, onClose }: AiImagePanelProps) {
         <div className="db-ai-review-empty" role="status">
           {access?.kind === 'awaiting-approval' && access.verificationCode ? (
             <>
-              In Gezel, approve DocBlocks and enter this code:
+              In the connected app, approve DocBlocks with this code
               <span className="db-ai-image-code">{access.verificationCode}</span>
             </>
           ) : (

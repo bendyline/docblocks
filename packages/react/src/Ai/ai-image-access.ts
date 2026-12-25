@@ -38,11 +38,11 @@ export function imageAccessSentence(access: AiImageAccess | null): string | null
     case 'ready':
       return null;
     case 'needs-approval':
-      return 'Allow DocBlocks to generate images with Gezel.';
+      return 'Allow DocBlocks to generate images with AI.';
     case 'awaiting-approval':
-      return 'Approve DocBlocks in Gezel to generate images.';
+      return 'Approve DocBlocks in the connected app to generate images.';
     case 'provider-outdated':
-      return 'This version of Gezel cannot generate images. Update Gezel, then try again.';
+      return 'Update your AI app to generate images.';
     case 'unavailable':
       return access.message;
   }

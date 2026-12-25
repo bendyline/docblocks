@@ -8,6 +8,7 @@ import {
 } from '@bendyline/docblocks/host';
 import type { WorkspaceIndex, WorkspacePassageHit } from '@bendyline/docblocks/workspace-index';
 import {
+  aiRunsRemotely,
   findTextForPassage,
   findWorkspacePassages,
   withWorkspaceGrounding,
@@ -44,6 +45,25 @@ function fakeIndex(
 }
 
 describe('workspace grounding', () => {
+  it('counts a model that runs elsewhere as remote, whatever provider relays to it', () => {
+    const ready = (mode: 'installed' | 'hosted' | 'remote', local: boolean | null) =>
+      aiRunsRemotely({
+        kind: 'ready',
+        provider: { name: 'P', version: null, mode },
+        model:
+          local === null
+            ? null
+            : { id: 'm', label: 'M', local, contextWindow: null, isDefault: true },
+        activeRequests: 0,
+      });
+    expect(ready('installed', true)).to.equal(false);
+    expect(ready('hosted', null)).to.equal(false);
+    expect(ready('remote', true)).to.equal(true);
+    // The provider is on this device; the model it passes the work to is not.
+    expect(ready('installed', false)).to.equal(true);
+    expect(aiRunsRemotely({ kind: 'unavailable', reason: 'not-installed' })).to.equal(false);
+  });
+
   it('names a workspace with a stable DNS-label catalog id and builds citation URIs', () => {
     const id = workspaceCatalogId('Some Workspace/ID');
     expect(id).to.match(/^ws-[0-9a-f]{16}$/);

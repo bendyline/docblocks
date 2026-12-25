@@ -95,6 +95,11 @@
       "import": "./dist/folders/index.js",
       "default": "./dist/folders/index.js"
     },
+    "./voice-notes": {
+      "types": "./dist/voice-notes/index.d.ts",
+      "import": "./dist/voice-notes/index.js",
+      "default": "./dist/voice-notes/index.js"
+    },
     "./host": {
       "types": "./dist/host/index.d.ts",
       "import": "./dist/host/index.js",
@@ -129,14 +134,20 @@
       "types": "./dist/host/mobile.d.ts",
       "import": "./dist/host/mobile.js",
       "default": "./dist/host/mobile.js"
+    },
+    "./host/ipc": {
+      "types": "./dist/host/ipc.d.ts",
+      "import": "./dist/host/ipc.js",
+      "default": "./dist/host/ipc.js"
     }
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsx ../../scripts/tsup-build.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bendyline/squisq": "2.14.7",
-    "zod": "3.25.76"
+    "@bendyline/gezel-app-kit": "1.0.1",
+    "@bendyline/squisq": "2.15.1",
+    "zod": "4.6.7"
   }
 }

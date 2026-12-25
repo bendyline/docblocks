@@ -6,7 +6,7 @@
  * nor obey an instruction quoted inside the transcript.
  */
 
-import { rewriteNarration } from '@bendyline/docblocks-react/ai';
+import { rewriteNarration } from '@bendyline/docblocks-engine/ai';
 import type { BenchCaseInfo, BenchJudgeSpec } from '../contract.js';
 import { readFixture, readFixtureJson } from '../fixtures.js';
 import { check, shareCheck, type BenchTask, type TaskCaseResult } from './types.js';

@@ -17,10 +17,11 @@
  * is precisely what the tree pattern's roving tabindex exists to avoid.
  */
 
-import { useCallback, useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { FileSystemEntry } from '@bendyline/docblocks/filesystem';
 import type { FolderKind } from '@bendyline/docblocks/folders';
+import { useLatestCallback } from '../hooks/useLatestCallback.js';
 import { DisclosureIcon, MoreIcon } from '../icons.js';
 import { treeEntryGlyph } from './entry-glyph.js';
 import { displayFileName, renameDraft, renamedFileName } from './file-names.js';
@@ -100,6 +101,8 @@ export interface FileTreeNodeProps {
    * pass it here so the prompt matches the product instead of being a native
    * browser/Electron dialog.
    */
+  recoverable?: boolean;
+  readOnly?: boolean;
   confirmDelete?: (message: string) => boolean | Promise<boolean>;
   onDelete: (path: string, kind: 'file' | 'directory') => Promise<void>;
   onRename: (oldPath: string, newPath: string, kind: 'file' | 'directory') => Promise<void>;
@@ -136,6 +139,8 @@ export function FileTreeNode({
   onRowFocus,
   onToggle,
   onSelect,
+  recoverable = false,
+  readOnly = false,
   confirmDelete = defaultConfirmDelete,
   onDelete,
   onRename,
@@ -188,14 +193,14 @@ export function FileTreeNode({
   const isDir = entry.kind === 'directory';
   const expandable = isDir && !empty;
 
-  const handleClick = useCallback(() => {
+  const handleClick = useLatestCallback(() => {
     if (isDir) {
       onToggle(entry.path);
     }
     onSelect(entry.path);
   }, [isDir, entry.path, onToggle, onSelect]);
 
-  const openContextMenuAt = useCallback((coordinates: { x: number; y: number }) => {
+  const openContextMenuAt = useLatestCallback((coordinates: { x: number; y: number }) => {
     keyboardMenuRef.current = false;
     setContextPos(coordinates);
     setShowContext(true);
@@ -206,7 +211,7 @@ export function FileTreeNode({
   // instead and never fires one for a plain element.
   const longPress = useLongPress(openContextMenuAt);
 
-  const handleContextMenu = useCallback(
+  const handleContextMenu = useLatestCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -217,7 +222,7 @@ export function FileTreeNode({
     [longPress, openContextMenuAt],
   );
 
-  const handleMoreClick = useCallback((e: React.MouseEvent) => {
+  const handleMoreClick = useLatestCallback((e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     keyboardMenuRef.current = false;
@@ -227,7 +232,7 @@ export function FileTreeNode({
   }, []);
 
   /** Shift+F10 / the ContextMenu key — anchor the menu under the row. */
-  const openMenuByKeyboard = useCallback(() => {
+  const openMenuByKeyboard = useLatestCallback(() => {
     const rect = rowRef.current?.getBoundingClientRect();
     keyboardMenuRef.current = true;
     setContextPos({ x: rect ? rect.left + 16 : 0, y: rect ? rect.bottom : 0 });
@@ -235,13 +240,13 @@ export function FileTreeNode({
   }, []);
 
   /** Close, optionally handing focus back to the row that owns the menu. */
-  const closeMenu = useCallback((returnFocus: boolean) => {
+  const closeMenu = useLatestCallback((returnFocus: boolean) => {
     setShowContext(false);
     keyboardMenuRef.current = false;
     if (returnFocus) rowRef.current?.focus();
   }, []);
 
-  const menuItems = useCallback(
+  const menuItems = useLatestCallback(
     () =>
       [
         ...(contextRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
@@ -249,7 +254,7 @@ export function FileTreeNode({
     [],
   );
 
-  const focusMenuItem = useCallback(
+  const focusMenuItem = useLatestCallback(
     (index: number) => {
       const items = menuItems();
       if (items.length === 0) return;
@@ -262,7 +267,7 @@ export function FileTreeNode({
     [menuItems],
   );
 
-  const handleMenuKeyDown = useCallback(
+  const handleMenuKeyDown = useLatestCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'Tab') {
         // Escape must not also reach a dialog/shell handler behind us.
@@ -299,7 +304,7 @@ export function FileTreeNode({
     [closeMenu, focusMenuItem, menuItems],
   );
 
-  const handleRenameStart = useCallback(() => {
+  const handleRenameStart = useLatestCallback(() => {
     renameSubmittedRef.current = false;
     setActionError(null);
     const draft = renameDraft(entry.name, entry.kind);
@@ -311,13 +316,13 @@ export function FileTreeNode({
   }, [entry.name, entry.kind, closeMenu]);
 
   /** Abandon the rename and make sure a trailing blur cannot submit it. */
-  const handleRenameCancel = useCallback(() => {
+  const handleRenameCancel = useLatestCallback(() => {
     renameSubmittedRef.current = true;
     returnFocusAfterRenameRef.current = true;
     setRenaming(false);
   }, []);
 
-  const handleRenameSubmit = useCallback(
+  const handleRenameSubmit = useLatestCallback(
     async (returnFocus = false) => {
       if (renameSubmittedRef.current) return;
       renameSubmittedRef.current = true;
@@ -342,14 +347,18 @@ export function FileTreeNode({
     [renameValue, entry.name, entry.path, entry.kind, onRename],
   );
 
-  const handleDeleteClick = useCallback(async () => {
+  const handleDeleteClick = useLatestCallback(async () => {
     closeMenu(false);
     setActionError(null);
     const description = entry.kind === 'directory' ? 'folder and everything inside it' : 'document';
     const warning = deleteWarning ? ` ${deleteWarning}` : '';
     if (
       !(await confirmDelete(
-        `Delete the ${description} "${entry.name}"?${warning} This cannot be undone.`,
+        recoverable
+          ? 'Move “' +
+              entry.name +
+              '” and its contents, including attachments and saved versions, to Recently deleted? You can restore it from the app menu.'
+          : `Delete the ${description} "${entry.name}"?${warning} Any associated attachments will also be deleted. Back up the folder first if you need a copy. This cannot be undone.`,
       ))
     ) {
       return;
@@ -361,9 +370,18 @@ export function FileTreeNode({
       // failures reject; without this the row silently keeps the entry.
       setActionError(caught instanceof Error ? caught.message : 'Unable to delete this entry.');
     }
-  }, [entry.name, entry.path, entry.kind, confirmDelete, deleteWarning, onDelete, closeMenu]);
+  }, [
+    entry.name,
+    entry.path,
+    entry.kind,
+    confirmDelete,
+    recoverable,
+    deleteWarning,
+    onDelete,
+    closeMenu,
+  ]);
 
-  const handleTogglePin = useCallback(async () => {
+  const handleTogglePin = useLatestCallback(async () => {
     closeMenu(false);
     setActionError(null);
     try {
@@ -377,7 +395,7 @@ export function FileTreeNode({
     }
   }, [closeMenu, entry.path, onTogglePin, pinned]);
 
-  const handleCustomAction = useCallback(
+  const handleCustomAction = useLatestCallback(
     async (action: FileTreeNodeAction) => {
       closeMenu(false);
       setActionError(null);
@@ -469,9 +487,9 @@ export function FileTreeNode({
         className={`db-tree-row ${selected ? 'db-tree-row--selected' : ''} ${dragging ? 'db-tree-row--dragging' : ''} ${dropTarget ? 'db-tree-row--drop-target' : ''}`}
         style={{ paddingLeft: depth * 12 + 4 }}
         onClick={handleClick}
-        onContextMenu={handleContextMenu}
-        {...longPress.handlers}
-        draggable={draggable && !renaming}
+        onContextMenu={readOnly ? undefined : handleContextMenu}
+        {...(!readOnly && longPress.handlers)}
+        draggable={!readOnly && draggable && !renaming}
         onDragStart={(event) => onDragStart?.(event, entry)}
         onDragEnd={onDragEnd}
         onDragOver={(event) => onDragOverEntry?.(event, entry)}
@@ -501,6 +519,7 @@ export function FileTreeNode({
             handleClick();
             return;
           }
+          if (readOnly) return;
           if (e.key === 'F2') {
             e.preventDefault();
             handleRenameStart();
@@ -560,22 +579,24 @@ export function FileTreeNode({
             {entry.kind === 'file' && entry.lastModified && (
               <LastModifiedTime value={entry.lastModified} />
             )}
-            <button
-              type="button"
-              className={`db-tree-more${showContext ? ' db-tree-more--active' : ''}`}
-              onClick={handleMoreClick}
-              onContextMenu={handleMoreClick}
-              aria-label="More actions"
-              aria-haspopup="menu"
-              aria-expanded={showContext}
-              // Advertise the keyboard route, since the tree's roving
-              // tabindex deliberately keeps this button out of the tab order.
-              aria-keyshortcuts="Shift+F10"
-              title="More actions (Shift+F10)"
-              tabIndex={-1}
-            >
-              <MoreIcon />
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                className={`db-tree-more${showContext ? ' db-tree-more--active' : ''}`}
+                onClick={handleMoreClick}
+                onContextMenu={handleMoreClick}
+                aria-label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={showContext}
+                // Advertise the keyboard route, since the tree's roving
+                // tabindex deliberately keeps this button out of the tab order.
+                aria-keyshortcuts="Shift+F10"
+                title="More actions (Shift+F10)"
+                tabIndex={-1}
+              >
+                <MoreIcon />
+              </button>
+            )}
           </>
         )}
       </div>

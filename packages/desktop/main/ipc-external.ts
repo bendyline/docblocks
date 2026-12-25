@@ -1,6 +1,6 @@
 /** Privileged operations for exact OS-opened files, addressed only by grants. */
 
-import { ipcMain } from 'electron';
+import {} from 'electron';
 import type { WebContents } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +18,7 @@ import {
   revokeExternalOwner,
   revokeExternalResource,
 } from './external-files.js';
-import { assertIpcArgumentCount, assertTrustedIpcSender } from './ipc-authority.js';
+import { assertTrustedIpcSender, handleTrustedChannel } from './ipc-authority.js';
 import { bindOwnerGrantRevocation } from './owner-revocation.js';
 import {
   atomicWriteBinary,
@@ -28,6 +28,7 @@ import {
   withFileMutationLocks,
 } from './file-commit.js';
 import { statFileThroughDescriptor } from './file-stat.js';
+import { EXTERNAL_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 const boundOwners = new WeakSet<WebContents>();
 
@@ -145,9 +146,8 @@ async function assertDescriptorStillNamesGrantedFile(
 }
 
 export function registerExternalIpc(): void {
-  ipcMain.handle('external:readText', async (event, ...args: unknown[]) => {
+  handleTrustedChannel(EXTERNAL_CHANNELS.readText, async (event, ...args: unknown[]) => {
     const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 1);
     const [resourceValue] = args;
     const resourceId = requireResourceId(resourceValue);
     const absolutePath = await resolveExternalResource(owner.id, resourceId);
@@ -160,9 +160,8 @@ export function registerExternalIpc(): void {
     return requireText(content, 'External document');
   });
 
-  ipcMain.handle('external:readBinary', async (event, ...args: unknown[]) => {
+  handleTrustedChannel(EXTERNAL_CHANNELS.readBinary, async (event, ...args: unknown[]) => {
     const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 1);
     const [resourceValue] = args;
     const resourceId = requireResourceId(resourceValue);
     const absolutePath = await resolveExternalResource(owner.id, resourceId);
@@ -173,9 +172,8 @@ export function registerExternalIpc(): void {
     return result.buffer;
   });
 
-  ipcMain.handle('external:readRelativeMedia', async (event, ...args: unknown[]) => {
+  handleTrustedChannel(EXTERNAL_CHANNELS.readRelativeMedia, async (event, ...args: unknown[]) => {
     const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 2);
     const [resourceValue, pathValue] = args;
     const resourceId = requireResourceId(resourceValue);
     if (!isBoundedString(pathValue, HOST_WIRE_LIMITS.pathCharacters, 1)) {
@@ -189,31 +187,34 @@ export function registerExternalIpc(): void {
     return result.buffer;
   });
 
-  ipcMain.handle('external:writeText', async (event, ...args: unknown[]): Promise<void> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 2);
-    const [resourceValue, contentValue] = args;
-    const resourceId = requireResourceId(resourceValue);
-    const content = requireText(contentValue, 'External document');
-    const absolutePath = await resolveExternalResource(owner.id, resourceId);
-    await withFileMutationLocks([absolutePath], () => atomicWriteText(absolutePath, content));
-  });
+  handleTrustedChannel(
+    EXTERNAL_CHANNELS.writeText,
+    async (event, ...args: unknown[]): Promise<void> => {
+      const owner = ownerFor(event);
+      const [resourceValue, contentValue] = args;
+      const resourceId = requireResourceId(resourceValue);
+      const content = requireText(contentValue, 'External document');
+      const absolutePath = await resolveExternalResource(owner.id, resourceId);
+      await withFileMutationLocks([absolutePath], () => atomicWriteText(absolutePath, content));
+    },
+  );
 
-  ipcMain.handle('external:writeBinary', async (event, ...args: unknown[]): Promise<void> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 2);
-    const [resourceValue, dataValue] = args;
-    const resourceId = requireResourceId(resourceValue);
-    if (!isBoundedBytePayload(dataValue)) throw new Error('External binary exceeds host limits');
-    const absolutePath = await resolveExternalResource(owner.id, resourceId);
-    await withFileMutationLocks([absolutePath], () => atomicWriteBinary(absolutePath, dataValue));
-  });
+  handleTrustedChannel(
+    EXTERNAL_CHANNELS.writeBinary,
+    async (event, ...args: unknown[]): Promise<void> => {
+      const owner = ownerFor(event);
+      const [resourceValue, dataValue] = args;
+      const resourceId = requireResourceId(resourceValue);
+      if (!isBoundedBytePayload(dataValue)) throw new Error('External binary exceeds host limits');
+      const absolutePath = await resolveExternalResource(owner.id, resourceId);
+      await withFileMutationLocks([absolutePath], () => atomicWriteBinary(absolutePath, dataValue));
+    },
+  );
 
-  ipcMain.handle(
-    'external:commitText',
+  handleTrustedChannel(
+    EXTERNAL_CHANNELS.commitText,
     async (event, ...args: unknown[]): Promise<FileCommitResult> => {
       const owner = ownerFor(event);
-      assertIpcArgumentCount(args, 3);
       const [resourceValue, contentValue, expectedValue] = args;
       const resourceId = requireResourceId(resourceValue);
       const content = requireText(contentValue, 'External document');
@@ -223,11 +224,10 @@ export function registerExternalIpc(): void {
     },
   );
 
-  ipcMain.handle(
-    'external:commitBinary',
+  handleTrustedChannel(
+    EXTERNAL_CHANNELS.commitBinary,
     async (event, ...args: unknown[]): Promise<ExternalBinaryCommitResult> => {
       const owner = ownerFor(event);
-      assertIpcArgumentCount(args, 3);
       const [resourceValue, dataValue, expectedValue] = args;
       const resourceId = requireResourceId(resourceValue);
       if (!isBoundedBytePayload(dataValue)) throw new Error('External binary exceeds host limits');
@@ -237,10 +237,12 @@ export function registerExternalIpc(): void {
     },
   );
 
-  ipcMain.handle('external:revoke', async (event, ...args: unknown[]): Promise<void> => {
-    const owner = ownerFor(event);
-    assertIpcArgumentCount(args, 1);
-    const [resourceValue] = args;
-    revokeExternalResource(owner.id, requireResourceId(resourceValue));
-  });
+  handleTrustedChannel(
+    EXTERNAL_CHANNELS.revoke,
+    async (event, ...args: unknown[]): Promise<void> => {
+      const owner = ownerFor(event);
+      const [resourceValue] = args;
+      revokeExternalResource(owner.id, requireResourceId(resourceValue));
+    },
+  );
 }

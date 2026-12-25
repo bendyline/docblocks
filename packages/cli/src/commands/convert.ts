@@ -29,11 +29,18 @@ import type { MarkdownDocument } from '@bendyline/squisq/markdown';
 import type { ContentContainer } from '@bendyline/squisq/storage';
 import type { Block, Doc } from '@bendyline/squisq/schemas';
 import type { ConvertSource, FormatId, FormatRegistry } from '@bendyline/squisq-cli/api';
+import {
+  diagramsLeftAsSource,
+  documentThemeId,
+  exporterThemeId,
+  type ExportDiagram,
+} from '@bendyline/docblocks-engine/export';
 import { positiveLimit } from '../internal/limits.js';
 import { isLinkUnsupportedError } from '../internal/link-support.js';
 import { isNodeErrorCode } from '../internal/node-error.js';
 import { throwIfAborted as throwIfSignalAborted } from '../internal/cancellation.js';
 import { assertKnownThemeId } from '../internal/theme.js';
+import { createWorkspaceThemeFallback, findWorkspaceRoot } from '../internal/workspace-settings.js';
 import {
   assertKnownDashboardLayout,
   hasDashboardImageInput,
@@ -256,6 +263,18 @@ export async function runConvert(inputPath: string, opts: ConvertOptions): Promi
   await assertKnownDashboardLayout(dashboardImageOptions?.layout, result.doc);
   throwIfAborted(opts.signal);
 
+  // The theme rule the app's Export dialog, `build` and `serve` follow
+  // (@bendyline/docblocks-engine/export): --theme wins; otherwise the
+  // document's own theme; otherwise its workspace's default theme.
+  const themeId =
+    opts.theme ??
+    (await workspaceThemeFor(
+      resolvedInput,
+      result.markdownDoc ? documentThemeId(result.markdownDoc) : result.doc.themeId,
+    ));
+  if (themeId && !opts.theme) console.error(`  Theme: ${themeId} (workspace default)`);
+  throwIfAborted(opts.signal);
+
   // Keep DocBlocks' source-preserving Markdown transform projection for
   // authored Markdown. JSON Doc inputs have no Markdown source to protect, so
   // they use the registry's native transform path below.
@@ -265,7 +284,7 @@ export async function runConvert(inputPath: string, opts: ConvertOptions): Promi
       exportMarkdownDoc,
       container,
       opts.transform,
-      opts.theme,
+      themeId,
     );
     throwIfAborted(opts.signal);
     console.error(`  Applied transform: ${opts.transform}`);
@@ -284,7 +303,7 @@ export async function runConvert(inputPath: string, opts: ConvertOptions): Promi
       signal: opts.signal,
       registry,
       title: baseName,
-      themeId: opts.theme,
+      themeId,
       ...(!exportMarkdownDoc && opts.transform ? { transformStyle: opts.transform } : {}),
       ...(format === DASHBOARD_IMAGE_FORMAT && dashboardImageOptions
         ? { formatOptions: { [DASHBOARD_IMAGE_FORMAT]: dashboardImageOptions } }
@@ -312,7 +331,10 @@ export async function runConvert(inputPath: string, opts: ConvertOptions): Promi
       size: conversion.bytes.byteLength,
       mimeType: conversion.mimeType,
       suggestedFilename: conversion.suggestedFilename,
-      warnings: [...conversion.warnings],
+      warnings: [
+        ...conversion.warnings,
+        ...diagramWarning(exportMarkdownDoc ? diagramsLeftAsSource(exportMarkdownDoc, format) : []),
+      ],
     });
   }
 
@@ -329,6 +351,53 @@ export async function runConvert(inputPath: string, opts: ConvertOptions): Promi
   }
   console.error('Done.');
   return { outputFiles };
+}
+
+/**
+ * The workspace default theme for a document that names none of its own:
+ * `documents.defaultTheme` in the nearest `.docblocks/workspace.json` above
+ * the input. Undefined outside a workspace or when the document has a theme.
+ */
+async function workspaceThemeFor(
+  inputPath: string,
+  documentTheme: string | undefined,
+): Promise<string | undefined> {
+  if (documentTheme) return undefined;
+  const root = await findWorkspaceRoot(inputPath);
+  if (!root) return undefined;
+  const fallback = await createWorkspaceThemeFallback(root, (message) =>
+    console.error(`  Warning: ${message}`),
+  );
+  return exporterThemeId({
+    documentThemeId: documentTheme,
+    workspaceThemeId: await fallback.resolve(),
+  });
+}
+
+const DIAGRAM_KIND_NAMES: Readonly<Record<string, string>> = {
+  mermaid: 'Mermaid',
+  diagram: 'ASCII diagram',
+  timeline: 'timeline',
+  tree: 'file tree',
+  container: 'drawing or layout',
+  svg: 'SVG',
+  chart: 'chart',
+};
+
+/**
+ * What a target loses to the command line having no diagram renderer: the
+ * app draws these as pictures for the same format, so say so rather than
+ * writing a different file in silence.
+ */
+function diagramWarning(diagrams: readonly ExportDiagram[]): string[] {
+  if (diagrams.length === 0) return [];
+  const kinds = [
+    ...new Set(diagrams.map((diagram) => DIAGRAM_KIND_NAMES[diagram.kind] ?? diagram.kind)),
+  ];
+  const count = diagrams.length === 1 ? 'One diagram' : `${diagrams.length} diagrams`;
+  return [
+    `${count} (${kinds.join(', ')}) exported as source text: the command line cannot draw diagrams. Export from the DocBlocks app to get pictures.`,
+  ];
 }
 
 type PreparedConversionOutput = ConvertResult['outputFiles'][number] & {

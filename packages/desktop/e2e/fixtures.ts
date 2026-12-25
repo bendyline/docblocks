@@ -58,13 +58,53 @@ export interface DocBlocksFixtures {
 export interface LaunchedDocBlocksApplication {
   window: Page;
   close(): Promise<void>;
+  /** End the app as a crash would: no close handshake, no unload, no last save. */
+  kill(): Promise<void>;
+  /**
+   * Attach again to the app's window after its renderer process ended and main
+   * loaded it anew. Playwright retires a crashed `Page` for good, so the
+   * reloaded editor is reached through a fresh connection; use the page this
+   * returns from then on.
+   */
+  reattach(): Promise<Page>;
 }
 
-interface RunningApplication extends LaunchedDocBlocksApplication {
+interface RunningApplication extends Omit<LaunchedDocBlocksApplication, 'kill' | 'reattach'> {
   browser: Browser;
   context: BrowserContext;
   process: ChildProcess;
+  endpoint: string;
+  /** Connections replaced by `reattach`, closed with the app. */
+  retiredBrowsers: Browser[];
   processLog(): string;
+}
+
+/** Connect to a launched app's renderer and wait until its host bridge is installed. */
+async function attachToWindow(
+  endpoint: string,
+): Promise<{ browser: Browser; context: BrowserContext; window: Page }> {
+  const browser = await chromium.connectOverCDP(endpoint, { timeout: LAUNCH_TIMEOUT_MS });
+  try {
+    const context = browser.contexts()[0];
+    if (!context) throw new Error('Source Electron exposed no browser context.');
+    const window = context.pages()[0] ?? (await context.waitForEvent('page'));
+    await window.waitForURL('app://docblocks/**', {
+      waitUntil: 'domcontentloaded',
+      timeout: LAUNCH_TIMEOUT_MS,
+    });
+    await window.waitForFunction(
+      () => {
+        const host = (globalThis as { docBlocksHost?: unknown }).docBlocksHost;
+        return typeof host === 'object' && host !== null;
+      },
+      undefined,
+      { timeout: LAUNCH_TIMEOUT_MS },
+    );
+    return { browser, context, window };
+  } catch (error: unknown) {
+    await browser.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 function makeTmpDir(prefix: string): string {
@@ -234,10 +274,12 @@ async function closeApplicationOnce(application: RunningApplication): Promise<vo
       await forceCloseProcess(application.process);
     }
   }
-  try {
-    await application.browser.close();
-  } catch {
-    // Closing the final Electron window also closes the CDP transport.
+  for (const browser of [application.browser, ...application.retiredBrowsers]) {
+    try {
+      await browser.close();
+    } catch {
+      // Closing the final Electron window also closes the CDP transport.
+    }
   }
   await waitForProcessExit(application.process, FORCED_CLOSE_TIMEOUT_MS);
 }
@@ -302,6 +344,8 @@ async function launchSourceApplication(
       browser,
       context,
       process: child,
+      endpoint,
+      retiredBrowsers: [],
       window,
       processLog,
       close: async () => closeApplication(application),
@@ -390,6 +434,26 @@ export const test = base.extend<DocBlocksFixtures>({
         close: async () => {
           await current.close();
           if (running === current) running = undefined;
+        },
+        kill: async () => {
+          await forceCloseProcess(current.process);
+          for (const browser of [current.browser, ...current.retiredBrowsers]) {
+            try {
+              await browser.close();
+            } catch {
+              // The transport went with the process.
+            }
+          }
+          if (running === current) running = undefined;
+        },
+        reattach: async () => {
+          const attached = await attachToWindow(current.endpoint);
+          current.retiredBrowsers.push(current.browser);
+          current.browser = attached.browser;
+          current.context = attached.context;
+          current.window = attached.window;
+          errorReaders.push(collectRuntimeErrors(attached.window));
+          return attached.window;
         },
       };
     });

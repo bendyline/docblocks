@@ -27,6 +27,7 @@ import type {
   SpeechSynthesizeEvent,
 } from '@bendyline/docblocks/host';
 import type { SpeechAvailability } from '../shared/host-environment.js';
+import { SPEECH_CHANNELS, SPEECH_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 type IpcListener = (event: unknown, payload: unknown) => void;
 
@@ -59,40 +60,44 @@ export function createSpeechApi(
 ): DocBlocksHostSpeechAPI {
   const api: DocBlocksHostSpeechAPI = {
     async status() {
-      return parseSpeechStatus(await ipc.invoke('speech:status')) ?? unreadableStatus();
+      return parseSpeechStatus(await ipc.invoke(SPEECH_CHANNELS.status.name)) ?? unreadableStatus();
     },
     onStatus(listener) {
       const fn: IpcListener = (_event, payload) => {
         const status = parseSpeechStatus(payload);
         if (status) listener(status);
       };
-      ipc.on('speech:status', fn);
+      ipc.on(SPEECH_EVENTS.status.name, fn);
       return () => {
-        ipc.removeListener('speech:status', fn);
+        ipc.removeListener(SPEECH_EVENTS.status.name, fn);
       };
     },
     async catalog() {
       return (
-        parseSpeechResult(await ipc.invoke('speech:catalog'), parseSpeechCatalog) ?? {
+        parseSpeechResult(await ipc.invoke(SPEECH_CHANNELS.catalog.name), parseSpeechCatalog) ?? {
           ok: false,
           error: failure(UNREADABLE),
         }
       );
     },
     async getPreferences() {
-      const preferences = parseSpeechPreferences(await ipc.invoke('speech:getPreferences'));
+      const preferences = parseSpeechPreferences(
+        await ipc.invoke(SPEECH_CHANNELS.getPreferences.name),
+      );
       if (!preferences) throw new Error(UNREADABLE);
       return preferences;
     },
     async setPreferences(patch) {
-      const preferences = parseSpeechPreferences(await ipc.invoke('speech:setPreferences', patch));
+      const preferences = parseSpeechPreferences(
+        await ipc.invoke(SPEECH_CHANNELS.setPreferences.name, patch),
+      );
       if (!preferences) throw new Error(UNREADABLE);
       return preferences;
     },
     async prepare(kind) {
       try {
         return (
-          parseSpeechNullResult(await ipc.invoke('speech:prepare', kind)) ?? {
+          parseSpeechNullResult(await ipc.invoke(SPEECH_CHANNELS.prepare.name, kind)) ?? {
             ok: false,
             error: failure(UNREADABLE),
           }
@@ -104,7 +109,7 @@ export function createSpeechApi(
     async removeModel(modelId) {
       try {
         return (
-          parseSpeechNullResult(await ipc.invoke('speech:removeModel', modelId)) ?? {
+          parseSpeechNullResult(await ipc.invoke(SPEECH_CHANNELS.removeModel.name, modelId)) ?? {
             ok: false,
             error: failure(UNREADABLE),
           }
@@ -123,7 +128,7 @@ export function createSpeechApi(
       const finish = (result: SpeechResult<SpeechModelInfo>) => {
         if (finished) return;
         finished = true;
-        ipc.removeListener('speech:install:event', listener);
+        ipc.removeListener(SPEECH_EVENTS.install.name, listener);
         settle(result);
       };
       const listener: IpcListener = (_event, payload) => {
@@ -132,7 +137,7 @@ export function createSpeechApi(
         if (record.requestId !== requestId) return;
         const event = parseSpeechInstallEvent(record.event);
         if (!event) {
-          void ipc.invoke('speech:install:cancel', requestId).catch(() => undefined);
+          void ipc.invoke(SPEECH_CHANNELS.installCancel.name, requestId).catch(() => undefined);
           finish({ ok: false, error: failure(UNREADABLE) });
           return;
         }
@@ -145,14 +150,15 @@ export function createSpeechApi(
         } else if (event.kind === 'done') finish({ ok: true, value: event.model });
         else finish({ ok: false, error: event.error });
       };
-      ipc.on('speech:install:event', listener);
-      ipc.invoke('speech:install:start', requestId, modelId).catch((cause: unknown) => {
+      ipc.on(SPEECH_EVENTS.install.name, listener);
+      ipc.invoke(SPEECH_CHANNELS.installStart.name, requestId, modelId).catch((cause: unknown) => {
         finish({ ok: false, error: failure('DocBlocks could not start the download.', cause) });
       });
       return {
         done,
         cancel: () => {
-          if (!finished) void ipc.invoke('speech:install:cancel', requestId).catch(() => undefined);
+          if (!finished)
+            void ipc.invoke(SPEECH_CHANNELS.installCancel.name, requestId).catch(() => undefined);
         },
       };
     },
@@ -163,7 +169,7 @@ export function createSpeechApi(
       try {
         return (
           parseSpeechResult(
-            await ipc.invoke('speech:transcribe', request),
+            await ipc.invoke(SPEECH_CHANNELS.transcribe.name, request),
             parseSpeechTranscript,
           ) ?? {
             ok: false,
@@ -194,7 +200,7 @@ export function createSpeechApi(
       const finish = (result: SpeechResult<SpeechSynthesisSummary>) => {
         if (finished) return;
         finished = true;
-        ipc.removeListener('speech:synthesize:event', listener);
+        ipc.removeListener(SPEECH_EVENTS.synthesize.name, listener);
         settle(result);
       };
       const listener: IpcListener = (_event, payload) => {
@@ -204,7 +210,7 @@ export function createSpeechApi(
         const event = parseSpeechSynthesizeEvent(record.event);
         if (!event) {
           const error = failure(UNREADABLE);
-          void ipc.invoke('speech:synthesize:cancel', requestId).catch(() => undefined);
+          void ipc.invoke(SPEECH_CHANNELS.synthesizeCancel.name, requestId).catch(() => undefined);
           deliver({ kind: 'error', error });
           finish({ ok: false, error });
           return;
@@ -214,18 +220,22 @@ export function createSpeechApi(
         else if (event.kind === 'error') finish({ ok: false, error: event.error });
       };
       // Listen before starting: main may answer before invoke resolves.
-      ipc.on('speech:synthesize:event', listener);
-      ipc.invoke('speech:synthesize:start', requestId, request).catch((cause: unknown) => {
-        if (finished) return;
-        const error = failure('DocBlocks could not start narration.', cause);
-        deliver({ kind: 'error', error });
-        finish({ ok: false, error });
-      });
+      ipc.on(SPEECH_EVENTS.synthesize.name, listener);
+      ipc
+        .invoke(SPEECH_CHANNELS.synthesizeStart.name, requestId, request)
+        .catch((cause: unknown) => {
+          if (finished) return;
+          const error = failure('DocBlocks could not start narration.', cause);
+          deliver({ kind: 'error', error });
+          finish({ ok: false, error });
+        });
       return {
         done,
         cancel: () => {
           if (!finished) {
-            void ipc.invoke('speech:synthesize:cancel', requestId).catch(() => undefined);
+            void ipc
+              .invoke(SPEECH_CHANNELS.synthesizeCancel.name, requestId)
+              .catch(() => undefined);
           }
         },
       };

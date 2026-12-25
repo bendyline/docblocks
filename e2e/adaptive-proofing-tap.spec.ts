@@ -1,4 +1,5 @@
-import type { ConsoleMessage, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { watchHarperEngine } from './helpers/proofing.js';
 import { expect, test } from './helpers/test.js';
 
 /**
@@ -16,47 +17,6 @@ const card = (page: Page) => page.locator('.squisq-proof-tooltip');
 
 /** Fresh starts allowed when harper's engine crashes. */
 const ENGINE_ATTEMPTS = 3;
-
-/** A WASM trap as WebKit words it. */
-const WASM_TRAP = /RuntimeError: .*\(evaluating 'wasm(?:\$1)?\./u;
-
-/**
- * Watch for harper's engine crashing. Under parallel load WebKit's WASM traps
- * (upstream harper.js defects, allowed in console-guard.ts), and harper
- * catches none of them, so the request in flight is never answered and
- * proofing on that page stops for good: in the lint worker (its inlined blob:
- * script) it stays at "Proofing…"; on the page, rebuilding a lint the worker
- * sent, it reads "✓ Proofing" and draws nothing. The page's own copy failing
- * to start is fatal only once the page uses it, so it alone ends no wait, but
- * a test that fails after it starts over all the same.
- */
-function watchEngine(page: Page) {
-  let crash: string | undefined;
-  let fatal: string | undefined;
-  const onConsole = (message: ConsoleMessage) => {
-    const text = message.text();
-    if (message.type() !== 'error' || !message.location().url.startsWith('blob:')) return;
-    if (!WASM_TRAP.test(text)) return;
-    crash ??= text;
-    fatal ??= text;
-  };
-  const onPageError = (error: Error) => {
-    const text = error.stack || `${error.name}: ${error.message}`;
-    if (!WASM_TRAP.test(text) || !text.includes('/harper__js.js')) return;
-    crash ??= text;
-    if (!text.includes('__wbindgen_start')) fatal ??= text;
-  };
-  page.on('console', onConsole);
-  page.on('pageerror', onPageError);
-  return {
-    crash: () => crash,
-    fatal: () => fatal,
-    stop: () => {
-      page.off('console', onConsole);
-      page.off('pageerror', onPageError);
-    },
-  };
-}
 
 /** End a wait at once when the engine has crashed for good. */
 function throwIfCrashed(fatal: () => string | undefined): void {
@@ -96,7 +56,7 @@ async function forgetEverything(page: Page): Promise<void> {
  */
 async function openWriteWithTypo(page: Page): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
-    const engine = watchEngine(page);
+    const engine = watchHarperEngine(page);
     try {
       if (attempt > 1) await forgetEverything(page);
       await typeProbe(page);

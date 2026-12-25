@@ -35,23 +35,24 @@ import type { ContentContainer } from '@bendyline/squisq/storage';
 import type { Doc, MediaProvider } from '@bendyline/squisq/schemas';
 import type { PresentationDensity } from '@bendyline/squisq/transform';
 import type { AiImagesAPI, DocBlocksHostSpeechAPI } from '@bendyline/docblocks/host';
-import type { ChatApi } from '../Ai/chat-once.js';
-import type { MermaidValidator } from '../Ai/diagram-validate.js';
-import { documentTitle } from '../Ai/document-title.js';
+import type { ChatApi } from '@bendyline/docblocks-engine/ai/chat-once';
+import type { MermaidValidator } from '@bendyline/docblocks-engine/ai/diagram-validate';
+import { documentTitle } from '@bendyline/docblocks-engine/ai/document-title';
 import { imageProgressText } from '../Ai/ai-image-access.js';
 import {
   illustrateDocument,
   usableDesignModel,
   type IllustrateDocumentResult,
-} from '../Ai/illustrate-pipeline.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-pipeline';
 import { PresentationInvalidError } from '../Export/export-errors.js';
 import { buildVideoExportDoc } from '../Export/video-export-doc.js';
 import {
   suggestDocumentSlides,
   type SuggestDocumentSlidesOptions,
   type SuggestDocumentSlidesResult,
-} from '../Presentation/presentation-ai.js';
+} from '@bendyline/docblocks-engine/ai/presentation-ai';
 import { generateNarration, readDocumentNarration } from '../Speech/generate-narration.js';
+import { squisqSourceEditing } from '../Ai/source-editing.js';
 
 export const AUTO_VIDEO_STEPS = ['illustrate', 'summarize', 'narrate', 'video'] as const;
 export type AutoVideoStep = (typeof AUTO_VIDEO_STEPS)[number];
@@ -336,6 +337,7 @@ export async function runAutoVideo(
       images: ports.images ?? null,
       designModel,
       media: ports.mediaProvider,
+      editing: squisqSourceEditing,
       ...(signal ? { signal } : {}),
       onEvent: (event) => {
         if (event.type === 'planned' && event.picks.length > 0)

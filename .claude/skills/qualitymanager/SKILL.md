@@ -1,6 +1,6 @@
 ---
 name: qualitymanager
-description: Survey the DocBlocks test suite (Mocha unit tests in core + cli, Playwright e2e at root + desktop + vscode) and the production codebase to find gaps in coverage, flaky or low-value tests, untested features, and code that needs refactoring to be testable. Produces an actionable quality report with prioritized recommendations.
+description: Survey the DocBlocks test suite (Mocha in every package, Playwright e2e for the site, source and packaged desktop, and VS Code) and the production codebase to find gaps in coverage, flaky or low-value tests, untested features, and code that needs refactoring to be testable. Produces an actionable quality report with prioritized recommendations.
 disable-model-invocation: true
 ---
 

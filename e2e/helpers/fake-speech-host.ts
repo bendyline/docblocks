@@ -9,13 +9,22 @@ import type { BrowserContext, Page } from '@playwright/test';
  * nothing else changes. A download reports `progressPercent` and then waits
  * until it is cancelled, which keeps the in-progress row on screen.
  *
+ * With `narrationReady`, the voices count as installed and reading aloud
+ * starts, but the voice never finishes loading: the transport stays on
+ * "Preparing voice…" until it is stopped. Reading aloud opens an AudioContext
+ * before it asks for speech, and Playwright's WebKit on Windows has no Web
+ * Audio at all, so there it would end in "Audio playback is not available"
+ * and never show the transport. An engine without one gets a silent stand-in;
+ * nothing is ever scheduled on it, and anything that would make a sound throws.
+ *
  * The script is a string, not a function: run under tsx (the affordance
  * crawl), named inner functions gain a helper call the page does not have.
  */
-function fakeSpeechHostScript(progressPercent: number): string {
+function fakeSpeechHostScript(progressPercent: number, narrationReady: boolean): string {
   return `(() => {
   const MB = 1024 * 1024;
   const percent = ${JSON.stringify(progressPercent)};
+  const narrationReady = ${JSON.stringify(narrationReady)};
   const models = [
     { id: 'whisper-tiny.en', kind: 'stt', label: 'Whisper Tiny (English)',
       description: 'Fastest. Good for short notes.', downloadBytes: 74 * MB,
@@ -29,11 +38,32 @@ function fakeSpeechHostScript(progressPercent: number): string {
       description: 'Natural US and UK English narration voices.', downloadBytes: 92 * MB,
       recommended: true, license: 'Apache-2.0',
       licenseUrl: 'https://huggingface.co/hexgrad/Kokoro-82M/blob/main/LICENSE' },
-  ].map((model) => Object.assign({}, model, { installed: false, source: null }));
+  ].map((model) => {
+    const installed = narrationReady && model.kind === 'tts';
+    return Object.assign({}, model, { installed, source: installed ? 'app' : null });
+  });
   const status = {
     stt: { state: 'download-required', reason: 'Download a dictation model to start dictating.' },
-    tts: { state: 'download-required', reason: 'Download the narration voices to read documents aloud.' },
+    tts: narrationReady
+      ? { state: 'ready', model: 'kokoro-82m-v1.0' }
+      : { state: 'download-required', reason: 'Download the narration voices to read documents aloud.' },
   };
+  if (narrationReady && typeof globalThis.AudioContext !== 'function') {
+    const noSound = () => {
+      throw new Error('No Web Audio in this browser: the e2e stand-in cannot play sound.');
+    };
+    globalThis.AudioContext = class {
+      constructor() {
+        this.currentTime = 0;
+        this.destination = {};
+        this.state = 'suspended';
+      }
+      resume() { this.state = 'running'; return Promise.resolve(); }
+      close() { this.state = 'closed'; return Promise.resolve(); }
+      createBuffer() { return noSound(); }
+      createBufferSource() { return noSound(); }
+    };
+  }
   let preferences = { sttModel: null, voice: null, speed: 1 };
   globalThis.docBlocksHost = {
     env: { surface: 'capacitor', surfaceLabel: 'DocBlocks', platform: 'android',
@@ -68,11 +98,22 @@ function fakeSpeechHostScript(progressPercent: number): string {
       prepare: async () => ({ ok: true, value: null }),
       transcribe: async () => ({ ok: true,
         value: { text: '', language: null, segments: [], durationMs: 0 } }),
-      synthesize: () => ({
-        done: Promise.resolve({ ok: false,
-          error: { code: 'model-missing', message: 'Download the narration voices.' } }),
-        cancel: () => undefined,
-      }),
+      synthesize: () => {
+        if (!narrationReady) {
+          return {
+            done: Promise.resolve({ ok: false,
+              error: { code: 'model-missing', message: 'Download the narration voices.' } }),
+            cancel: () => undefined,
+          };
+        }
+        let settle = () => undefined;
+        const done = new Promise((resolve) => { settle = resolve; });
+        return {
+          done,
+          cancel: () => settle({ ok: false,
+            error: { code: 'cancelled', message: 'Speech stopped.' } }),
+        };
+      },
     },
   };
 })();`;
@@ -80,9 +121,11 @@ function fakeSpeechHostScript(progressPercent: number): string {
 
 export async function installFakeSpeechHost(
   target: Page | BrowserContext,
-  options: { progressPercent?: number } = {},
+  options: { progressPercent?: number; narrationReady?: boolean } = {},
 ): Promise<void> {
-  await target.addInitScript({ content: fakeSpeechHostScript(options.progressPercent ?? 83) });
+  await target.addInitScript({
+    content: fakeSpeechHostScript(options.progressPercent ?? 83, options.narrationReady ?? false),
+  });
 }
 
 /**

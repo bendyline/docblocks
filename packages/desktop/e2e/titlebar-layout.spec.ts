@@ -98,7 +98,9 @@ test('keeps toolbar controls outside the native caption button area', async ({ l
   const spaceBelow = geometry.editorHeaderContentBottom - (geometry.exportBottom ?? Number.NaN);
   expect(Math.abs(spaceAbove - spaceBelow)).toBeLessThan(physicalPixel);
   for (const control of geometry.controls) {
-    expect(control.right, control.className).toBeLessThanOrEqual(geometry.toolbar.right);
+    // The view tabs end at the toolbar's edge; at fractional scale factors
+    // their rectangles can disagree by a rounding error far below a pixel.
+    expect(control.right, control.className).toBeLessThan(geometry.toolbar.right + physicalPixel);
     // The tab row holds the document name and the view tabs; everything
     // else wraps below it.
     if (!['squisq-toolbar-view-tabs', 'db-document-title'].includes(control.className)) {

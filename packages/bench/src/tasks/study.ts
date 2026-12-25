@@ -9,7 +9,7 @@
  * the source and a list of the facts a good aid would cover.
  */
 
-import { generateStudyAid, generateStudyCards, studyBudget } from '@bendyline/docblocks-react/ai';
+import { generateStudyAid, generateStudyCards, studyBudget } from '@bendyline/docblocks-engine/ai';
 import { markdownToDoc } from '@bendyline/squisq/doc';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import {

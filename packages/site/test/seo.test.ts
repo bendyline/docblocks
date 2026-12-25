@@ -131,10 +131,10 @@ describe('site SEO surface', () => {
   it('ships stable root metadata, structured data, and crawlable bootstrap content', async () => {
     const html = await read('index.html');
     expectIndexableDocument(html, 'https://docblocks.com/');
-    expect(html).to.include('<title>DocBlocks — Local-First Markdown Editor</title>');
+    expect(html).to.include('<title>DocBlocks — Notes, plans and checklists</title>');
     expect(html).to.include('<script type="application/ld+json">');
     expect(html).to.include('"@type": "SoftwareApplication"');
-    expect(html).to.include('The Markdown editor that turns one file into anything.');
+    expect(html).to.include('Turn notes into next steps.');
     expect(html).to.include('class="db-seo-bootstrap-sidebar"');
     expect(html).to.include('class="db-seo-bootstrap-toolbar"');
     expect(html).to.include('class="db-seo-bootstrap-document"');

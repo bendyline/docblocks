@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { OPEN_EVENTS } from '@bendyline/docblocks/host/ipc';
 import { resolveOpenRequests, resolveOpenUrl, sendOpenRequest } from '../main/open-requests.js';
 import { getWorkspaceRoots } from '../main/workspace-roots.js';
 import type { BrowserWindow } from 'electron';
@@ -94,7 +95,10 @@ describe('desktop open request resolution', () => {
       }),
     ).to.equal(true);
     expect(sent).to.deep.equal([
-      ['open-request', { kind: 'workspace-file', workspaceId: 'ws-1', path: '/notes/today.md' }],
+      [
+        OPEN_EVENTS.request.name,
+        { kind: 'workspace-file', workspaceId: 'ws-1', path: '/notes/today.md' },
+      ],
     ]);
   });
 });

@@ -1,7 +1,8 @@
 /**
- * The pipelines read Markdown and validate Mermaid through Squisq's editor
- * package, which expects a browser DOM, so the pack registers happy-dom
- * before loading them. happy-dom replaces `fetch` with a browser fetch that
+ * The pipelines come from `@bendyline/docblocks-engine/ai`, which needs no
+ * DOM, but the pack validates Mermaid with Squisq's editor package
+ * (`validateMermaidSource`), which does, so it registers happy-dom before
+ * loading that. happy-dom replaces `fetch` with a browser fetch that
  * sends CORS preflights a model server does not answer, and Node's fetch only
  * accepts Node's own AbortSignal: both are captured here, at import, before
  * anything registers a DOM. Import this module first.

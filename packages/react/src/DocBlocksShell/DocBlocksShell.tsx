@@ -64,9 +64,11 @@ import {
   decodeUtf8Text,
   FsError,
   getFileSystemProviderV2,
+  requireFileSystemProviderV2,
   imageEditCompanionPath,
   isEditableImagePath,
   isPermissionDeniedError,
+  isMarkdownFileName,
   isQuotaExceededError,
   moveFileBetweenWorkspaces,
   moveFileSystemEntry,
@@ -85,6 +87,7 @@ import {
   DocumentCommitConflictError,
   DocumentSessionConflictError,
   type DocumentCommitTarget,
+  type DocumentSession,
   type DocumentSessionEditScope,
 } from '@bendyline/docblocks/document';
 import { createMediaProviderFromContainer, type ContentContainer } from '@bendyline/squisq/storage';
@@ -94,9 +97,11 @@ import {
   hasDocBlocksHost,
   hostSupports,
   maybeGetDocBlocksHost,
+  noteSwallowed,
 } from '@bendyline/docblocks/host';
 import type {
   AiChatRequest,
+  AiKnowledgeArticleRequest,
   AiWorkspacePassage,
   ElectronWorkspaceInfo,
   OpenRequest,
@@ -149,7 +154,7 @@ import type { FileTreeReadIssue } from '../FileExplorer/useFileTree.js';
 import { DocumentTitleField } from './DocumentTitleField.js';
 import { filterVisibleFileEntries } from '../FileExplorer/entry-visibility.js';
 import { indexFolderContents } from '../FileExplorer/folder-contents.js';
-import { renameDraft, renamedFileName } from '../FileExplorer/file-names.js';
+import { renameDraft, renamedFileName, titleFieldName } from '../FileExplorer/file-names.js';
 import { WorkspacePicker } from '../WorkspacePicker/WorkspacePicker.js';
 import { WorkspaceSettingsButton } from '../WorkspacePicker/WorkspaceSettingsButton.js';
 import { BackupIcon, SplitViewIcon } from '../icons.js';
@@ -163,6 +168,7 @@ import {
 import {
   GeneratedCatalogPage,
   GeneratedFileFrame,
+  type GeneratedCatalogPageProps,
 } from '../WorkspaceSettings/GeneratedFileView.js';
 import {
   isEmptyWorkspaceSettingsPatch,
@@ -172,7 +178,16 @@ import {
   resolveWorkspaceSiteUrl,
   type WorkspaceSettingsPatch,
 } from '@bendyline/docblocks/workspace-settings';
-import { useDocumentSession } from '../hooks/useDocumentSession.js';
+import {
+  useDocumentSessionController,
+  useDocumentSessionValue,
+} from '../hooks/useDocumentSession.js';
+import {
+  sameShellSessionView,
+  selectContent,
+  selectFrontmatterBlock,
+  selectShellSessionView,
+} from './session-view.js';
 import {
   ExportToolbarControls,
   type ExportDestinationAdapter,
@@ -203,6 +218,17 @@ function loadEditorShell(): Promise<typeof import('./LazyEditorShell.js')> {
 }
 
 const EditorShell = lazy(loadEditorShell);
+
+/** A generated catalog page showing the session's text as it changes. */
+function SessionCatalogPage({
+  session,
+  ...props
+}: Omit<GeneratedCatalogPageProps, 'html'> & {
+  session: Pick<DocumentSession, 'subscribe' | 'getSnapshot'>;
+}) {
+  const html = useDocumentSessionValue(session, selectContent);
+  return <GeneratedCatalogPage html={html} {...props} />;
+}
 const DocumentConflictDialog = lazy(() => import('./DocumentConflictDialog.js'));
 // Reads the editor context, so a static import would pull the editor into the entry.
 const NewDocumentCaret = lazy(() =>
@@ -211,6 +237,10 @@ const NewDocumentCaret = lazy(() =>
 // Reads the editor context too, for the same reason.
 const ShowWriteView = lazy(() =>
   import('./ShowWriteView.js').then((m) => ({ default: m.ShowWriteView })),
+);
+// And so does this one.
+const LinkedTitle = lazy(() =>
+  import('./LinkedTitle.js').then((m) => ({ default: m.LinkedTitle })),
 );
 // The git dialogs/status bar only ever render under the Electron host, so
 // they load as a split chunk -- the site never pays for them (the entry
@@ -221,6 +251,12 @@ const QuickOpenDialog = lazy(() =>
 );
 const KeyboardShortcutsDialog = lazy(() =>
   import('./KeyboardShortcutsDialog.js').then((m) => ({ default: m.KeyboardShortcutsDialog })),
+);
+const RecentlyDeletedDialog = lazy(() =>
+  import('./RecentlyDeletedDialog.js').then((m) => ({ default: m.RecentlyDeletedDialog })),
+);
+const TrackChecklist = lazy(() =>
+  import('../Home/TrackChecklist.js').then((m) => ({ default: m.TrackChecklist })),
 );
 const WorkspaceSearchPanel = lazy(() =>
   import('../WorkspaceSearch/WorkspaceSearchPanel.js').then((m) => ({
@@ -273,6 +309,11 @@ const DocumentPropertiesStrip = lazy(() =>
     default: module.DocumentPropertiesStrip,
   })),
 );
+const VoiceNoteStrip = lazy(() =>
+  import('../VoiceNotes/VoiceNoteStrip.js').then((module) => ({
+    default: module.VoiceNoteStrip,
+  })),
+);
 const TextFromNarration = lazy(() =>
   import('../Speech/TextFromNarration.js').then((module) => ({
     default: module.TextFromNarration,
@@ -320,10 +361,11 @@ import {
   type ProofingPreferences,
 } from '../preferences/proofing.js';
 import { loadQuickJotVisible, saveQuickJotVisible } from '../preferences/quick-jot.js';
+import { forgetJotDraft } from '../QuickJot/draft.js';
 import { QuickJot } from '../QuickJot/QuickJot.js';
 import { createQuickJotActions } from '../QuickJot/quick-jot-actions.js';
 import { retainFileSystemProvider } from '../provider-lease.js';
-import { useDocumentTitle } from './document-title.js';
+import { titleForSelectedFile, useDocumentTitle } from './document-title.js';
 import { decodeDbkWorkspace } from './dbk-import.js';
 import { resolveShellEditorLinkTarget } from './editor-link-navigation.js';
 import { ensureShellWikiArticle, wikiArticleExtension, wikiFileSetKey } from './wiki-articles.js';
@@ -355,7 +397,11 @@ import {
   NewDocumentGallery,
   type NewDocumentGalleryChoice,
 } from '../components/NewDocumentGallery.js';
-import { firstFreeDocumentPath, newDocumentMarkdown } from './new-document-templates.js';
+import {
+  firstFreeDocumentPath,
+  firstFreeRenamePath,
+  newDocumentMarkdown,
+} from './new-document-templates.js';
 import { startTypedWhileOpening, type TypedWhileOpening } from './typedWhileOpening.js';
 import { EditorErrorBoundary } from './EditorErrorBoundary.js';
 import { localDateStamp } from '../local-date.js';
@@ -404,7 +450,9 @@ import { useFormFactorAttributes } from '../layout/useFormFactorAttributes.js';
 import { useInterfaceFontAttribute } from '../layout/useInterfaceFontAttribute.js';
 import { useEdgeSwipe } from './useEdgeSwipe.js';
 import { useEditorFileDrop } from './useEditorFileDrop.js';
+import { useDeferredShortcut } from './useDeferredShortcut.js';
 import { useShellShortcuts, type ShellShortcutHandlers } from './useShellShortcuts.js';
+import { usePersistedPreference } from '../preferences/use-persisted-preference.js';
 import { findShortcutLabel, isApplePlatform, shortcutLabel } from './keyboard-shortcuts.js';
 import type { QuickOpenItem, QuickOpenPin } from '../QuickOpen/quick-open-ranking.js';
 import type { WorkspaceSearchOpenRequest } from '../WorkspaceSearch/WorkspaceSearchPanel.js';
@@ -424,6 +472,7 @@ import {
 import { UpdateAvailableNotice } from './UpdateAvailableNotice.js';
 import { CompactWelcomeScreen, WelcomeScreen } from './WelcomeScreen.js';
 import {
+  fileStemForTitle,
   kindFolderFor,
   kindFoldersOf,
   locateTask,
@@ -436,7 +485,7 @@ import { DOCUMENT_PROPERTY_KEYS, localDateOf } from '@bendyline/docblocks/proper
 import { createPageActions, describeActionError } from '../Home/page-actions.js';
 import { amendDigestAfterToggle, toggleTaskElsewhere } from '../Home/elsewhere-tasks.js';
 import { keepDocumentVersion } from '../Home/keep-version.js';
-import type { FeatureOffers, ShellPageContext } from '../Home/page-context.js';
+import type { FeatureOffers, ShellPageContext, VoiceNotesContext } from '../Home/page-context.js';
 import {
   describeChoice,
   type FolderChoice,
@@ -444,6 +493,12 @@ import {
 } from '../FolderPicker/folder-tree.js';
 import { listProviderFolders } from '../FolderPicker/list-folders.js';
 import { ShellNav, type ShellNavItem } from '../Home/ShellNav.js';
+import { voiceNoteHeading } from '@bendyline/docblocks/voice-notes';
+import { RecordingChip } from '../VoiceNotes/RecordingChip.js';
+import type { VoiceNoteFiles } from '../VoiceNotes/VoiceNoteStrip.js';
+import type { FinishedVoiceNote } from '../VoiceNotes/voice-note-session.js';
+import { canRecordVoiceNotes } from '../VoiceNotes/web-voice-recorder.js';
+import { loadVoiceNotesUsed, saveVoiceNotesUsed } from '../preferences/voice-notes.js';
 import {
   buildShellPageHash,
   parseShellPageHash,
@@ -466,6 +521,8 @@ import { createSearchTextStore } from '../WorkspaceSearch/search-text-store.js';
 import { useHomeDigests, type HomeDigestSources } from '../Home/useHomeDigests.js';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { createProviderTaskGateway, type TaskGateway } from '../Tasks/task-operations.js';
+import { moveToRecovery } from './recently-deleted.js';
+import { SharedCopyNotice } from './SharedCopyNotice.js';
 import { PasteDocumentDialog } from './PasteDocumentDialog.js';
 import {
   fileNameForPastedTitle,
@@ -484,22 +541,35 @@ import {
   useOtherWorkspaceIndexes,
   type OtherWorkspaceSources,
 } from '../WorkspaceIndex/useOtherWorkspaceIndexes.js';
-import { useHostSemanticSearch } from '../WorkspaceIndex/host-embedder.js';
+import { useHostSemanticSearch, useWarmEmbedder } from '../WorkspaceIndex/host-embedder.js';
 import {
   findTextForPassage,
   findWorkspacePassages,
-  useAiProviderRemote,
+  aiRunsRemotely,
   withWorkspaceGrounding,
   workspaceCatalogId,
 } from '../Ai/workspace-grounding.js';
+import type { AskAccess } from '@bendyline/docblocks-engine/ai/ask-access';
 import type { AskNotice } from '../Ai/AiAskPanel.js';
-import type { AskActions } from '../Ai/ask-proposals.js';
+import type { StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import type { AskActions } from '@bendyline/docblocks-engine/ai/ask-proposals';
+import type { AskTurnFacts } from '@bendyline/docblocks-engine/ai/ask-turn';
+import {
+  createIndexAskWorkspace,
+  type AskWorkspace,
+} from '@bendyline/docblocks-engine/ai/ask-workspace';
 import { useAiInvitation } from '../Ai/ai-invitation.js';
 import { isAiOffered, isAiOptedOut, useOptionalAiStatus } from '../Ai/ai-status.js';
-import type { AskChat, AskTurn, WorkspaceAskSession } from '../Ai/workspace-ask.js';
+import type {
+  AskChat,
+  AskTools,
+  AskTurn,
+  WorkspaceAskSession,
+} from '@bendyline/docblocks-engine/ai';
 import type { ChatStore } from '../Ai/ask-chats.js';
 import type { AskChats } from '../Ai/AskChatList.js';
-import { chatDocumentPaths, listChats } from '../Ai/chat-folders.js';
+import { chatDocumentPaths, listChats } from '@bendyline/docblocks-engine/ai/chat-folders';
+import { askActionsFor, askChangeTargetFor } from '../Ai/ask-page-actions.js';
 import {
   loadWorkspaceGroundingChoices,
   saveWorkspaceGroundingChoices,
@@ -523,6 +593,7 @@ import {
 } from '../WorkspaceIndex/recent-documents.js';
 import { WorkspaceAuthorityBarrier } from './workspace-authority-barrier.js';
 import {
+  addLooseFileMediaToSession,
   copyTransientWorkspaceContents,
   copyWorkspaceContents,
   removeCopiedEntries,
@@ -536,6 +607,19 @@ import {
 import { createNativeFileActions } from './native-file-actions.js';
 import { OpeningNotice } from './OpeningNotice.js';
 import { useOpeningNotice } from './useOpeningNotice.js';
+import { openFailureText } from './open-failure-text.js';
+import { buildDocumentHash, parseDocumentHash, planStartup } from './startup-plan.js';
+import {
+  openWorkspaceProvider,
+  switchWorkspace,
+  type WorkspaceProviderSources,
+} from './workspace-providers.js';
+import {
+  openFolder,
+  openFolderFailureText,
+  pickBrowserFolder,
+  pickHostFolder,
+} from './open-folder.js';
 import {
   isAppDefaultWorkspace,
   isWelcomeDocumentPath,
@@ -869,39 +953,6 @@ interface DocumentOpenView {
   sharedMode: SharedDocumentMode | null;
 }
 
-/**
- * Something a first-time visitor brought opens as slides: seeing their own
- * words become a designed deck is the quickest way to show what DocBlocks
- * does. Write is one tab away.
- */
-const OPEN_AS_SLIDESHOW: DocumentOpenView = { view: 'preview', sharedMode: 'slideshow' };
-
-/** Encode workspace + optional file path into a URL hash. */
-function buildHash(workspaceId: string, filePath?: string | null): string {
-  const ws = encodeURIComponent(workspaceId);
-  if (!filePath) return `#${ws}`;
-  const fp = filePath.replace(/^\//, '');
-  return `#${ws}/${encodeURIComponent(fp)}`;
-}
-
-/** Decode the current URL hash into workspace id + file path. */
-function parseHash(): { workspaceId: string; filePath: string | null } | null {
-  const raw = window.location.hash.slice(1);
-  if (!raw) return null;
-  try {
-    const slashIdx = raw.indexOf('/');
-    if (slashIdx === -1) {
-      return { workspaceId: decodeURIComponent(raw), filePath: null };
-    }
-    return {
-      workspaceId: decodeURIComponent(raw.slice(0, slashIdx)),
-      filePath: '/' + decodeURIComponent(raw.slice(slashIdx + 1)),
-    };
-  } catch {
-    return null;
-  }
-}
-
 function dirnameOf(p: string): string {
   const clean = p.replace(/^\/+/, '');
   const idx = clean.lastIndexOf('/');
@@ -952,25 +1003,13 @@ async function createMarkdownFile(
   path: string,
   content: string,
 ): Promise<void> {
-  if (getFileSystemProviderV2(provider)) {
-    try {
-      await writeProviderText(provider, path, content, 'create');
-    } catch (error: unknown) {
-      if (error instanceof FsError && error.code === 'already-exists') {
-        throw new Error('A document with that name already exists.');
-      }
-      throw error;
-    }
-  } else if (provider.commitFile) {
-    const result = await provider.commitFile(path, content, null);
-    if (result.status === 'conflict') {
+  try {
+    await writeProviderText(provider, path, content, 'create');
+  } catch (error: unknown) {
+    if (error instanceof FsError && error.code === 'already-exists') {
       throw new Error('A document with that name already exists.');
     }
-  } else {
-    if (await providerEntryExists(provider, path)) {
-      throw new Error('A document with that name already exists.');
-    }
-    await writeProviderText(provider, path, content);
+    throw error;
   }
 }
 
@@ -998,9 +1037,9 @@ async function readProviderDirectory(
   provider: FileSystemProvider,
   path: string,
 ): Promise<FileSystemEntry[]> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (!providerV2) return provider.readDirectory(path);
-  const entries = await providerV2.readDirectory(parseWorkspacePath(path));
+  const entries = await requireFileSystemProviderV2(provider).readDirectory(
+    parseWorkspacePath(path),
+  );
   return entries.map((entry) => ({ kind: entry.kind, name: entry.name, path: entry.path }));
 }
 
@@ -1008,9 +1047,7 @@ async function readProviderText(
   provider: FileSystemProvider,
   path: string,
 ): Promise<string | null> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (!providerV2) return provider.readFile(path);
-  const file = await providerV2.readFile(parseWorkspacePath(path));
+  const file = await requireFileSystemProviderV2(provider).readFile(parseWorkspacePath(path));
   return file
     ? decodeUtf8Text(file.data, { label: 'The document', path: parseWorkspacePath(path) })
     : null;
@@ -1020,34 +1057,27 @@ async function pinnedProviderFileExists(
   provider: FileSystemProvider,
   path: string,
 ): Promise<boolean> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (!providerV2) return provider.exists(path);
-  const entry = await providerV2.stat(parseWorkspacePath(path));
+  const entry = await requireFileSystemProviderV2(provider).stat(parseWorkspacePath(path));
   if (!entry) return false;
   if (entry.kind !== 'file') throw new Error('The pinned path is no longer a document.');
   return true;
 }
 
-/** Delete one pinned file with the strongest conditional semantics offered by its provider. */
+/** Delete one pinned file only while it is still the version just seen. */
 async function removePinnedProviderFile(
   provider: FileSystemProvider,
   path: string,
 ): Promise<boolean> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (providerV2) {
-    const canonical = parseWorkspacePath(path);
-    const entry = await providerV2.stat(canonical);
-    if (!entry) return false;
-    if (entry.kind !== 'file') throw new Error('The pinned path is no longer a document.');
-    await providerV2.remove(canonical, {
-      recursive: false,
-      missing: 'error',
-      expectedVersion: entry.version,
-    });
-    return true;
-  }
-  if (!(await provider.exists(path))) return false;
-  await provider.delete(path);
+  const providerV2 = requireFileSystemProviderV2(provider);
+  const canonical = parseWorkspacePath(path);
+  const entry = await providerV2.stat(canonical);
+  if (!entry) return false;
+  if (entry.kind !== 'file') throw new Error('The pinned path is no longer a document.');
+  await providerV2.remove(canonical, {
+    recursive: false,
+    missing: 'error',
+    expectedVersion: entry.version,
+  });
   return true;
 }
 
@@ -1130,6 +1160,21 @@ async function createHostProviderFromWorkspace(
   }
   return createHostFileSystemProvider(ws.id, ws.name, ws.rootPath);
 }
+
+/** Where each kind of saved workspace gets its storage (see workspace-providers.ts). */
+const WORKSPACE_PROVIDER_SOURCES: WorkspaceProviderSources = {
+  transient: (workspaceId) => getTransientWorkspace(workspaceId)?.provider ?? null,
+  registerHostWorkspace: (workspaceId) => getDocBlocksHost().workspaces.register(workspaceId),
+  createHostProvider: (workspace, rootPath) =>
+    createHostFileSystemProvider(workspace.id, workspace.name, rootPath),
+  restoreBrowserFolder: async (workspaceId, silent) =>
+    (await loadNativeFileSystem()).tryRestoreNativeFolder(
+      workspaceId,
+      silent ? { prompt: false, mode: 'readwrite' } : {},
+    ),
+  createIndexedDbProvider: (workspace) =>
+    createIndexedDbFileSystemProvider(workspace.id, workspace.name),
+};
 
 // Below these pane widths the view tabs take a row of their own and every
 // remaining control drops below them. Electron needs the extra headroom
@@ -1227,12 +1272,23 @@ export function DocBlocksShell({
   firstRunGreeting,
 }: DocBlocksShellProps) {
   const osTheme = useOsTheme();
-  const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
-  const [accentColor, setAccentColor] = useState<AccentColor>(loadAccentColor);
-  const [interfaceFont, setInterfaceFont] = useState<InterfaceFontPreference>(loadInterfaceFont);
-  const [writeCanvasSettings, setWriteCanvasSettings] = useState<WriteCanvasPreferences>(
-    loadWriteCanvasPreferences,
+  const [themePreference, handleThemeChange] = usePersistedPreference<ThemePreference>(
+    loadThemePreference,
+    saveThemePreference,
   );
+  const [accentColor, handleAccentColorChange] = usePersistedPreference<AccentColor>(
+    loadAccentColor,
+    saveAccentColor,
+  );
+  const [interfaceFont, setInterfaceFont] = usePersistedPreference<InterfaceFontPreference>(
+    loadInterfaceFont,
+    saveInterfaceFont,
+  );
+  const [writeCanvasSettings, handleWriteCanvasSettingsChange] =
+    usePersistedPreference<WriteCanvasPreferences>(
+      loadWriteCanvasPreferences,
+      saveWriteCanvasPreferences,
+    );
   // The editor takes squisq's WriteCanvasSettings shape: numeric levers plus the
   // font scheme resolved to header/body CSS families. `fontScheme` itself stays
   // in the persisted preferences (and drives the Settings picker) but is not a
@@ -1263,7 +1319,7 @@ export function DocBlocksShell({
         : undefined,
     [hostAi],
   );
-  const aiProviderRemote = useAiProviderRemote(hostAi);
+
   const [groundingChoices, setGroundingChoices] = useState(loadWorkspaceGroundingChoices);
   const speech = hostSupports('speechModelManagement')
     ? maybeGetDocBlocksHost()?.speech
@@ -1297,6 +1353,7 @@ export function DocBlocksShell({
   // (Write › Summarize) and Generate in Write › Study cards — only while AI is
   // on, or this device is invited to turn it on: hidden AI is not shown disabled.
   const aiStatus = useOptionalAiStatus(ai);
+  const aiProviderRemote = aiStatus ? aiRunsRemotely(aiStatus) : false;
   const aiOffered = isAiOffered(aiStatus, aiInvitation.invite);
   const presentationAssistant = useMemo(
     () => (ai && aiOffered ? createPresentationAssistant(ai) : undefined),
@@ -1323,11 +1380,6 @@ export function DocBlocksShell({
     [speech, openDictationSettings],
   );
 
-  const handleThemeChange = useCallback((pref: ThemePreference) => {
-    setThemePreference(pref);
-    saveThemePreference(pref);
-  }, []);
-
   // Keep the browser's theme-color metas in sync with the resolved theme so
   // the installed web app's titlebar (Window Controls Overlay caption area,
   // Android status bar) matches the shell chrome. Both media-attributed
@@ -1341,33 +1393,16 @@ export function DocBlocksShell({
     });
   }, [resolvedTheme]);
 
-  const handleAccentColorChange = useCallback((color: AccentColor) => {
-    setAccentColor(color);
-    saveAccentColor(color);
-  }, []);
+  const [proofingPreferences, handleProofingPreferencesChange] =
+    usePersistedPreference<ProofingPreferences>(loadProofingPreferences, saveProofingPreferences);
 
-  const handleWriteCanvasSettingsChange = useCallback((settings: WriteCanvasPreferences) => {
-    setWriteCanvasSettings(settings);
-    saveWriteCanvasPreferences(settings);
-  }, []);
-
-  const [proofingPreferences, setProofingPreferences] =
-    useState<ProofingPreferences>(loadProofingPreferences);
-  const handleProofingPreferencesChange = useCallback((settings: ProofingPreferences) => {
-    setProofingPreferences(settings);
-    saveProofingPreferences(settings);
-  }, []);
-
-  const [quickJotVisible, setQuickJotVisible] = useState(loadQuickJotVisible);
+  const [quickJotVisible, setQuickJotVisible] = usePersistedPreference(
+    loadQuickJotVisible,
+    saveQuickJotVisible,
+  );
   const quickJotSetting = useMemo(
-    () => ({
-      visible: quickJotVisible,
-      onChange: (visible: boolean) => {
-        setQuickJotVisible(visible);
-        saveQuickJotVisible(visible);
-      },
-    }),
-    [quickJotVisible],
+    () => ({ visible: quickJotVisible, onChange: setQuickJotVisible }),
+    [quickJotVisible, setQuickJotVisible],
   );
   /** True while Quick Jot holds the microphone; the editor's own dictation waits. */
   const [quickJotDictating, setQuickJotDictating] = useState(false);
@@ -1375,32 +1410,28 @@ export function DocBlocksShell({
   // Semantic search needs the host's embedding model and the worker index.
   const semanticSearchAvailable =
     workspaceIndexWorker !== undefined && hostSupports('semanticEmbeddings');
-  const [semanticSearchEnabled, setSemanticSearchEnabled] = useState(loadSemanticSearchEnabled);
-  const handleSemanticSearchChange = useCallback((enabled: boolean) => {
-    setSemanticSearchEnabled(enabled);
-    saveSemanticSearchEnabled(enabled);
-  }, []);
+  const [semanticSearchEnabled, handleSemanticSearchChange] = usePersistedPreference(
+    loadSemanticSearchEnabled,
+    saveSemanticSearchEnabled,
+  );
   // Present whenever the host can embed, so the index keeps the model's
   // chunking (and its vectors) while the switch is off.
   const hostSemanticSearch = useHostSemanticSearch(semanticSearchAvailable);
   const workspaceEmbedder = hostSemanticSearch.embedder;
 
-  const [viewPreferences, setViewPreferences] = useState<ViewPreferences>(loadViewPreferences);
-  const handleViewPreferencesChange = useCallback((prefs: ViewPreferences) => {
-    setViewPreferences(prefs);
-    saveViewPreferences(prefs);
-  }, []);
+  const [viewPreferences, handleViewPreferencesChange] = usePersistedPreference<ViewPreferences>(
+    loadViewPreferences,
+    saveViewPreferences,
+  );
   const shellRef = useRef<HTMLDivElement>(null);
   const formFactor = useFormFactor(shellRef);
-  const [sidebarPreference, setSidebarPreference] =
-    useState<DbSidebarPreference>(loadSidebarPreference);
+  const [sidebarPreference, updateSidebarPreference] = usePersistedPreference<DbSidebarPreference>(
+    loadSidebarPreference,
+    saveSidebarPreference,
+  );
   const layoutMode = resolveLayoutMode(formFactor, sidebarPreference);
   // One pane at a time: the sidebar becomes an overlay drawer over the editor.
   const singlePane = layoutMode === 'single-pane';
-  const updateSidebarPreference = useCallback((preference: DbSidebarPreference) => {
-    setSidebarPreference(preference);
-    saveSidebarPreference(preference);
-  }, []);
   const defaultPreviewViewportPreset = useResponsivePreviewViewportPreset();
   // Keep a true first visit in the compact file pane so the product can
   // explain itself before opening a document. Once the one-time welcome has
@@ -1515,7 +1546,9 @@ export function DocBlocksShell({
   const showToast = useCallback((kind: 'success' | 'error', message: string) => {
     setSaveToast({ kind, message });
     if (saveToastTimerRef.current) clearTimeout(saveToastTimerRef.current);
-    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), 3000);
+    // Long enough to read: about 60 ms a character, from 3 to 10 seconds.
+    const shownMs = Math.min(10_000, Math.max(3_000, message.length * 60));
+    saveToastTimerRef.current = setTimeout(() => setSaveToast(null), shownMs);
   }, []);
   const declineAiInvitation = useCallback(() => {
     dismissAiInvitation();
@@ -1549,6 +1582,15 @@ export function DocBlocksShell({
     retitle: { from: string; to: string } | null;
   } | null>(null);
   const clearNewDocumentCaret = useCallback(() => setNewDocumentCaret(null), []);
+  // Set while the open document is renamed after its own `# Title`, so the
+  // rename leaves that title as typed instead of retitling it from the name.
+  const renamingFromTitleRef = useRef(false);
+  // The open document was renamed while it may still be only its `# Title`:
+  // the title it takes once it reopens at `path` (see LinkedTitle).
+  const [pendingRetitle, setPendingRetitle] = useState<{ path: string; title: string } | null>(
+    null,
+  );
+  const clearPendingRetitle = useCallback(() => setPendingRetitle(null), []);
   // Keys typed between Create and the new document's editor taking focus.
   const typedWhileOpeningRef = useRef<TypedWhileOpening | null>(null);
   // What was typed after an Enter that named the document while it opened.
@@ -1841,6 +1883,12 @@ export function DocBlocksShell({
       void subscription?.dispose();
     };
   }, [activeWorkspaceId, pinnedDocuments, provider, setPinnedAvailability]);
+  const [recoveryWorkspace, setRecoveryWorkspace] = useState<string | null>(null);
+  const recoverable =
+    activeWorkspaceDescriptor?.type === 'indexeddb' &&
+    activeWorkspaceDescriptor.id === activeWorkspaceId;
+  const sharedSnapshot =
+    activeWorkspaceDescriptor?.type === 'transient' && !activeWorkspaceDescriptor.origin;
   const [transientMoveDestinations, setTransientMoveDestinations] = useState<WorkspaceDescriptor[]>(
     [],
   );
@@ -1851,7 +1899,19 @@ export function DocBlocksShell({
     }
     let cancelled = false;
     const electron = hostSupports('nativeWorkspaces');
+    // A first visit via a shared link skips normal default workspace setup.
     void listWorkspaces()
+      .then(async (workspaces) => {
+        if (
+          !electron &&
+          !activeWorkspaceDescriptor.origin &&
+          !workspaces.some((w) => w.type === 'indexeddb')
+        ) {
+          await ensureDefaultWorkspace();
+          return listWorkspaces();
+        }
+        return workspaces;
+      })
       .then((workspaces) => {
         if (cancelled) return;
         setTransientMoveDestinations(
@@ -1944,10 +2004,15 @@ export function DocBlocksShell({
   );
   const workspaceIndexRef = useRef(workspaceIndex.index);
   workspaceIndexRef.current = workspaceIndex.index;
-  const workspaceGrounding =
-    semanticSearchAvailable &&
-    semanticSearchEnabled &&
-    workspaceGroundingEnabled(groundingChoices, activeWorkspaceId, aiProviderRemote);
+  // The person's say over whether AI actions may carry passages from this
+  // workspace's notes, which also needs search by meaning. Ask does not
+  // consult it: it always works in the open workspace.
+  const workspaceAiAllowed = workspaceGroundingEnabled(
+    groundingChoices,
+    activeWorkspaceId,
+    aiProviderRemote,
+  );
+  const workspaceGrounding = semanticSearchAvailable && semanticSearchEnabled && workspaceAiAllowed;
   const handleWorkspaceGroundingChange = useCallback(
     (enabled: boolean) => {
       if (!activeWorkspaceId) return;
@@ -1982,14 +2047,14 @@ export function DocBlocksShell({
   };
 
   const [workspaceSettingsOpen, setWorkspaceSettingsOpen] = useState(false);
-  const [versioningPreference, setVersioningPreference] =
-    useState<VersioningPreference>(loadVersioningPreference);
-  const handleVersioningPreferenceChange = useCallback((pref: VersioningPreference) => {
-    setVersioningPreference(pref);
-    saveVersioningPreference(pref);
-  }, []);
+  const [versioningPreference, handleVersioningPreferenceChange] =
+    usePersistedPreference<VersioningPreference>(
+      loadVersioningPreference,
+      saveVersioningPreference,
+    );
   const effectiveVersioning =
     allowVersioning &&
+    !sharedSnapshot &&
     resolveVersioningEnabled(
       activeWorkspaceDescriptor,
       versioningPreference,
@@ -2114,11 +2179,10 @@ export function DocBlocksShell({
   // The query, shared by the search pane and Home's search box.
   const [searchTextStore] = useState(createSearchTextStore);
   // Search covers every workspace on the device, or only the open one.
-  const [searchAllWorkspaces, setSearchAllWorkspaces] = useState(loadSearchAllWorkspaces);
-  const handleSearchAllWorkspacesChange = useCallback((all: boolean) => {
-    setSearchAllWorkspaces(all);
-    saveSearchAllWorkspaces(all);
-  }, []);
+  const [searchAllWorkspaces, handleSearchAllWorkspacesChange] = usePersistedPreference(
+    loadSearchAllWorkspaces,
+    saveSearchAllWorkspaces,
+  );
   // Every way of opening a document (explorer, quick-open, pins, links, restore)
   // ends in `selectedFile`, so recency and index priority follow it here.
   useEffect(() => {
@@ -2250,15 +2314,19 @@ export function DocBlocksShell({
     () => filterVisibleFileEntries(folderEntries, hiddenOutputPaths),
     [folderEntries, hiddenOutputPaths],
   );
-  const { session: documentSession, snapshot: documentSnapshot } = useDocumentSession(500);
+  const documentSession = useDocumentSessionController(500);
+  // The session publishes a snapshot per keystroke. The shell renders its
+  // state (which document, saved or not, what failed), never its text, so it
+  // subscribes to that alone; see session-view.ts.
+  const documentSnapshot = useDocumentSessionValue(
+    documentSession,
+    selectShellSessionView,
+    sameShellSessionView,
+  );
   // The session snapshot is the sole owner of document content and edit
   // identity. React retains only presentation state (path/folder/view).
-  const editorContent = documentSnapshot.content;
   // Frontmatter-derived editor state re-reads only when the frontmatter changes.
-  const editorFrontmatter = useMemo(
-    () => /^---\r?\n[\s\S]*?\r?\n---/.exec(editorContent)?.[0] ?? '',
-    [editorContent],
-  );
+  const editorFrontmatter = useDocumentSessionValue(documentSession, selectFrontmatterBlock);
   const [selectedHtmlOutput, setSelectedHtmlOutput] = useState<OutsideInHtmlOutput | null>(null);
   useEffect(() => {
     if (selectedOutsideIn?.format !== 'html') {
@@ -2363,12 +2431,11 @@ export function DocBlocksShell({
       setExplorerKey((key) => key + 1);
     }
   }, [provider, workspaceOutputsResult]);
-  const [fileExplorerSortMode, setFileExplorerSortMode] =
-    useState<FileExplorerSortMode>(loadFileExplorerSortMode);
-  const handleFileExplorerSortModeChange = useCallback((mode: FileExplorerSortMode) => {
-    setFileExplorerSortMode(mode);
-    saveFileExplorerSortMode(mode);
-  }, []);
+  const [fileExplorerSortMode, handleFileExplorerSortModeChange] =
+    usePersistedPreference<FileExplorerSortMode>(
+      loadFileExplorerSortMode,
+      saveFileExplorerSortMode,
+    );
   const [initialView, setInitialView] = useState<EditorView>('wysiwyg');
   const [initialSharedMode, setInitialSharedMode] = useState<SharedDocumentMode | null>(null);
   // First-run gateway over the welcome document's Play view.
@@ -2390,6 +2457,11 @@ export function DocBlocksShell({
     });
   }, []);
   const [aiPanel, setAiPanel] = useState<AiPanel | null>(null);
+  // The embedding model is unloaded between uses; bring it back as a search by meaning nears.
+  useWarmEmbedder(
+    semanticSearchEnabled ? workspaceEmbedder : null,
+    (searchMounted && sidebarView === 'search') || aiPanel !== null || shellPage?.kind === 'ask',
+  );
   const navigationRequestRef = useRef(0);
   const workspaceAuthorityBarrier = useMemo(() => new WorkspaceAuthorityBarrier(), []);
   const preparedCloseRequestRef = useRef<string | null>(null);
@@ -2777,7 +2849,7 @@ export function DocBlocksShell({
 
   /** Push a new history entry with the given hash. */
   const pushHash = useCallback((wsId: string, filePath?: string | null) => {
-    const hash = buildHash(wsId, filePath);
+    const hash = buildDocumentHash(wsId, filePath);
     if (window.location.hash !== hash) {
       window.history.pushState(null, '', hash);
     }
@@ -2805,45 +2877,32 @@ export function DocBlocksShell({
       // Transient (session-only) workspaces -- a loose file or `.dbk` opened
       // from the OS -- carry a pre-built in-memory provider in the registry.
       const transient = getTransientWorkspace(wsId);
-      let ws: WorkspaceDescriptor | undefined;
-      let fsProvider: FileSystemProvider | null = null;
-      if (transient) {
-        ws = transient.descriptor;
-        fsProvider = transient.provider;
-      } else {
-        const workspaces = await listWorkspaces();
-        ws = workspaces.find((w) => w.id === wsId);
-        if (!ws) return null;
-        if (ws.type === 'host-native') {
-          fsProvider = await createHostProviderFromWorkspace(ws);
-          if (!fsProvider) return null;
-        } else if (ws.type === 'native') {
-          const restored = await (
-            await loadNativeFileSystem()
-          ).tryRestoreNativeFolder(
-            ws.id,
-            folderAccess === 'silent' ? { prompt: false, mode: 'readwrite' } : {},
-          );
-          if (restored.kind !== 'ready') {
-            const request: FolderAccessRequest = {
-              workspace: ws,
-              filePath,
-              reason: restored.kind,
-              ...(view ? { view } : {}),
-            };
-            // Startup keeps the first folder it could not open (the last
-            // session's); a click replaces it with the one just asked for.
-            setFolderAccessRequest((current) =>
-              folderAccess === 'silent' ? (current ?? request) : request,
-            );
-            return null;
-          }
-          fsProvider = restored.provider;
-        } else {
-          fsProvider = await createIndexedDbFileSystemProvider(ws.id, ws.name);
-        }
+      const ws = transient
+        ? transient.descriptor
+        : (await listWorkspaces()).find((w) => w.id === wsId);
+      if (!ws) return null;
+      const opened = await openWorkspaceProvider(ws, WORKSPACE_PROVIDER_SOURCES, {
+        silent: folderAccess === 'silent',
+      });
+      if (opened.kind === 'folder-access') {
+        const request: FolderAccessRequest = {
+          workspace: ws,
+          filePath,
+          reason: opened.reason,
+          ...(view ? { view } : {}),
+        };
+        // Startup keeps the first folder it could not open (the last
+        // session's); a click replaces it with the one just asked for.
+        setFolderAccessRequest((current) =>
+          folderAccess === 'silent' ? (current ?? request) : request,
+        );
+        return null;
       }
-      if (!ws || !fsProvider) return null;
+      if (opened.kind === 'unavailable') {
+        noteSwallowed('workspace.open', opened.error);
+        return null;
+      }
+      const fsProvider = opened.provider;
       let adopted = false;
       try {
         await touchWorkspace(ws.id);
@@ -2950,10 +3009,10 @@ export function DocBlocksShell({
             options.navigationRequestId,
             options.sharedMode ?? null,
           )) !== null;
-        // A file the OS launched, or a shared link, can land after first-run
-        // startup has already put the welcome screen up. That screen belongs
-        // over the welcome document, never over the file the person opened.
+        // A file the OS launched, or a shared link, can land behind the welcome
+        // screen, or on a phone behind the file list. It belongs in front.
         if (opened) closeWelcomeGateway();
+        if (opened) setMobileShowEditor(true);
         return opened;
       } finally {
         if (!opened && getTransientWorkspace(options.id)?.provider === options.provider) {
@@ -2974,9 +3033,8 @@ export function DocBlocksShell({
           targetDocumentPath: primaryFile,
           profile: 'shared-link',
         });
-        // Keep the sender's file name, which the link carries, rather than
-        // calling every received document "shared". A hand-made link is
-        // untrusted, so the name passes through the sender's own sanitizer.
+        // Keep the sender's file name, which the link carries. A hand-made link
+        // is untrusted, so the name passes through the sender's own sanitizer.
         primaryFile = sharedDocumentFilename(decoded.sourceDocumentPath);
         mem.replaceContents({
           files: decoded.files.map((file) =>
@@ -2995,8 +3053,8 @@ export function DocBlocksShell({
         primaryFile,
         push: false,
         navigationRequestId,
-        view: payload.mode ? 'preview' : 'wysiwyg',
-        sharedMode: payload.mode,
+        view: 'preview',
+        sharedMode: payload.mode ?? 'page',
       });
     },
     [adoptTransientWorkspace],
@@ -3309,104 +3367,74 @@ export function DocBlocksShell({
       workspaceAuthorityBarrier.markReady();
       if (!isCurrent()) return;
 
-      // Shared links are a distinct, bounded wire format. Never let malformed
-      // shared input fall through and become a workspace id.
-      const sharedHash = parseSharedDocumentHash(window.location.hash);
-      if (sharedHash.kind === 'invalid') {
-        setWorkspaceStartupError(sharedHash.message);
-        return;
-      }
-      if (sharedHash.kind === 'valid') {
-        try {
-          const opened = await startupOpenSharedDocumentRef.current(sharedHash.payload, requestId);
-          if (!isCurrent()) return;
-          if (!opened) {
-            setWorkspaceStartupError('This shared document link could not be opened.');
-          }
-        } catch (error: unknown) {
-          if (isCurrent()) {
-            setWorkspaceStartupError(
-              error instanceof Error
-                ? `This shared document link could not be opened: ${error.message}`
-                : 'This shared document link could not be opened.',
-            );
-          }
-        }
-        return;
-      }
-
-      // A page of the shell's own (Home, Tasks, a folder's page): open its
-      // workspace, then show the page once the workspace is in place.
-      const pageRoute = parseShellPageHash(window.location.hash);
-      if (pageRoute) {
-        const restoredWorkspaceId =
-          workspaceIdRemap[pageRoute.workspaceId] ?? pageRoute.workspaceId;
-        const restoredProvider = await openAtStartup(restoredWorkspaceId, null, false);
-        if (!isCurrent()) return;
-        if (restoredProvider) {
-          setPendingShellRoute({ workspaceId: restoredWorkspaceId, route: pageRoute.route });
+      // Each launch input in its order (startup-plan.ts), until one opens.
+      for (const attempt of planStartup({
+        hash: window.location.hash,
+        idRemap: workspaceIdRemap,
+        launchView: loadLaunchView(),
+        lastState: loadLastState(),
+      })) {
+        if (attempt.kind === 'shared-invalid') {
+          setWorkspaceStartupError(attempt.message);
           return;
         }
-      }
-
-      // Try restoring an ordinary workspace route from the URL hash first.
-      const hashState = parseHash();
-      if (hashState) {
-        const migratedWorkspaceId = workspaceIdRemap[hashState.workspaceId];
-        const restoredWorkspaceId = migratedWorkspaceId ?? hashState.workspaceId;
-        if (migratedWorkspaceId) {
-          window.history.replaceState(null, '', buildHash(restoredWorkspaceId, hashState.filePath));
-        }
-        const restoredProvider = await openAtStartup(
-          restoredWorkspaceId,
-          hashState.filePath,
-          false,
-        );
-        if (!isCurrent()) return;
-        if (restoredProvider) {
-          // If the hash had no file, check whether we should auto-select the welcome doc
-          if (!hashState.filePath) {
-            await startupSeedWelcomeFileRef.current(
-              restoredProvider,
-              isDefaultWorkspace(restoredProvider.id),
-              requestId,
-            );
+        if (attempt.kind === 'shared') {
+          try {
+            const opened = await startupOpenSharedDocumentRef.current(attempt.payload, requestId);
+            if (!isCurrent()) return;
+            if (!opened) {
+              setWorkspaceStartupError('This shared document link could not be opened.');
+            }
+          } catch (error: unknown) {
+            if (isCurrent()) {
+              setWorkspaceStartupError(
+                error instanceof Error
+                  ? `This shared document link could not be opened: ${error.message}`
+                  : 'This shared document link could not be opened.',
+              );
+            }
           }
           return;
         }
-      }
-
-      // Asked to open on Home: the last session's workspace, showing Home.
-      // A first run has no last session and still sees the welcome screen.
-      if (loadLaunchView() === 'home') {
-        const last = loadLastState();
-        if (last) {
-          const homeWorkspaceId = workspaceIdRemap[last.workspaceId] ?? last.workspaceId;
-          const opened = await openAtStartup(homeWorkspaceId, null, false);
+        if (attempt.kind === 'page' || attempt.kind === 'home') {
+          // Open the workspace, then show the page once it is in place.
+          const opened = await openAtStartup(attempt.workspaceId, null, false);
           if (!isCurrent()) return;
           if (opened) {
-            setPendingShellRoute({ workspaceId: homeWorkspaceId, route: { kind: 'home' } });
+            setPendingShellRoute({
+              workspaceId: attempt.workspaceId,
+              route: attempt.kind === 'home' ? { kind: 'home' } : attempt.route,
+            });
             return;
           }
+          continue;
         }
-      }
-
-      // Try restoring last viewed document from localStorage
-      const lastState = loadLastState();
-      if (lastState) {
-        const restoredWorkspaceId =
-          workspaceIdRemap[lastState.workspaceId] ?? lastState.workspaceId;
-        if (restoredWorkspaceId !== lastState.workspaceId) {
-          saveLastState({ ...lastState, workspaceId: restoredWorkspaceId });
+        if (attempt.kind === 'document') {
+          if (attempt.replaceHash) window.history.replaceState(null, '', attempt.replaceHash);
+          const opened = await openAtStartup(attempt.workspaceId, attempt.filePath, false);
+          if (!isCurrent()) return;
+          if (opened) {
+            // A route with no file may still show the welcome document.
+            if (!attempt.filePath) {
+              await startupSeedWelcomeFileRef.current(
+                opened,
+                isDefaultWorkspace(opened.id),
+                requestId,
+              );
+            }
+            return;
+          }
+          continue;
         }
-        const restoredProvider = await openAtStartup(
-          restoredWorkspaceId,
-          lastState.filePath,
+        if (attempt.remappedState) saveLastState(attempt.remappedState);
+        const opened = await openAtStartup(
+          attempt.workspaceId,
+          attempt.filePath,
           true,
-          lastState.view,
+          attempt.view,
         );
         if (!isCurrent()) return;
-        if (restoredProvider) return;
+        if (opened) return;
       }
 
       let fsProvider: FileSystemProvider | null = null;
@@ -3428,61 +3456,32 @@ export function DocBlocksShell({
           Number(defaultHostWorkspaceIds.has(b.id)) - Number(defaultHostWorkspaceIds.has(a.id)),
       );
       for (const ws of sorted) {
-        if (ws.type === 'host-native') {
-          const p = await createHostProviderFromWorkspace(ws);
-          if (!p) continue;
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          await touchWorkspace(ws.id);
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          fsProvider = p;
-          break;
-        } else if (ws.type === 'native') {
-          if (unopenedWorkspaceIds.has(ws.id)) continue;
-          const outcome = await (
-            await loadNativeFileSystem()
-          ).tryRestoreNativeFolder(ws.id, { prompt: false, mode: 'readwrite' });
-          if (outcome.kind !== 'ready') {
-            if (!isCurrent()) return;
-            const request: FolderAccessRequest = {
-              workspace: ws,
-              filePath: null,
-              reason: outcome.kind,
-            };
-            setFolderAccessRequest((current) => current ?? request);
-          } else {
-            const restored = outcome.provider;
-            if (!isCurrent()) {
-              await getFileSystemProviderV2(restored)?.dispose();
-              return;
-            }
-            await touchWorkspace(ws.id);
-            if (!isCurrent()) {
-              await getFileSystemProviderV2(restored)?.dispose();
-              return;
-            }
-            fsProvider = restored;
-            break;
-          }
-        } else {
-          const p = await createIndexedDbFileSystemProvider(ws.id, ws.name);
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          await touchWorkspace(ws.id);
-          if (!isCurrent()) {
-            await getFileSystemProviderV2(p)?.dispose();
-            return;
-          }
-          fsProvider = p;
-          break;
+        if (ws.type === 'native' && unopenedWorkspaceIds.has(ws.id)) continue;
+        const opened = await openWorkspaceProvider(ws, WORKSPACE_PROVIDER_SOURCES, {
+          silent: true,
+        });
+        if (opened.kind === 'folder-access') {
+          if (!isCurrent()) return;
+          const request: FolderAccessRequest = {
+            workspace: ws,
+            filePath: null,
+            reason: opened.reason,
+          };
+          setFolderAccessRequest((current) => current ?? request);
+          continue;
         }
+        if (opened.kind === 'unavailable') {
+          noteSwallowed('workspace.startup', opened.error);
+          continue;
+        }
+        const release = async () => {
+          if (opened.owned) await getFileSystemProviderV2(opened.provider)?.dispose();
+        };
+        if (!isCurrent()) return release();
+        await touchWorkspace(ws.id);
+        if (!isCurrent()) return release();
+        fsProvider = opened.provider;
+        break;
       }
 
       if (!fsProvider) {
@@ -3572,7 +3571,7 @@ export function DocBlocksShell({
           '',
           shellPage && !selectedFile
             ? buildShellPageHash(activeWorkspaceId, shellPage)
-            : buildHash(activeWorkspaceId, selectedFile),
+            : buildDocumentHash(activeWorkspaceId, selectedFile),
         );
       };
       const sharedHash = parseSharedDocumentHash(requestedHash);
@@ -3614,7 +3613,7 @@ export function DocBlocksShell({
         return;
       }
 
-      const hashState = parseHash();
+      const hashState = parseDocumentHash(window.location.hash);
       if (hashState) {
         void openFromIds(hashState.workspaceId, hashState.filePath, false)
           .then((opened) => {
@@ -3946,7 +3945,9 @@ export function DocBlocksShell({
     const readBeside = looseFileMediaReader(provider.id);
     const container = createMediaContainer(provider, parentDir, readBeside);
     const vPrefix = parentDir ? `${parentDir}/${baseNoExt}_files` : `${baseNoExt}_files`;
-    const vContainer = new FileSystemContentContainer(provider, vPrefix, {
+    // Narration timings and audio mapping are read through this container, so
+    // a loose file reads them from beside it too (writes stay in the session).
+    const vContainer = createMediaContainer(provider, vPrefix, readBeside, {
       documentMediaPrefix: `${baseNoExt}_files`,
     });
     const mp = createFileMediaProvider(container, base, {
@@ -4250,30 +4251,29 @@ export function DocBlocksShell({
   const handleWorkspaceSelect = useCallback(
     async (ws: WorkspaceDescriptor): Promise<boolean> => {
       const requestId = ++navigationRequestRef.current;
-      let nextProvider: FileSystemProvider | null = null;
-      const transient = getTransientWorkspace(ws.id);
-      if (transient) {
-        nextProvider = transient.provider;
-      } else if (ws.type === 'host-native') {
-        nextProvider = await createHostProviderFromWorkspace(ws);
-        if (!nextProvider) return false;
-      } else if (ws.type === 'native') {
-        const restored = await (await loadNativeFileSystem()).tryRestoreNativeFolder(ws.id);
-        if (restored.kind !== 'ready') {
-          // The current workspace stays open; say why this one did not, with
-          // the way back in (ask again, or choose the folder again).
-          if (requestId === navigationRequestRef.current) {
-            setFolderAccessRequest({ workspace: ws, filePath: null, reason: restored.kind });
-          }
-          return false;
-        }
-        nextProvider = restored.provider;
-      } else {
-        nextProvider = await createIndexedDbFileSystemProvider(ws.id, ws.name);
+      const isCurrent = () => requestId === navigationRequestRef.current;
+      const outcome = await switchWorkspace({
+        open: () => openWorkspaceProvider(ws, WORKSPACE_PROVIDER_SOURCES),
+        isCurrent,
+        leaveCurrentDocument: () => transitionAwayFromDocument(requestId),
+        release: async (unadopted) => {
+          await getFileSystemProviderV2(unadopted)?.dispose();
+        },
+      });
+      if (outcome.kind === 'folder-access') {
+        // The current workspace stays open; say why this one did not, with
+        // the way back in (ask again, or choose the folder again).
+        if (isCurrent())
+          setFolderAccessRequest({ workspace: ws, filePath: null, reason: outcome.reason });
+        return false;
       }
-      if (requestId !== navigationRequestRef.current) return false;
-      if (!(await transitionAwayFromDocument(requestId))) return false;
-      setProvider(nextProvider);
+      if (outcome.kind === 'unavailable') {
+        noteSwallowed('workspace.switch', outcome.error);
+        if (isCurrent()) showToast('error', `“${ws.name}” couldn’t be opened. Try again.`);
+        return false;
+      }
+      if (outcome.kind !== 'switched') return false;
+      setProvider(outcome.provider);
       setActiveWorkspaceId(ws.id);
       adoptSelectedDocument(null);
       setSelectedFolder(null);
@@ -4281,7 +4281,7 @@ export function DocBlocksShell({
       pushHash(ws.id, null);
       return true;
     },
-    [adoptSelectedDocument, pushHash, transitionAwayFromDocument],
+    [adoptSelectedDocument, pushHash, showToast, transitionAwayFromDocument],
   );
 
   const unpinDocument = useCallback((document: Pick<PinnedDocument, 'workspaceId' | 'path'>) => {
@@ -4367,35 +4367,29 @@ export function DocBlocksShell({
       let ownsNextProvider = false;
       let adoptedNextProvider = nextProvider !== null;
       try {
-        if (!nextProvider) {
-          const transient = getTransientWorkspace(workspace.id);
-          if (transient) {
-            nextProvider = transient.provider;
-          } else if (workspace.type === 'host-native') {
-            nextProvider = hostSupports('nativeWorkspaces')
-              ? await createHostProviderFromWorkspace(workspace)
-              : null;
-            ownsNextProvider = nextProvider !== null;
-          } else if (workspace.type === 'native') {
-            const restored = await (
-              await loadNativeFileSystem()
-            ).tryRestoreNativeFolder(workspace.id);
-            if (restored.kind === 'ready') {
-              nextProvider = restored.provider;
-              ownsNextProvider = true;
-            } else if (requestId === navigationRequestRef.current) {
-              // The banner's way back in opens the pinned document after.
-              setPinnedAvailability(document, 'unknown');
-              setFolderAccessRequest({
-                workspace,
-                filePath: `/${document.path.replace(/^\/+/, '')}`,
-                reason: restored.kind,
-              });
-              return;
-            }
+        // A host folder can only open where this host keeps folders.
+        if (
+          !nextProvider &&
+          (workspace.type !== 'host-native' ||
+            hostSupports('nativeWorkspaces') ||
+            getTransientWorkspace(workspace.id))
+        ) {
+          const opened = await openWorkspaceProvider(workspace, WORKSPACE_PROVIDER_SOURCES);
+          if (opened.kind === 'ready') {
+            nextProvider = opened.provider;
+            ownsNextProvider = opened.owned;
+          } else if (opened.kind === 'folder-access') {
+            if (requestId !== navigationRequestRef.current) return;
+            // The banner's way back in opens the pinned document after.
+            setPinnedAvailability(document, 'unknown');
+            setFolderAccessRequest({
+              workspace,
+              filePath: `/${document.path.replace(/^\/+/, '')}`,
+              reason: opened.reason,
+            });
+            return;
           } else {
-            nextProvider = await createIndexedDbFileSystemProvider(workspace.id, workspace.name);
-            ownsNextProvider = true;
+            noteSwallowed('workspace.pinned-open', opened.error);
           }
         }
         if (requestId !== navigationRequestRef.current) return;
@@ -4506,7 +4500,7 @@ export function DocBlocksShell({
   const handleMoveTransientWorkspace = useCallback(
     async (destinationWorkspaceId: string) => {
       if (!activeWorkspaceId || !provider || !selectedFile) {
-        throw new Error('Select the temporary document before moving it.');
+        throw new Error('Select the temporary document before copying it.');
       }
       const transient = getTransientWorkspace(activeWorkspaceId);
       if (!transient || transient.provider !== provider) {
@@ -4550,6 +4544,12 @@ export function DocBlocksShell({
           if (content === null) {
             throw new Error('The temporary document is no longer available.');
           }
+          // A loose OS-opened file's session reads its pictures and clips from
+          // beside the original on disk; bring them in so the copy carries them.
+          const readBeside = looseFileMediaReader(activeWorkspaceId);
+          if (readBeside) {
+            await addLooseFileMediaToSession(provider, selectedFile, content, readBeside);
+          }
           await copyTransientWorkspaceContents(provider, openedDestination);
           return {
             target: createDocumentTarget(openedDestination, destination.id, selectedFile),
@@ -4557,7 +4557,7 @@ export function DocBlocksShell({
           };
         });
         if (!moved) {
-          throw new Error('The move was interrupted by another navigation request.');
+          throw new Error('The copy was interrupted by another navigation request.');
         }
 
         adoptedDestination = true;
@@ -4631,52 +4631,32 @@ export function DocBlocksShell({
 
   const handleOpenFolder = useCallback(async () => {
     const requestId = ++navigationRequestRef.current;
-    try {
-      if (hostSupports('workspaceFolderPicker')) {
-        const info = await getDocBlocksHost().workspaces.pickFolder?.();
-        if (!info) return; // user cancelled
-        if (requestId !== navigationRequestRef.current) return;
-        const descriptor: WorkspaceDescriptor = {
-          id: info.id,
-          name: info.name,
-          type: 'host-native',
-          rootPath: info.rootPath,
-          lastOpened: new Date().toISOString(),
-        };
-        await saveWorkspace(descriptor);
-        if (requestId !== navigationRequestRef.current) return;
-        const provider = await createHostFileSystemProvider(info.id, info.name, info.rootPath);
-        if (!(await transitionAwayFromDocument(requestId))) return;
-        setProvider(provider);
-        setActiveWorkspaceId(descriptor.id);
-        adoptSelectedDocument(null);
-        setSelectedFolder(null);
-        setFolderEntries([]);
-        pushHash(descriptor.id, null);
-        return;
-      }
-
-      const nativeProvider = await (await loadNativeFileSystem()).openNativeFolder();
-      if (requestId !== navigationRequestRef.current) return;
-      const descriptor: WorkspaceDescriptor = {
-        id: nativeProvider.id,
-        name: nativeProvider.label,
-        type: 'native',
-        lastOpened: new Date().toISOString(),
-      };
-      await saveWorkspace(descriptor);
-      if (requestId !== navigationRequestRef.current) return;
-      if (!(await transitionAwayFromDocument(requestId))) return;
-      setProvider(nativeProvider);
-      setActiveWorkspaceId(descriptor.id);
-      adoptSelectedDocument(null);
-      setSelectedFolder(null);
-      setFolderEntries([]);
-      pushHash(descriptor.id, null);
-    } catch {
-      // User cancelled or API not supported
+    const outcome = await openFolder({
+      pick: hostSupports('workspaceFolderPicker')
+        ? pickHostFolder(async () => getDocBlocksHost().workspaces.pickFolder?.())
+        : pickBrowserFolder(async () => (await loadNativeFileSystem()).openNativeFolder()),
+      saveDescriptor: saveWorkspace,
+      createProvider: (descriptor) =>
+        createHostFileSystemProvider(descriptor.id, descriptor.name, descriptor.rootPath ?? ''),
+      isCurrent: () => requestId === navigationRequestRef.current,
+      leaveCurrentDocument: () => transitionAwayFromDocument(requestId),
+      release: async (unadopted) => {
+        await getFileSystemProviderV2(unadopted)?.dispose();
+      },
+    });
+    if (outcome.kind === 'failed') {
+      noteSwallowed(`workspace.open.${outcome.stage}`, outcome.error);
+      showToast('error', openFolderFailureText(outcome.stage, outcome.error));
+      return;
     }
-  }, [adoptSelectedDocument, pushHash, transitionAwayFromDocument]);
+    if (outcome.kind !== 'opened') return;
+    setProvider(outcome.provider);
+    setActiveWorkspaceId(outcome.descriptor.id);
+    adoptSelectedDocument(null);
+    setSelectedFolder(null);
+    setFolderEntries([]);
+    pushHash(outcome.descriptor.id, null);
+  }, [adoptSelectedDocument, pushHash, showToast, transitionAwayFromDocument]);
 
   // A workspace the host deletes along with the app (Android's on-device
   // storage) offers to move its documents into a folder that outlives it.
@@ -4827,9 +4807,13 @@ export function DocBlocksShell({
   // acts on its answer. The file list's opens it for its selected folder.
   const handleNewFileIn = useCallback(
     (folder: string) => {
+      if (sharedSnapshot) {
+        showToast('error', 'Choose a workspace or save a copy before creating documents.');
+        return;
+      }
       if (provider) setNewDocumentGallery({ folder });
     },
-    [provider],
+    [provider, sharedSnapshot, showToast],
   );
   // Takes no arguments: it is also wired straight to buttons' onClick.
   const handleNewFile = useCallback(() => handleNewFileIn(''), [handleNewFileIn]);
@@ -4911,11 +4895,16 @@ export function DocBlocksShell({
       rememberNewFileFormat(format);
       adoptSelectedDocument(created);
       setNewDocumentCaret(null);
-      setNamingDocument({
-        path: created.displayPath,
-        heading,
-        template: template.body !== '',
-      });
+      if (template.example) cancelTypedWhileOpening();
+      setNamingDocument(
+        template.example
+          ? null
+          : {
+              path: created.displayPath,
+              heading,
+              template: template.body !== '',
+            },
+      );
       // As selecting a document does: only the single-pane layout swaps the
       // file list for the editor.
       if (singlePane) setMobileShowEditor(true);
@@ -5017,15 +5006,9 @@ export function DocBlocksShell({
     }
     const path = `/${folderName}`;
     try {
-      const providerV2 = getFileSystemProviderV2(provider);
-      if (providerV2) {
-        await providerV2.createDirectory(parseWorkspacePath(path), { mode: 'create' });
-      } else {
-        if (await providerEntryExists(provider, path)) {
-          throw new Error('A file or folder with that name already exists.');
-        }
-        await provider.createDirectory(path);
-      }
+      await requireFileSystemProviderV2(provider).createDirectory(parseWorkspacePath(path), {
+        mode: 'create',
+      });
     } catch (error: unknown) {
       const message =
         error instanceof FsError && error.code === 'already-exists'
@@ -5089,33 +5072,23 @@ export function DocBlocksShell({
     [ensureWorkspaceIndex, singlePane, sidebarPreference, updateSidebarPreference],
   );
   const openWorkspaceSearch = useCallback(() => showWorkspaceSearch(true), [showWorkspaceSearch]);
-  // Whether the pane shows now, for Home's box to decide whether to show it.
-  const searchShownRef = useRef(false);
-  searchShownRef.current =
-    searchMounted &&
-    sidebarView === 'search' &&
-    (singlePane ? !mobileShowEditor : sidebarPreference !== 'collapsed');
-  /**
-   * Home's search box. It shares the pane's query, so typing in either shows
-   * in both. From its first character the pane shows beside Home, searching
-   * every workspace, while typing goes on in Home's box; not on a phone, where
-   * the pane would cover the box. Enter shows the pane and moves to its field.
-   */
+  const [inlineSearch, setInlineSearch] = useState(false);
   const homeSearch = useMemo(
     () => ({
       store: searchTextStore,
       input(text: string) {
         searchTextStore.set(text);
-        if (!text.trim() || singlePane || searchShownRef.current) return;
+        setInlineSearch(Boolean(text.trim()));
+        if (!text.trim()) return;
+        ensureWorkspaceIndex();
         handleSearchAllWorkspacesChange(true);
-        showWorkspaceSearch(false);
+        setSidebarView('files');
       },
       submit() {
-        if (!searchShownRef.current) handleSearchAllWorkspacesChange(true);
         showWorkspaceSearch(true);
       },
     }),
-    [searchTextStore, singlePane, handleSearchAllWorkspacesChange, showWorkspaceSearch],
+    [searchTextStore, ensureWorkspaceIndex, handleSearchAllWorkspacesChange, showWorkspaceSearch],
   );
   /**
    * The header's Search button: shows search, or the files again when search
@@ -5393,6 +5366,9 @@ export function DocBlocksShell({
         const stopOpeningNotice = trackOpening(path);
         try {
           let openedDocument: EditableShellDocument | null = null;
+          // Whether the failure was reading the new document, rather than
+          // saving the one being left.
+          let loadFailed = false;
           try {
             const transitioned = await documentSession.transitionWithLoad(async () => {
               if (requestId !== navigationRequestRef.current) return null;
@@ -5409,11 +5385,16 @@ export function DocBlocksShell({
                 }
                 if (requestId !== navigationRequestRef.current) return null;
               }
-              openedDocument = await loadEditableShellDocument(
-                provider,
-                path,
-                outsideInRenderRef.current,
-              );
+              try {
+                openedDocument = await loadEditableShellDocument(
+                  provider,
+                  path,
+                  outsideInRenderRef.current,
+                );
+              } catch (error: unknown) {
+                loadFailed = true;
+                throw error;
+              }
               if (requestId !== navigationRequestRef.current || openedDocument === null)
                 return null;
               return {
@@ -5428,6 +5409,13 @@ export function DocBlocksShell({
             });
             if (!transitioned) return;
           } catch (error: unknown) {
+            if (loadFailed) {
+              // A superseded open has nothing to report.
+              if (requestId !== navigationRequestRef.current) return;
+              const name = titleForSelectedFile(path, undefined, undefined, false) || path;
+              showToast('error', openFailureText(error, name, workspaceLocation));
+              return;
+            }
             showToast(
               'error',
               error instanceof Error ? error.message : 'Could not switch documents.',
@@ -5470,6 +5458,7 @@ export function DocBlocksShell({
       showToast,
       trackOpening,
       defaultNewFileFormat,
+      workspaceLocation,
     ],
   );
 
@@ -5608,6 +5597,7 @@ export function DocBlocksShell({
       today: () => localDateOf(new Date()),
       now: () => new Date(),
       confirmDelete: confirmDeleteEntry,
+      ...(recoverable ? { recycle: (path: string) => moveToRecovery(provider, path, 'file') } : {}),
       report: showToast,
       changed: (path) => {
         notifyWorkspaceChanged(workspaceId, path);
@@ -5637,6 +5627,7 @@ export function DocBlocksShell({
     provider,
     activeWorkspaceId,
     shellPagesAvailable,
+    recoverable,
     confirmDeleteEntry,
     showToast,
     notifyWorkspaceChanged,
@@ -5812,9 +5803,13 @@ export function DocBlocksShell({
     }),
     [homeDigestSources, listMissingWorkspaces],
   );
+  const searchingHome = shellPage?.kind === 'home' && inlineSearch && sidebarView !== 'search';
   const otherWorkspaceIndexes = useOtherWorkspaceIndexes({
-    listing: searchMounted && canBrowseWorkspace,
-    enabled: searchMounted && sidebarView === 'search' && searchAllWorkspaces && canBrowseWorkspace,
+    listing: (searchMounted || searchingHome) && canBrowseWorkspace,
+    enabled:
+      (searchingHome || (searchMounted && sidebarView === 'search')) &&
+      searchAllWorkspaces &&
+      canBrowseWorkspace,
     activeWorkspaceId,
     sources: searchWorkspaceSources,
     worker: workspaceIndexWorker ?? null,
@@ -6206,23 +6201,26 @@ export function DocBlocksShell({
     }
     return { reminderItems: items, reminderWorkspaceNames: names };
   }, [workspaceTasks.items, otherWorkspaces, activeWorkspaceId, activeWorkspaceDescriptor?.name]);
-  // Every Ask question carries the task list's facts, read when it is asked.
+  // Ask is limited to the active workspace, even when reminders span several.
   const askFactsRef = useRef<() => string | null>(() => null);
-  askFactsRef.current = () => taskFacts(reminderItems, today, reminderWorkspaceNames);
+  // Ask always works in the open workspace, its tasks included.
+  askFactsRef.current = () => taskFacts(workspaceTasks.items, today, reminderWorkspaceNames);
   const askFacts = useCallback(() => askFactsRef.current(), []);
   // What Ask suggests after an answer is carried out through the page actions,
   // so a suggested task lands where a typed one would.
+  const openAskPath = useCallback(
+    (path: string) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
+    [handleSelect],
+  );
   const askActions = useMemo<AskActions | undefined>(
-    () =>
-      pageActions
-        ? {
-            ...(activeWorkspaceId ? { catalogId: workspaceCatalogId(activeWorkspaceId) } : {}),
-            run: async (action) =>
-              (await import('../Ai/chat-actions.js')).applyProposedAction(action, pageActions),
-            open: (path) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
-          }
-        : undefined,
-    [pageActions, handleSelect, activeWorkspaceId],
+    () => (pageActions ? askActionsFor(pageActions, openAskPath) : undefined),
+    [pageActions, openAskPath],
+  );
+  // A change the model proposed in Ask is written the same way once accepted,
+  // and only into the workspace it was proposed in.
+  const askChangeTarget = useMemo(
+    () => askChangeTargetFor(pageActions, activeWorkspaceId),
+    [pageActions, activeWorkspaceId],
   );
   useReminderSync({
     notifications: notificationsHost,
@@ -6279,6 +6277,9 @@ export function DocBlocksShell({
     [pageActions, provider, activeWorkspaceId, notifyWorkspaceChanged, showToast],
   );
 
+  const [lastJotTask, setLastJotTask] = useState<{ workspace: string | null; path: string } | null>(
+    null,
+  );
   const offersQuickJotTask = kindFoldersOf(workspaceTasks.kindFolders, 'tasks').length > 0;
   const offersQuickJotJournal = kindFoldersOf(workspaceTasks.kindFolders, 'journal').length > 0;
   const quickJotActions = useMemo(
@@ -6290,7 +6291,8 @@ export function DocBlocksShell({
             openDocument: (path) => void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file'),
             report: showToast,
             today: () => localDateOf(new Date()),
-            offersTask: offersQuickJotTask,
+            offersTask: true,
+            onTaskSaved: (path) => setLastJotTask({ workspace: activeWorkspaceId, path }),
             offersJournal: offersQuickJotJournal,
           })
         : null,
@@ -6299,7 +6301,7 @@ export function DocBlocksShell({
       importFilesToUnfiled,
       handleSelect,
       showToast,
-      offersQuickJotTask,
+      activeWorkspaceId,
       offersQuickJotJournal,
     ],
   );
@@ -6315,12 +6317,64 @@ export function DocBlocksShell({
     speech?.synthesize !== undefined && speechStatus?.tts.state === 'download-required';
   const offersQuickJot = !quickJotVisible && quickJotActions !== null;
   const showQuickJot = quickJotSetting.onChange;
+
+  // Voice notes: wherever the pages work and this device can record. Saving
+  // goes through the pages' actions, so a note lands exactly where a note
+  // typed on the Unfiled page would.
+  const [voiceNotesUsed, setVoiceNotesUsed] = useState(loadVoiceNotesUsed);
+  const voiceNotesContext = useMemo<VoiceNotesContext | undefined>(() => {
+    if (!pageActions || !allowRecording || !canRecordVoiceNotes()) return undefined;
+    const transcription: VoiceNotesContext['transcription'] =
+      speechInput && speech?.transcribe
+        ? speechStatus?.stt.state === 'download-required'
+          ? 'needs-setup'
+          : 'ready'
+        : 'elsewhere';
+    return {
+      transcription,
+      confirm: (message: string) =>
+        confirmAction({
+          title: 'Discard recording',
+          message,
+          confirmLabel: 'Discard',
+          destructive: true,
+        }),
+      save: async (note: FinishedVoiceNote) => {
+        const path = await pageActions.saveVoiceNote({
+          data: note.data,
+          extension: note.extension,
+          recordedAt: note.startedAt,
+          heading: voiceNoteHeading(note.startedAt),
+        });
+        if (path !== null) {
+          saveVoiceNotesUsed();
+          setVoiceNotesUsed(true);
+          void handleSelect(`/${path.replace(/^\/+/, '')}`, 'file');
+        }
+        return path;
+      },
+    };
+  }, [
+    pageActions,
+    allowRecording,
+    speechInput,
+    speech,
+    speechStatus?.stt.state,
+    confirmAction,
+    handleSelect,
+  ]);
+  const openVoiceNotes = useCallback(
+    () => void showShellRouteRef.current({ kind: 'voice-note' }),
+    [],
+  );
+
   const featureOffers = useMemo<FeatureOffers>(
     () => ({
       ...(offersAi ? { ai: () => void acceptAiInvitation() } : {}),
       ...(offersDictation ? { dictation: openDictationSettings } : {}),
       ...(offersNarration ? { narration: openNarrationSettings } : {}),
       ...(offersQuickJot ? { quickJot: () => showQuickJot(true) } : {}),
+      ...(voiceNotesContext && !voiceNotesUsed ? { voiceNotes: openVoiceNotes } : {}),
     }),
     [
       offersAi,
@@ -6331,9 +6385,17 @@ export function DocBlocksShell({
       openDictationSettings,
       openNarrationSettings,
       showQuickJot,
+      voiceNotesContext,
+      voiceNotesUsed,
+      openVoiceNotes,
     ],
   );
 
+  const startWork = {
+    create: (template: NewDocumentGalleryChoice['template']) =>
+      void createFromGallery({ template, format: 'markdown' }, ''),
+    open: (files: File[]) => void handleImportFilesToEditor(files, { openFirst: true }),
+  };
   const shellPageContext = useMemo<ShellPageContext | null>(() => {
     if (!shellPagesAvailable || !activeWorkspaceId) return null;
     const actions = pageActions;
@@ -6372,6 +6434,7 @@ export function DocBlocksShell({
         ? { preferences: reminderPreferences, change: changeReminderPreferences }
         : null,
       featureOffers,
+      ...(voiceNotesContext ? { voiceNotes: voiceNotesContext } : {}),
       ...(actions && provider
         ? {
             importToUnfiled: async (files: readonly File[]) => {
@@ -6401,6 +6464,7 @@ export function DocBlocksShell({
     reminderPreferences,
     changeReminderPreferences,
     featureOffers,
+    voiceNotesContext,
     provider,
     importFilesToUnfiled,
     workspaceIndex.index,
@@ -6475,6 +6539,54 @@ export function DocBlocksShell({
   const [writeViewRequested, setWriteViewRequested] = useState(false);
   const clearWriteViewRequest = useCallback(() => setWriteViewRequested(false), []);
   const openSourcePath = selectedSourceFile ?? selectedFile;
+
+  // A transcription can finish after its note was left. Its writes look up
+  // the gateway when they run, so the note is changed through the session
+  // only while it is the open document, and through storage otherwise.
+  const taskGatewayRef = useRef(taskGateway);
+  taskGatewayRef.current = taskGateway;
+  const voiceWorkspaceRef = useRef(activeWorkspaceId);
+  voiceWorkspaceRef.current = activeWorkspaceId;
+  const voiceNoteFiles = useMemo<VoiceNoteFiles | null>(() => {
+    if (!provider || !activeWorkspaceId) return null;
+    const storage = getFileSystemProviderV2(provider);
+    if (!storage) return null;
+    const workspaceId = activeWorkspaceId;
+    const storageGateway = createProviderTaskGateway(provider);
+    const gateway = () =>
+      voiceWorkspaceRef.current === workspaceId && taskGatewayRef.current
+        ? taskGatewayRef.current
+        : storageGateway;
+    return {
+      async read(path) {
+        const source = await gateway().read(path);
+        if (source === null) throw new Error('The note is no longer there.');
+        return source;
+      },
+      rewrite: (path, change) => gateway().rewrite(path, async (source) => change(source)),
+      async readFile(path) {
+        const read = await storage.readFile(parseWorkspacePath(path));
+        return read ? new Uint8Array(read.data) : null;
+      },
+      async writeFile(path, data) {
+        const target = parseWorkspacePath(path);
+        await storage.writeFile(target, data, { mode: 'upsert', createParents: true });
+        notifyWorkspaceChanged(workspaceId, target);
+      },
+    };
+  }, [provider, activeWorkspaceId, notifyWorkspaceChanged]);
+  const voiceNoteSpeech = useMemo(
+    () =>
+      speechInput
+        ? {
+            provider: speechInput,
+            readiness: speechStatus?.stt ?? null,
+            openSettings: openDictationSettings,
+          }
+        : undefined,
+    [speechInput, speechStatus?.stt, openDictationSettings],
+  );
+
   const documentHeader = useMemo(() => {
     if (!pageActions || !openSourcePath || !/\.(?:md|markdown|mdown)$/i.test(openSourcePath)) {
       return null;
@@ -6519,8 +6631,26 @@ export function DocBlocksShell({
         pending: false,
         lastModified: '',
       };
+    const voiceStrip =
+      voiceNoteFiles && activeWorkspaceId ? (
+        <Suspense fallback={null}>
+          <VoiceNoteStrip
+            key={`voice:${path}`}
+            workspaceId={activeWorkspaceId}
+            path={path}
+            files={voiceNoteFiles}
+            {...(voiceNoteSpeech ? { speech: voiceNoteSpeech } : {})}
+            {...(ai ? { ai } : {})}
+            readOnly={
+              selectedManagedOutput !== undefined ||
+              (selectedOutsideIn !== null && !selectedOutsideInEditingEnabled)
+            }
+          />
+        </Suspense>
+      ) : null;
     return (
       <Suspense fallback={null}>
+        {voiceStrip}
         <DocumentPropertiesStrip
           key={path}
           task={task}
@@ -6546,6 +6676,12 @@ export function DocBlocksShell({
     detailsRequestedFor,
     today,
     activeWorkspaceId,
+    voiceNoteFiles,
+    voiceNoteSpeech,
+    ai,
+    selectedManagedOutput,
+    selectedOutsideIn,
+    selectedOutsideInEditingEnabled,
   ]);
 
   // The pages read the workspace index; make sure it is running while one shows.
@@ -6639,6 +6775,16 @@ export function DocBlocksShell({
       if (!provider || !activeWorkspaceId) {
         throw new Error('Open the workspace before enabling Markdown editing.');
       }
+      if (
+        /\.(docx|pptx)$/i.test(path) &&
+        !(await confirmAction({
+          title: 'Edit a converted document?',
+          message:
+            'Word and PowerPoint layouts, lists and spacing may change when you save. DocBlocks will keep a backup of the original file.',
+          confirmLabel: 'Enable editing',
+        }))
+      )
+        return;
       const requestId = ++navigationRequestRef.current;
       const editableRef: { current: EditableOutsideInDocument | null } = { current: null };
       const transitioned = await documentSession.transitionWithLoad(async () => {
@@ -6680,6 +6826,7 @@ export function DocBlocksShell({
       activeWorkspaceId,
       adoptSelectedDocument,
       closeWelcomeGateway,
+      confirmAction,
       createDocumentTarget,
       documentSession,
       notifyWorkspaceChanged,
@@ -6718,6 +6865,7 @@ export function DocBlocksShell({
     [catalogHtmlPath, handleEnableOutsideInEditing, selectedFile, selectedOutsideInEditingEnabled],
   );
 
+  const [trackingPath, setTrackingPath] = useState<string | null>(null);
   const actionsForEntry = useCallback(
     (entry: FileSystemEntry) => {
       // No capability gate here: createNativeFileActions inspects the bridge
@@ -6729,11 +6877,17 @@ export function DocBlocksShell({
       );
       return [
         ...nativeActions,
+        ...(pageActions &&
+        selectedFile &&
+        sameProviderPath(selectedFile, entry.path) &&
+        isMarkdownFileName(entry.path)
+          ? [{ label: 'Track as task…', onSelect: () => setTrackingPath(entry.path) }]
+          : []),
         ...outsideInActionsForEntry(entry),
         ...folderKindActionsRef.current(entry),
       ];
     },
-    [nativeWorkspaceId, outsideInActionsForEntry],
+    [nativeWorkspaceId, outsideInActionsForEntry, pageActions, selectedFile],
   );
 
   const quickOpenPins = useMemo<QuickOpenPin[]>(
@@ -6816,16 +6970,86 @@ export function DocBlocksShell({
   useEffect(() => {
     if (aiPanel === 'ask') ensureWorkspaceIndex();
   }, [aiPanel, ensureWorkspaceIndex]);
+  // Ask always works in the open workspace: its own setting is not consulted.
+  // Passages found by meaning still need that search.
+  const askSemantic = semanticSearchAvailable && semanticSearchEnabled;
   const askFindPassages = useCallback(
     (question: string) =>
-      activeWorkspaceId
+      activeWorkspaceId &&
+      askSemantic &&
+      workspaceIndexRef.current?.workspaceId === activeWorkspaceId
         ? findWorkspacePassages(workspaceIndexRef.current, activeWorkspaceId, question, {
             exclude: chatPathsRef.current(),
             // A person waiting on an answer can wait for a cold model too.
             deadlineMs: 4_000,
           })
         : Promise.resolve([]),
-    [activeWorkspaceId],
+    [activeWorkspaceId, askSemantic],
+  );
+  // Where the host and the chosen model can run a turn with tools, the model
+  // reads the workspace for itself and proposes changes (`Ai/ask-turn.ts`).
+  const askRunTurn = hostAi?.runTurn;
+  const askToolTurns =
+    askRunTurn !== undefined &&
+    aiStatus?.kind === 'ready' &&
+    aiStatus.model?.toolTurns?.supported === true;
+  // Read when a message is sent, so a turn sees the workspace as it is then.
+  const askWorkspaceRef = useRef<() => AskWorkspace | null>(() => null);
+  askWorkspaceRef.current = () => {
+    const index = workspaceIndexRef.current;
+    if (!activeWorkspaceId || !taskGateway || !index) return null;
+    // Between workspaces the index can still be the last one's.
+    if (index.workspaceId !== activeWorkspaceId) return null;
+    return createIndexAskWorkspace({
+      index,
+      catalogId: workspaceCatalogId(activeWorkspaceId),
+      // Through the gateway, so the open note is read as typed, saved or not.
+      read: (path) => taskGateway.read(path).catch(() => null),
+      excluded: chatPathsRef.current,
+      tasks: askFacts,
+      semantic: askSemantic,
+    });
+  };
+  const askContextRef = useRef<() => AskTurnFacts>(() => ({ today }));
+  askContextRef.current = () => {
+    const open = (selectedSourceFile ?? selectedFile)?.replace(/^\/+/u, '') ?? null;
+    // Only a note the model could read: an open image or data file is not one.
+    return { today, openNote: open && /\.(?:md|markdown|mdown)$/iu.test(open) ? open : null };
+  };
+  // A turn's request names no knowledge query, so the catalogs are searched
+  // first and what they hold goes in with the question.
+  const askCatalogs = hostAi?.knowledge;
+  const askTools = useMemo<AskTools | undefined>(
+    () =>
+      askRunTurn && askToolTurns
+        ? {
+            ai: { runTurn: askRunTurn },
+            workspace: () => askWorkspaceRef.current(),
+            context: () => askContextRef.current(),
+            ...(askCatalogs?.find
+              ? {
+                  knowledge: async (question: string) => {
+                    const found = await askCatalogs.find?.(question);
+                    return found?.ok ? found.value : null;
+                  },
+                }
+              : {}),
+            // The catalogs' articles, for the model to choose what to read.
+            ...(askCatalogs?.search && askCatalogs.read
+              ? {
+                  articles: async (query: string) => {
+                    const listed = await askCatalogs.search?.(query);
+                    return listed?.ok ? listed.value : null;
+                  },
+                  readArticle: async (request: AiKnowledgeArticleRequest) => {
+                    const page = await askCatalogs.read?.(request);
+                    return page?.ok ? page.value : null;
+                  },
+                }
+              : {}),
+          }
+        : undefined,
+    [askRunTurn, askToolTurns, askCatalogs],
   );
   const handleOpenCitedNote = useCallback(
     (reference: WorkspacePassageReference, passage: string) => {
@@ -6901,7 +7125,7 @@ export function DocBlocksShell({
   const saveAskTurn = useCallback(
     async (turn: AskTurn, chat: AskChat | null): Promise<AskChat | null> => {
       const open = askChatStoreRef.current;
-      const workspaceId = chat?.workspaceId ?? open?.workspaceId;
+      const workspaceId = chat?.workspaceId ?? activeWorkspaceId;
       if (!workspaceId) return null;
       try {
         const { saveChatTurn } = await import('../Ai/ask-chats.js');
@@ -6939,7 +7163,27 @@ export function DocBlocksShell({
         return null;
       }
     },
-    [notifyWorkspaceChanged, withWorkspaceStorage, showToast],
+    [activeWorkspaceId, notifyWorkspaceChanged, withWorkspaceStorage, showToast],
+  );
+  // An accepted change is noted in the chat's file, so the saved conversation
+  // says what was done and not only what was proposed.
+  const recordAskChange = useCallback(
+    (change: StagedChange) => {
+      const open = askChatStoreRef.current;
+      const chat = askSessionRef.current?.getSnapshot().chat;
+      // The change was written to the open workspace; a chat kept elsewhere is left as it is.
+      if (!open || !chat || chat.workspaceId !== open.workspaceId) return;
+      void (async () => {
+        try {
+          const { recordAcceptedChange } = await import('../Ai/ask-chats.js');
+          await recordAcceptedChange(open.store, chat.path, change);
+          notifyWorkspaceChanged(open.workspaceId, chat.path);
+        } catch {
+          // The change itself is written; the chat only misses its note of it.
+        }
+      })();
+    },
+    [notifyWorkspaceChanged],
   );
   const openAskChat = useCallback(
     async (path: string) => {
@@ -6953,7 +7197,7 @@ export function DocBlocksShell({
       }
       const [{ chatTurnsFromMarkdown }, { resetAskProposals }] = await Promise.all([
         import('../Ai/ask-chats.js'),
-        import('../Ai/ask-proposals.js'),
+        import('@bendyline/docblocks-engine/ai/ask-proposals'),
       ]);
       const turns = chatTurnsFromMarkdown(source, path, open.workspaceId);
       if (!turns || turns.length === 0) {
@@ -7024,32 +7268,61 @@ export function DocBlocksShell({
       ? chatDocumentPaths(workspaceIndexRef.current.getDocuments(), kindFoldersRef.current)
       : new Set();
 
+  // Bind each request to the workspace and model selected when the user submitted it.
   const askModel = hostSemanticSearch.status;
-  const askNotice: AskNotice | null = !semanticSearchAvailable
-    ? null
-    : !semanticSearchEnabled
-      ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
-      : askModel && askModel.state !== 'ready'
-        ? {
-            kind: 'not-ready',
-            message:
-              askModel.state === 'downloading'
-                ? 'The search model is downloading. Questions can be asked once it is ready.'
-                : askModel.state === 'download-required'
-                  ? 'Answers come from notes found by meaning, which needs the search model on this device.'
-                  : (askModel.reason ?? 'Search by meaning is not available on this device.'),
-            onOpenSettings: openSearchSettings,
-          }
-        : !workspaceGrounding
+  const askIdentity = JSON.stringify([
+    activeWorkspaceId,
+    askSemantic,
+    aiStatus?.kind === 'ready'
+      ? [aiStatus.provider.mode, aiStatus.provider.name, aiStatus.model?.id, aiStatus.model?.local]
+      : null,
+  ]);
+  const liveAskIdentity = useRef(askIdentity);
+  liveAskIdentity.current = askIdentity;
+  const askAccess: AskAccess = {
+    status: aiStatus,
+    workspaceId: activeWorkspaceId,
+    workspaceName: activeWorkspaceDescriptor?.name ?? 'Workspace',
+    chatFolder: askChatStoreRef.current
+      ? (kindFoldersOf(workspaceTasks.kindFolders, 'chats')[0]?.path ?? 'Chats')
+      : null,
+    openSettings: openAiSettings,
+    newDocument: handleNewFile,
+    current: () => liveAskIdentity.current === askIdentity,
+  };
+  // With tools the model reads the workspace itself, searching by words where
+  // meaning is not ready: it waits only for the workspace's index, briefly.
+  // Without tools, answers draw on passages found by meaning, and come from the
+  // AI alone while that search is off or not ready.
+  const askNotice: AskNotice | null = askTools
+    ? activeWorkspaceId &&
+      (!workspaceIndex.index || workspaceIndex.index.workspaceId !== activeWorkspaceId)
+      ? { kind: 'not-ready', message: 'Preparing this workspace for Ask…', wait: true }
+      : null
+    : !semanticSearchAvailable
+      ? {
+          kind: 'not-ready',
+          message:
+            'Workspace search is unavailable on this device, so answers come from the AI alone.',
+        }
+      : !semanticSearchEnabled
+        ? { kind: 'semantic-off', onAllow: () => handleSemanticSearchChange(true) }
+        : askModel && askModel.state !== 'ready'
           ? {
-              kind: 'grounding-off',
-              remote: aiProviderRemote,
-              onAllow: () => handleWorkspaceGroundingChange(true),
+              kind: 'not-ready',
+              message:
+                askModel.state === 'downloading'
+                  ? 'The search model is downloading. Until it is ready, answers come from the AI alone.'
+                  : askModel.state === 'download-required'
+                    ? 'Answers draw on notes found by meaning, which needs the search model on this device.'
+                    : 'Search by meaning is unavailable, so answers come from the AI alone.',
+              onOpenSettings: openSearchSettings,
             }
           : null;
   const askProgress = workspaceIndex.semantic;
+  // How far meaning search has got matters only where it is all Ask has.
   const askCoverage =
-    askProgress && askProgress.total > 0 && askProgress.embedded < askProgress.total
+    !askTools && askProgress && askProgress.total > 0 && askProgress.embedded < askProgress.total
       ? `Answers can draw on ${Math.floor((askProgress.embedded / askProgress.total) * 100)}% of this workspace so far; the rest is still being prepared.`
       : null;
 
@@ -7102,6 +7375,27 @@ export function DocBlocksShell({
         return;
       }
 
+      if (change.type === 'delete' && recoverable) {
+        const move = () => moveToRecovery(provider, change.path, change.kind);
+        if (selectedFile && pathContains(change.path, selectedFile)) {
+          const target = documentSession.getSnapshot().targetKey;
+          await documentSession.flush('transition');
+          await documentSession.delete(async () => {
+            const state = documentSession.getSnapshot();
+            if (
+              state.targetKey !== target ||
+              state.persistedRevision !== state.revision ||
+              state.conflict
+            ) {
+              throw new Error('The document changed. Please try again.');
+            }
+            await move();
+          });
+        } else await move();
+        setExplorerKey((key) => key + 1);
+        showToast('success', 'Moved to Recently deleted.');
+        return;
+      }
       let mutateDocument = mutate;
       if (change.kind === 'file') {
         const oldLayout = resolveOutsideInLayout(
@@ -7154,6 +7448,21 @@ export function DocBlocksShell({
             createDocumentTarget(provider, activeWorkspaceId, nextSource, nextOutsideIn),
             () => mutateDocument({ rewriteMarkdown: false }),
           );
+          // A document that is still only its `# Title` is called what its
+          // file is called (see linked-title.ts): once it reopens under the
+          // new name, its title takes that name, unless the name came from
+          // the title. In the editor, not here: rewriting the session while
+          // it moves raced the reopening editor and lost keys typed meanwhile.
+          const newTitle = titleFieldName(basenameOf(change.newPath));
+          if (
+            change.kind === 'file' &&
+            !renamingFromTitleRef.current &&
+            isMarkdownFileName(nextSource) &&
+            (!selectedOutsideIn || selectedOutsideInEditingEnabled) &&
+            newTitle !== titleFieldName(basenameOf(change.oldPath))
+          ) {
+            setPendingRetitle({ path: nextFile, title: newTitle });
+          }
           if (nextOutsideIn || change.kind === 'file') {
             const linkedContent = nextOutsideIn
               ? await withOutsideInMetadata(snapshot.content, nextOutsideIn)
@@ -7183,6 +7492,8 @@ export function DocBlocksShell({
       selectedFile,
       selectedSourceFile,
       selectedOutsideIn,
+      selectedOutsideInEditingEnabled,
+      recoverable,
       documentSession,
       createDocumentTarget,
       showToast,
@@ -7334,15 +7645,16 @@ export function DocBlocksShell({
    * The toolbar title field's rename. It runs the explorer's own rename, so
    * the document's companion folder moves with it, the open session follows,
    * and the tree keeps its expanded folders — the same as renaming the row.
+   * Resolves to the document's new path, or null when it kept its name.
    */
-  const handleRenameOpenDocument = useCallback(
-    async (newName: string) => {
+  const renameOpenDocument = useCallback(
+    async (newName: string): Promise<string | null> => {
       const oldPath = selectedFile;
       const explorer = explorerRef.current;
-      if (!oldPath || !explorer) return;
+      if (!oldPath || !explorer) return null;
       if (/[\\/]/.test(newName)) {
         showToast('error', 'Use a document name without slashes.');
-        return;
+        return null;
       }
       // Swap the name in place, keeping the path's own form as the tree does.
       const newPath = `${oldPath.slice(0, oldPath.lastIndexOf('/') + 1)}${newName}`;
@@ -7350,9 +7662,9 @@ export function DocBlocksShell({
         parseWorkspacePath(newPath);
       } catch {
         showToast('error', 'Use a valid document name.');
-        return;
+        return null;
       }
-      if (sameProviderPath(newPath, oldPath)) return;
+      if (sameProviderPath(newPath, oldPath)) return null;
       try {
         await explorer.renameEntry(oldPath, newPath, 'file');
       } catch (error: unknown) {
@@ -7360,7 +7672,7 @@ export function DocBlocksShell({
           'error',
           error instanceof Error ? error.message : 'The document could not be renamed.',
         );
-        return;
+        return null;
       }
       // A just-created document has its name now. Renaming reopens it, so
       // its heading follows the name and the caret goes in once it has.
@@ -7372,9 +7684,115 @@ export function DocBlocksShell({
           retitle: { from: namingDocument.heading, to: newName.replace(/\.[^.]+$/, '') },
         });
       }
+      return newPath;
     },
     [namingDocument, selectedFile, showToast],
   );
+  const handleRenameOpenDocument = useCallback(
+    async (newName: string): Promise<void> => {
+      const from = selectedFile && titleFieldName(basenameOf(selectedFile));
+      const source = documentSession.getSnapshot().content;
+      const path = await renameOpenDocument(newName);
+      if (
+        !path ||
+        !from ||
+        namingDocument ||
+        !isMarkdownFileName(path) ||
+        !source.startsWith('# ' + from + '\n') ||
+        !source.slice(from.length + 3).trim()
+      )
+        return;
+      const to = titleFieldName(newName);
+      if (
+        await confirmAction({
+          title: 'Update the heading too?',
+          message:
+            'The file was renamed. Change the first heading from “' + from + '” to “' + to + '”?',
+          confirmLabel: 'Update heading',
+          cancelLabel: 'Keep heading',
+        })
+      )
+        setNewDocumentCaret({ path, at: 'end', retitle: { from, to } });
+    },
+    [renameOpenDocument, selectedFile, namingDocument, documentSession, confirmAction],
+  );
+
+  /**
+   * The person retitled the open document in Write view while it is still
+   * only its `# Title`: the file takes that name, numbered past any other
+   * document already called that, and the title stays as typed. Renaming
+   * reopens the document, so keys are held from here and the caret goes back
+   * beneath the title once it has reopened.
+   */
+  const handleLinkedTitle = useCallback(
+    (title: string) => {
+      const oldPath = selectedFile;
+      if (!provider || !oldPath || selectedManagedOutput !== undefined) return;
+      const name = fileStemForTitle(title);
+      // A change of case alone is not worth a rename some file systems refuse.
+      if (!name || name.toLowerCase() === titleFieldName(basenameOf(oldPath)).toLowerCase()) {
+        return;
+      }
+      const requestId = navigationRequestRef.current;
+      cancelTypedWhileOpening();
+      typedWhileOpeningRef.current = startTypedWhileOpening();
+      // A task later: Squisq hands the shell this keystroke's Markdown in an
+      // effect after it renders, and the rename saves what the session holds.
+      window.setTimeout(() => {
+        void (async () => {
+          let path = oldPath;
+          try {
+            const free = await firstFreeRenamePath(provider, oldPath, name);
+            if (requestId !== navigationRequestRef.current) {
+              cancelTypedWhileOpening();
+              return;
+            }
+            if (!sameProviderPath(free.path, oldPath)) {
+              renamingFromTitleRef.current = true;
+              try {
+                path = (await renameOpenDocument(basenameOf(free.path))) ?? oldPath;
+              } finally {
+                renamingFromTitleRef.current = false;
+              }
+            }
+          } catch (error: unknown) {
+            showToast(
+              'error',
+              error instanceof Error ? error.message : 'The document could not be renamed.',
+            );
+          }
+          // Back beneath the title, typing what was held: in the renamed
+          // document, or in this one when it kept its name.
+          setNewDocumentCaret({ path, at: 'end', retitle: null });
+        })();
+      }, 0);
+    },
+    [
+      provider,
+      selectedFile,
+      selectedManagedOutput,
+      cancelTypedWhileOpening,
+      renameOpenDocument,
+      showToast,
+    ],
+  );
+  // The editor toolbar's right slot: the caret for a just-created or
+  // just-renamed document, and the title that names a document still only
+  // its title.
+  const placingNewDocumentCaret =
+    newDocumentCaret !== null &&
+    selectedFile !== null &&
+    sameProviderPath(newDocumentCaret.path, selectedFile);
+  const linkingTitle =
+    selectedFile !== null &&
+    selectedManagedOutput === undefined &&
+    isMarkdownFileName(selectedSourceFile ?? selectedFile);
+  const retitleOpenDocument =
+    pendingRetitle !== null &&
+    selectedFile !== null &&
+    sameProviderPath(pendingRetitle.path, selectedFile)
+      ? pendingRetitle.title
+      : null;
 
   const handlePinnedDocumentRename = useCallback(
     async (document: PinnedDocumentListItem) => {
@@ -7499,7 +7917,9 @@ export function DocBlocksShell({
         }
         if (
           !(await confirmDeleteEntry(
-            `Delete the document "${basenameOf(document.path)}"? This cannot be undone.`,
+            access.workspace.type === 'indexeddb'
+              ? 'Move “' + basenameOf(document.path) + '” and its attachments to Recently deleted?'
+              : `Delete the document "${basenameOf(document.path)}" and its attachments? Back up the folder first if you need a copy. This cannot be undone.`,
           ))
         ) {
           return;
@@ -7519,6 +7939,9 @@ export function DocBlocksShell({
           await handleTreeMutation(change, mutate);
           await handleTreeChange(change);
           setExplorerKey((key) => key + 1);
+        } else if (access.workspace.type === 'indexeddb') {
+          await moveToRecovery(access.provider, document.path, 'file');
+          notifyWorkspaceChanged(access.workspace.id);
         } else {
           await mutate();
         }
@@ -7540,6 +7963,7 @@ export function DocBlocksShell({
       confirmMissingPinnedDocument,
       handleTreeChange,
       handleTreeMutation,
+      notifyWorkspaceChanged,
       provider,
       setPinnedAvailability,
       showToast,
@@ -7657,7 +8081,12 @@ export function DocBlocksShell({
         result.failed.length === 0 &&
         !files.some((file) => /\.zip$/i.test(file.name));
       const first = imported[0];
-      if (first && (opensOne || openFirst)) void handleSelect(first.path, 'file', false, openAs);
+      if (first && (opensOne || openFirst)) {
+        await handleSelect(first.path, 'file', false, openAs);
+        if (!summary)
+          showToast('success', 'Copy saved in ' + (activeWorkspaceLabel || 'your workspace') + '.');
+      }
+      return !!first && !result.failed.length && !result.unsupported.length;
     },
     [
       activeWorkspaceId,
@@ -7666,21 +8095,22 @@ export function DocBlocksShell({
       showToast,
       handleSelect,
       importOrRestore,
+      activeWorkspaceLabel,
       withImportingNotice,
     ],
   );
 
   // A document dropped on the first-run welcome screen lands on the editor
-  // pane beneath it, and opens as slides like everything else brought there.
+  // pane beneath it in Write.
   const welcomeScreenShownRef = useRef(welcomeScreenShown);
   welcomeScreenShownRef.current = welcomeScreenShown;
   const editorDropActive = useEditorFileDrop(
     editorAreaRef,
-    provider !== null,
+    provider !== null && !sharedSnapshot,
     (files) =>
       void handleImportFilesToEditor(
         files,
-        welcomeScreenShownRef.current ? { openAs: OPEN_AS_SLIDESHOW, openFirst: true } : {},
+        welcomeScreenShownRef.current ? { openFirst: true } : {},
       ),
   );
 
@@ -7719,11 +8149,16 @@ export function DocBlocksShell({
       notifyWorkspaceChanged(activeWorkspaceId);
       setExplorerKey((k) => k + 1);
       await handleSelect(created.path, 'file', false, openAs);
+      return true;
     },
     [activeWorkspaceId, handleSelect, notifyWorkspaceChanged, provider, showToast],
   );
 
-  /** The welcome screen's paste-or-drop dialog; what it brings opens as a slideshow. */
+  // The single-pane toolbar's PDF button opens the export controls' preview.
+  // Those controls load lazily, so the button can be tapped before they mount.
+  const pdfShortcut = useDeferredShortcut(selectedFile);
+
+  /** The welcome screen's paste-or-drop dialog. */
   const [pasteDialogOpen, setPasteDialogOpen] = useState(false);
 
   const openWelcomePasteDialog = useCallback(() => {
@@ -7732,7 +8167,7 @@ export function DocBlocksShell({
 
   const handleEditorChange = useCallback(
     (source: string) => {
-      if (!editorSessionScope) return;
+      if (!editorSessionScope || sharedSnapshot) return;
       try {
         documentSession.edit(source, editorSessionScope);
       } catch {
@@ -7740,7 +8175,7 @@ export function DocBlocksShell({
         // callback create view state that cannot be persisted.
       }
     },
-    [documentSession, editorSessionScope],
+    [documentSession, editorSessionScope, sharedSnapshot],
   );
 
   const handleRenameWorkspace = useCallback(async () => {
@@ -8287,6 +8722,7 @@ export function DocBlocksShell({
         await (await loadIndexedDbFileSystem()).deleteIndexedDBWorkspaceData(workspaceId);
       }
       await removeWorkspace(workspaceId);
+      forgetJotDraft(workspaceId);
       forgetRecentDocuments(workspaceId);
       for (const document of pinnedDocuments) {
         if (document.workspaceId === workspaceId) {
@@ -8403,22 +8839,66 @@ export function DocBlocksShell({
                   },
                 }
               : {})}
+            {...(voiceNotesContext
+              ? {
+                  onStartVoiceNote: () => {
+                    setNewDocumentGallery(null);
+                    openVoiceNotes();
+                  },
+                }
+              : {})}
           />
         )}
+        {voiceNotesContext && (
+          <RecordingChip hidden={shellPage?.kind === 'voice-note'} onOpen={openVoiceNotes} />
+        )}
+        {trackingPath &&
+          pageActions &&
+          selectedFile &&
+          sameProviderPath(trackingPath, selectedFile) && (
+            <Suspense fallback={null}>
+              <TrackChecklist
+                actions={pageActions}
+                source={documentSession.getSnapshot().content}
+                path={trackingPath}
+                onClose={() => setTrackingPath(null)}
+                onCreated={(path) => {
+                  setTrackingPath(null);
+                  setLastJotTask({ workspace: activeWorkspaceId, path });
+                  showToast('success', 'Task added with a link to your document.');
+                }}
+              />
+            </Suspense>
+          )}
+        {provider &&
+          recoverable &&
+          recoveryWorkspace &&
+          recoveryWorkspace === activeWorkspaceId && (
+            <Suspense fallback={null}>
+              <RecentlyDeletedDialog
+                provider={provider}
+                onClose={() => setRecoveryWorkspace(null)}
+                onRestored={() => {
+                  notifyWorkspaceChanged(activeWorkspaceId);
+                  setExplorerKey((key) => key + 1);
+                  showToast('success', 'Restored to its original folder.');
+                }}
+              />
+            </Suspense>
+          )}
         {pasteDialogOpen && (
           <PasteDocumentDialog
             title="Start from something you have"
             onClose={() => setPasteDialogOpen(false)}
-            onContent={(content) => {
-              setPasteDialogOpen(false);
-              void createDocumentFromPaste(content, OPEN_AS_SLIDESHOW);
+            onContent={async (content) => {
+              const saved = await createDocumentFromPaste(content);
+              if (saved) setPasteDialogOpen(false);
+              return !!saved;
             }}
-            onFiles={(files) => {
-              setPasteDialogOpen(false);
-              void handleImportFilesToEditor(files, {
-                openAs: OPEN_AS_SLIDESHOW,
-                openFirst: true,
-              });
+            onFiles={async (files) => {
+              const opened = await handleImportFilesToEditor(files, { openFirst: true });
+              if (opened) setPasteDialogOpen(false);
+              return !!opened;
             }}
           />
         )}
@@ -8622,7 +9102,6 @@ export function DocBlocksShell({
                 interfaceFont={interfaceFont}
                 onInterfaceFontChange={(font) => {
                   setInterfaceFont(font);
-                  saveInterfaceFont(font);
                 }}
                 onAccentColorChange={handleAccentColorChange}
                 writeCanvasSettings={writeCanvasSettings}
@@ -8654,11 +9133,7 @@ export function DocBlocksShell({
                         ...(hostAi && activeWorkspaceId
                           ? {
                               aiGrounding: {
-                                enabled: workspaceGroundingEnabled(
-                                  groundingChoices,
-                                  activeWorkspaceId,
-                                  aiProviderRemote,
-                                ),
+                                enabled: workspaceAiAllowed,
                                 onChange: handleWorkspaceGroundingChange,
                                 remote: aiProviderRemote,
                               },
@@ -8676,6 +9151,9 @@ export function DocBlocksShell({
                 // web view drops the blob download, so the item did nothing.
                 onDownloadAllWorkspaces={
                   showBrowserStorageWarning ? handleDownloadAllWorkspaces : undefined
+                }
+                onRecentlyDeleted={
+                  recoverable ? () => setRecoveryWorkspace(activeWorkspaceId) : undefined
                 }
                 onRestoreBackup={
                   hostSupports('nativeWorkspaces')
@@ -8817,7 +9295,9 @@ export function DocBlocksShell({
               actionsForEntry={actionsForEntry}
               onTreeMutation={handleTreeMutation}
               onTreeChange={handleTreeChange}
-              onImportFiles={handleImportFiles}
+              onImportFiles={sharedSnapshot ? undefined : handleImportFiles}
+              readOnly={sharedSnapshot}
+              recoverable={recoverable}
               confirmDelete={confirmDeleteEntry}
               moveDestinations={
                 activeWorkspaceDescriptor?.type === 'transient'
@@ -8825,12 +9305,12 @@ export function DocBlocksShell({
                   : undefined
               }
               onMoveToWorkspace={
-                activeWorkspaceDescriptor?.type === 'transient'
+                activeWorkspaceDescriptor?.type === 'transient' && !sharedSnapshot
                   ? handleMoveTransientWorkspace
                   : undefined
               }
             />
-            {searchMounted && (
+            {searchMounted && !searchingHome && (
               <Suspense fallback={null}>
                 <WorkspaceSearchPanel
                   index={workspaceIndex.index}
@@ -8860,9 +9340,33 @@ export function DocBlocksShell({
               )}
             {/* Under the files, above the footer: it grows upward as lines are added.
                 Outside the file list, which remounts often and would lose what was typed. */}
+            {lastJotTask && lastJotTask.workspace === activeWorkspaceId && (
+              <div className="db-copy-notice">
+                <button
+                  className="db-page-link"
+                  onClick={() => {
+                    setLastJotTask(null);
+                    void handleSelect('/' + lastJotTask.path.replace(/^\/+/, ''), 'file');
+                  }}
+                >
+                  View task
+                </button>
+                <button
+                  aria-label="Dismiss task shortcut"
+                  className="db-page-link"
+                  onClick={() => setLastJotTask(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             {quickJotVisible && quickJotActions && (
               <QuickJot
                 key={activeWorkspaceId ?? ''}
+                {...(activeWorkspaceId && !transientWorkspace
+                  ? { workspaceId: activeWorkspaceId }
+                  : {})}
+                createsTasksFolder={!offersQuickJotTask}
                 actions={quickJotActions}
                 today={today}
                 dictation={
@@ -8966,11 +9470,18 @@ export function DocBlocksShell({
             {/* `display: contents`: a box-less wrapper the welcome screen can
               make inert without changing the editor area's flex layout. */}
             <div ref={welcomeCoveredRef} className="db-shell-editor-content">
+              {sharedSnapshot && selectedFile && (
+                <SharedCopyNotice
+                  key={activeWorkspaceId}
+                  destinations={transientMoveDestinations}
+                  save={handleMoveTransientWorkspace}
+                />
+              )}
               {selectedFile && mediaProvider ? (
                 <>
                   {selectedManagedOutput === 'catalog-html' ? (
-                    <GeneratedCatalogPage
-                      html={editorContent}
+                    <SessionCatalogPage
+                      session={documentSession}
                       fileName={basenameOf(selectedFile)}
                       onOpenSettings={
                         activeWorkspaceDescriptor ? handleOpenWorkspaceSettings : undefined
@@ -8996,8 +9507,11 @@ export function DocBlocksShell({
                           <EditorErrorBoundary resetKey={`${selectedFile}-${editorKey}`}>
                             <EditorShell
                               key={`${selectedFile}-${editorKey}`}
-                              initialMarkdown={editorContent}
+                              // Read when the editor mounts, which every change of
+                              // text from outside the editor causes (a new generation).
+                              initialMarkdown={documentSession.getSnapshot().content}
                               readOnly={
+                                sharedSnapshot ||
                                 selectedImage !== undefined ||
                                 selectedManagedOutput !== undefined ||
                                 (selectedOutsideIn !== null && !selectedOutsideInEditingEnabled)
@@ -9092,7 +9606,8 @@ export function DocBlocksShell({
                                     ) : aiPanel === 'ask' ? (
                                       <AiAskPanel
                                         sessionHolder={askSessionRef}
-                                        ai={ai}
+                                        access={askAccess}
+                                        ai={hostAi ?? ai}
                                         findPassages={askFindPassages}
                                         notice={askNotice}
                                         coverage={askCoverage}
@@ -9103,6 +9618,12 @@ export function DocBlocksShell({
                                         onClose={() => setAiPanel(null)}
                                         facts={askFacts}
                                         {...(askActions ? { actions: askActions } : {})}
+                                        {...(askTools ? { tools: askTools } : {})}
+                                        {...(askChangeTarget
+                                          ? { changeTarget: askChangeTarget }
+                                          : {})}
+                                        onOpenPath={openAskPath}
+                                        onChangeAccepted={recordAskChange}
                                       />
                                     ) : aiPanel === 'images' ? (
                                       <AiImagePanel ai={ai} onClose={() => setAiPanel(null)} />
@@ -9130,7 +9651,7 @@ export function DocBlocksShell({
                                     onRename={handleRenameOpenDocument}
                                     // Generated outputs are rewritten under their
                                     // configured name on the next build.
-                                    readOnly={selectedManagedOutput !== undefined}
+                                    readOnly={sharedSnapshot || selectedManagedOutput !== undefined}
                                     naming={
                                       namingDocument !== null &&
                                       sameProviderPath(namingDocument.path, selectedFile)
@@ -9139,6 +9660,16 @@ export function DocBlocksShell({
                                     onNamingDone={handleNamingDone}
                                     onNamingCommit={holdKeysAfterNaming}
                                   />
+                                  {singlePane && pdfWorkerSrc && !selectedImage && (
+                                    <button
+                                      type="button"
+                                      className="db-pdf-shortcut"
+                                      aria-label="Preview PDF"
+                                      onClick={pdfShortcut.run}
+                                    >
+                                      PDF
+                                    </button>
+                                  )}
                                 </>
                               }
                               summarizationAssistant={presentationAssistant}
@@ -9224,6 +9755,8 @@ export function DocBlocksShell({
                                     </Suspense>
                                   )}
                                   <ExportToolbarControls
+                                    pdfWorkerSrc={pdfWorkerSrc}
+                                    pdfShortcut={pdfShortcut.attach}
                                     selectedFile={selectedFile}
                                     mediaContainer={mediaContainerRef.current}
                                     workspaceContainer={versionsContainer}
@@ -9247,16 +9780,28 @@ export function DocBlocksShell({
                                 ) : undefined
                               }
                               toolbarSlotRight={
-                                newDocumentCaret &&
-                                sameProviderPath(newDocumentCaret.path, selectedFile) ? (
-                                  <Suspense fallback={null}>
-                                    <NewDocumentCaret
-                                      onPlaced={clearNewDocumentCaret}
-                                      takeTypedText={takeTypedWhileOpening}
-                                      retitle={newDocumentCaret.retitle}
-                                      at={newDocumentCaret.at}
-                                    />
-                                  </Suspense>
+                                placingNewDocumentCaret || linkingTitle ? (
+                                  <>
+                                    {placingNewDocumentCaret && (
+                                      <Suspense fallback={null}>
+                                        <NewDocumentCaret
+                                          onPlaced={clearNewDocumentCaret}
+                                          takeTypedText={takeTypedWhileOpening}
+                                          retitle={newDocumentCaret.retitle}
+                                          at={newDocumentCaret.at}
+                                        />
+                                      </Suspense>
+                                    )}
+                                    {linkingTitle && (
+                                      <Suspense fallback={null}>
+                                        <LinkedTitle
+                                          onRetitled={handleLinkedTitle}
+                                          retitle={retitleOpenDocument}
+                                          onRetitleDone={clearPendingRetitle}
+                                        />
+                                      </Suspense>
+                                    )}
+                                  </>
                                 ) : undefined
                               }
                             />
@@ -9311,7 +9856,8 @@ export function DocBlocksShell({
                 <Suspense fallback={<div className="db-shell-empty">Loading…</div>}>
                   <AskPage
                     sessionHolder={askSessionRef}
-                    ai={ai}
+                    access={askAccess}
+                    ai={hostAi ?? ai}
                     findPassages={askFindPassages}
                     notice={askNotice}
                     coverage={askCoverage}
@@ -9322,13 +9868,42 @@ export function DocBlocksShell({
                     onClose={() => void showShellRoute({ kind: 'home' })}
                     facts={askFacts}
                     {...(askActions ? { actions: askActions } : {})}
+                    {...(askTools ? { tools: askTools } : {})}
+                    {...(askChangeTarget ? { changeTarget: askChangeTarget } : {})}
+                    onOpenPath={openAskPath}
+                    onChangeAccepted={recordAskChange}
                     singlePane={singlePane}
                     onShowFiles={() => setMobileShowEditor(false)}
                   />
                 </Suspense>
               ) : shellPage && shellPage.kind !== 'ask' && shellPageContext ? (
                 <Suspense fallback={<div className="db-shell-empty">Loading…</div>}>
-                  <ShellPage context={shellPageContext} route={shellPage} />
+                  <ShellPage
+                    context={
+                      shellPage.kind === 'home' && pageActions
+                        ? {
+                            ...shellPageContext,
+                            startWork,
+                            searchResults: searchingHome ? (
+                              <Suspense fallback={<p role="status">Searching…</p>}>
+                                <WorkspaceSearchPanel
+                                  inline
+                                  index={workspaceIndex.index}
+                                  status={workspaceIndex.status}
+                                  hidden={false}
+                                  focusRequest={0}
+                                  textStore={searchTextStore}
+                                  onOpen={handleSearchOpen}
+                                  onShowFiles={() => homeSearch.input('')}
+                                  scope={searchScope}
+                                />
+                              </Suspense>
+                            ) : null,
+                          }
+                        : shellPageContext
+                    }
+                    route={shellPage}
+                  />
                 </Suspense>
               ) : (
                 <div className="db-shell-empty db-shell-empty--workspace">
@@ -9398,16 +9973,14 @@ export function DocBlocksShell({
             </div>
             {welcomeScreenShown && (
               <WelcomeScreen
+                startWork={startWork}
                 onCreateDocument={handleNewFile}
                 onTour={handleTourWelcome}
                 onDismiss={handleTourWelcome}
                 onBringContent={openWelcomePasteDialog}
-                onPasteContent={(content) =>
-                  void createDocumentFromPaste(content, OPEN_AS_SLIDESHOW)
-                }
+                onPasteContent={(content) => void createDocumentFromPaste(content)}
                 onDropFiles={(files) =>
                   void handleImportFilesToEditor(files, {
-                    openAs: OPEN_AS_SLIDESHOW,
                     openFirst: true,
                   })
                 }
@@ -9420,6 +9993,7 @@ export function DocBlocksShell({
         {/* Outside the panes, so the drawer's edge swipe never sees its touches. */}
         {compactWelcomeShown && (
           <CompactWelcomeScreen
+            startWork={startWork}
             onCreateDocument={() => void handleNewFile()}
             onTour={() => {
               closeWelcomeGateway();

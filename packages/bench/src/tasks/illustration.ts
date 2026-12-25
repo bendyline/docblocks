@@ -6,7 +6,7 @@
  * the rendered picture.
  */
 
-import { canDrawIllustrations, realizeIllustration } from '@bendyline/docblocks-react/ai';
+import { canDrawIllustrations, realizeIllustration } from '@bendyline/docblocks-engine/ai';
 import type { BenchCaseInfo, BenchJudgeSpec } from '../contract.js';
 import { readFixtureJson } from '../fixtures.js';
 import { check, observeChat, type BenchTask, type TaskCaseResult } from './types.js';

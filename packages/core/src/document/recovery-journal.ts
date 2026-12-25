@@ -114,6 +114,38 @@ const MAX_STORAGE_KEYS = 10_000;
 const knownStorageKeys = new WeakMap<DocumentRecoveryStorage, Set<string>>();
 
 /**
+ * The JSON of each record object, made once.
+ *
+ * The session writes the journal on every keystroke, and each write measured,
+ * re-read and re-wrote the same records several times over, each time by
+ * stringifying or parsing the whole document: a write cost 0.8 ms at 50 KB and
+ * 4 ms at 200 KB. A record is never changed once made, so its JSON can be kept
+ * beside it, and a clone of it has the same JSON.
+ */
+const recordJsonCache = new WeakMap<object, string>();
+
+/**
+ * What each owned storage item last held, parsed. An item is written once,
+ * under a key naming its owner and revision, and only ever removed after
+ * that, so the same text always parses to the same record.
+ */
+interface ParsedItem {
+  readonly raw: string;
+  readonly value: unknown;
+  readonly json: string;
+}
+const parsedItems = new WeakMap<DocumentRecoveryStorage, Map<string, ParsedItem>>();
+
+function parsedItemsFor(storage: DocumentRecoveryStorage): Map<string, ParsedItem> {
+  let items = parsedItems.get(storage);
+  if (!items) {
+    items = new Map();
+    parsedItems.set(storage, items);
+  }
+  return items;
+}
+
+/**
  * Best-effort, synchronous recovery storage.
  *
  * Normal save acknowledgement is the only automatic path that removes the
@@ -189,6 +221,19 @@ export class DocumentRecoveryJournal {
   }
 
   /**
+   * Whether a draft of these sizes could fit here, judged without serializing
+   * it. False means certainly too large, so a caller can keep the draft
+   * elsewhere without first stringifying the whole document; true can still
+   * end in `record-too-large`, since JSON escaping adds a little.
+   */
+  public canHold(input: Pick<DocumentRecoveryWrite, 'content' | 'persistedContent'>): boolean {
+    const bytes =
+      estimatedBytes(input.content) +
+      (input.persistedContent === null ? 0 : estimatedBytes(input.persistedContent));
+    return bytes <= this.maxRecordBytes;
+  }
+
+  /**
    * Synchronously persist the latest dirty snapshot for a target.
    * Storage/quota failures are returned, never thrown into an editor onChange.
    */
@@ -246,10 +291,10 @@ export class DocumentRecoveryJournal {
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
     };
-    if (estimatedBytes(JSON.stringify(candidate)) > this.maxRecordBytes) {
+    if (estimatedBytes(recordJson(candidate)) > this.maxRecordBytes) {
       return { status: 'rejected', reason: 'record-too-large', evicted: 0 };
     }
-    if (estimatedBytes(serializeEnvelope([candidate])) > this.maxStorageBytes) {
+    if (envelopeBytes([candidate]) > this.maxStorageBytes) {
       return { status: 'rejected', reason: 'record-too-large', evicted: 0 };
     }
 
@@ -269,7 +314,7 @@ export class DocumentRecoveryJournal {
   private pruneOwners(protectedTarget: string): number {
     if (!this.options.ownerId) return 0;
     const records = this.loadAll().sort(compareNewestFirst);
-    let bytes = estimatedBytes(JSON.stringify(records));
+    let bytes = arrayBytes(records);
     let evicted = 0;
     for (
       let index = records.length - 1;
@@ -279,7 +324,7 @@ export class DocumentRecoveryJournal {
       const record = records[index];
       if (record.ownerId === this.options.ownerId && record.targetKey === protectedTarget) continue;
       if (!this.acknowledgeRecord(record)) continue;
-      bytes -= estimatedBytes(JSON.stringify(record));
+      bytes -= estimatedBytes(recordJson(record));
       records.splice(index, 1);
       evicted++;
     }
@@ -320,7 +365,7 @@ export class DocumentRecoveryJournal {
     for (const ownerId of owners) {
       const journal = new DocumentRecoveryJournal(this.storage, { ...this.options, ownerId });
       for (const record of journal.load(this.now()).records) {
-        records.push({ ...record, ...(ownerId ? { ownerId } : {}) });
+        records.push(ownerId ? withOwner(record, ownerId) : cloneRecord(record));
       }
     }
     return records;
@@ -379,59 +424,75 @@ export class DocumentRecoveryJournal {
   private load(timestamp: number): LoadedRecords {
     if (!this.storage) return { records: [], needsRepair: false };
 
-    let raw: string | null;
+    let stored: readonly unknown[];
+    let storedBytes: number;
     let readNeedsRepair = false;
     try {
       if (this.options.ownerId) {
         this.loadedKeys = this.storageKeys().filter((key) => key.startsWith(`${this.storageKey}:`));
+        const items = parsedItemsFor(this.storage);
         const records: unknown[] = [];
         for (const key of this.loadedKeys) {
           const item = this.storage.getItem(key);
           if (item === null || estimatedBytes(item) > this.maxRecordBytes) {
+            if (item === null) items.delete(key);
             readNeedsRepair = true;
             continue;
           }
-          try {
-            const record: unknown = JSON.parse(item);
-            if (
-              isObject(record) &&
-              key === `${this.storageKey}:${record.generation}:${record.revision}`
-            )
-              records.push(record);
-            else readNeedsRepair = true;
-          } catch {
-            readNeedsRepair = true;
+          let parsedItem = items.get(key);
+          if (parsedItem?.raw !== item) {
+            try {
+              const value: unknown = JSON.parse(item);
+              parsedItem = { raw: item, value, json: JSON.stringify(value) };
+              items.set(key, parsedItem);
+            } catch {
+              items.delete(key);
+              readNeedsRepair = true;
+              continue;
+            }
           }
+          const record = parsedItem.value;
+          if (
+            isObject(record) &&
+            key === `${this.storageKey}:${record.generation}:${record.revision}`
+          ) {
+            // A record is checked and cloned below, never changed in place.
+            recordJsonCache.set(record, parsedItem.json);
+            records.push(record);
+          } else readNeedsRepair = true;
         }
-        raw = JSON.stringify({ schemaVersion: DOCUMENT_RECOVERY_JOURNAL_SCHEMA_VERSION, records });
+        // Measured as the envelope these records serialize to, without making it.
+        stored = records;
+        storedBytes = arrayBytes(records as object[]) + ENVELOPE_OVERHEAD_BYTES;
       } else {
-        raw = this.storage.getItem(this.storageKey);
+        const raw = this.storage.getItem(this.storageKey);
+        if (raw === null) return { records: [], needsRepair: false };
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw) as unknown;
+        } catch {
+          this.tryRemove();
+          return { records: [], needsRepair: true };
+        }
+        if (!isEnvelope(parsed)) {
+          this.tryRemove();
+          return { records: [], needsRepair: true };
+        }
+        stored = parsed.records;
+        storedBytes = estimatedBytes(raw);
       }
     } catch {
       return { records: [], needsRepair: false };
     }
-    if (raw === null) return { records: [], needsRepair: false };
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw) as unknown;
-    } catch {
-      this.tryRemove();
-      return { records: [], needsRepair: true };
-    }
-    if (!isEnvelope(parsed)) {
-      this.tryRemove();
-      return { records: [], needsRepair: true };
-    }
 
     const byTarget = new Map<string, DocumentRecoveryRecord>();
-    let needsRepair = readNeedsRepair || estimatedBytes(raw) > this.maxStorageBytes;
-    for (const candidate of parsed.records) {
+    let needsRepair = readNeedsRepair || storedBytes > this.maxStorageBytes;
+    for (const candidate of stored) {
       if (!isValidStoredRecord(candidate, timestamp, this.maxAgeMs, this.maxFutureSkewMs)) {
         needsRepair = true;
         continue;
       }
-      if (estimatedBytes(JSON.stringify(candidate)) > this.maxRecordBytes) {
+      if (estimatedBytes(recordJson(candidate)) > this.maxRecordBytes) {
         needsRepair = true;
         continue;
       }
@@ -449,10 +510,7 @@ export class DocumentRecoveryJournal {
       records.pop();
       needsRepair = true;
     }
-    while (
-      records.length > 0 &&
-      estimatedBytes(serializeEnvelope(records)) > this.maxStorageBytes
-    ) {
+    while (records.length > 0 && envelopeBytes(records) > this.maxStorageBytes) {
       records.pop();
       needsRepair = true;
     }
@@ -479,26 +537,23 @@ export class DocumentRecoveryJournal {
       evicted += 1;
     }
 
-    let serialized = serializeEnvelope(next);
-    while (estimatedBytes(serialized) > this.maxStorageBytes) {
+    while (envelopeBytes(next) > this.maxStorageBytes) {
       if (!evictOldest(next, protectedTarget)) {
         return { stored: false, evicted, reason: 'quota-exceeded' };
       }
       evicted += 1;
-      serialized = serializeEnvelope(next);
     }
 
     for (;;) {
       try {
         if (this.options.ownerId) this.persistOwned(next, protectedTarget);
-        else this.storage.setItem(this.storageKey, serialized);
+        else this.storage.setItem(this.storageKey, serializeEnvelope(next));
         return { stored: true, evicted };
       } catch {
         if (!evictOldest(next, protectedTarget)) {
           return { stored: false, evicted, reason: 'quota-exceeded' };
         }
         evicted += 1;
-        serialized = serializeEnvelope(next);
       }
     }
   }
@@ -542,8 +597,11 @@ export class DocumentRecoveryJournal {
       const record = records.find((entry) => entry.targetKey === writtenTarget);
       if (record) {
         const key = keyFor(record);
-        this.storage.setItem(key, JSON.stringify(record));
+        const json = recordJson(record);
+        this.storage.setItem(key, json);
         knownStorageKeys.get(this.storage)?.add(key);
+        // The next read of this key finds what it already holds.
+        parsedItemsFor(this.storage).set(key, { raw: json, value: record, json });
       }
     }
     const retained = new Set(records.map(keyFor));
@@ -551,6 +609,7 @@ export class DocumentRecoveryJournal {
       if (retained.has(key)) continue;
       this.storage.removeItem(key);
       knownStorageKeys.get(this.storage)?.delete(key);
+      parsedItemsFor(this.storage).delete(key);
     }
   }
 
@@ -578,11 +637,47 @@ export function getDefaultDocumentRecoveryStorage(): DocumentRecoveryStorage | n
 }
 
 function serializeEnvelope(records: DocumentRecoveryRecord[]): string {
-  const envelope: DocumentRecoveryEnvelope = {
-    schemaVersion: DOCUMENT_RECOVERY_JOURNAL_SCHEMA_VERSION,
-    records,
-  };
-  return JSON.stringify(envelope);
+  // The same text as JSON.stringify of the envelope, from each record's kept JSON.
+  return `${ENVELOPE_PREFIX}${records.map(recordJson).join(',')}${ENVELOPE_SUFFIX}`;
+}
+
+const ENVELOPE_PREFIX = `{"schemaVersion":${DOCUMENT_RECOVERY_JOURNAL_SCHEMA_VERSION},"records":[`;
+const ENVELOPE_SUFFIX = ']}';
+/** What the envelope adds around the JSON array of its records. */
+const ENVELOPE_OVERHEAD_BYTES =
+  estimatedBytes(ENVELOPE_PREFIX) + estimatedBytes(ENVELOPE_SUFFIX) - 4;
+
+/** JSON for a record, made once per record object and shared by its clones. */
+function recordJson(record: object): string {
+  let json = recordJsonCache.get(record);
+  if (json === undefined) {
+    json = JSON.stringify(record);
+    recordJsonCache.set(record, json);
+  }
+  return json;
+}
+
+/** estimatedBytes(JSON.stringify(records)), without making the string. */
+function arrayBytes(records: readonly object[]): number {
+  let characters = 2 + Math.max(0, records.length - 1);
+  for (const record of records) characters += recordJson(record).length;
+  return characters * 2;
+}
+
+/** estimatedBytes(serializeEnvelope(records)), without making the string. */
+function envelopeBytes(records: readonly object[]): number {
+  return arrayBytes(records) + ENVELOPE_OVERHEAD_BYTES;
+}
+
+/** `{ ...record, ownerId }`, with its JSON derived rather than remade. */
+function withOwner(record: DocumentRecoveryRecord, ownerId: string): DocumentRecoveryRecord {
+  const owned = { ...record, ownerId };
+  const json = recordJsonCache.get(record);
+  // The spread appends ownerId last, so its JSON is the record's with one more field.
+  if (json !== undefined && !('ownerId' in record) && json.endsWith('}') && json !== '{}') {
+    recordJsonCache.set(owned, `${json.slice(0, -1)},"ownerId":${JSON.stringify(ownerId)}}`);
+  }
+  return owned;
 }
 
 /** localStorage quotas are commonly measured from UTF-16 storage usage. */
@@ -705,7 +800,10 @@ function compareNewestFirst(left: DocumentRecoveryRecord, right: DocumentRecover
 }
 
 function cloneRecord(record: DocumentRecoveryRecord): DocumentRecoveryRecord {
-  return { ...record };
+  const clone = { ...record };
+  const json = recordJsonCache.get(record);
+  if (json !== undefined) recordJsonCache.set(clone, json);
+  return clone;
 }
 
 function evictOldest(records: DocumentRecoveryRecord[], protectedTarget?: string): boolean {

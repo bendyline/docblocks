@@ -206,9 +206,9 @@ async function main(): Promise<void> {
 
   // Imported after the DOM is registered: Mermaid reads it at load time.
   const { validateMermaidSource } = await import('@bendyline/squisq-editor-react');
-  const { startIllustrationRun } = await import('../packages/react/src/Ai/illustrate-pipeline.js');
-  const { promptBudget } = await import('../packages/react/src/Ai/illustrate-prompts.js');
-  const { documentTitle } = await import('../packages/react/src/Ai/illustrate-passages.js');
+  const { startIllustrationRun } = await import('../packages/engine/src/ai/illustrate-pipeline.js');
+  const { promptBudget } = await import('../packages/engine/src/ai/illustrate-prompts.js');
+  const { documentTitle } = await import('../packages/engine/src/ai/illustrate-passages.js');
 
   const gold = JSON.parse(fs.readFileSync(path.join(corpusDir, 'gold.json'), 'utf8')) as Record<
     string,
@@ -355,7 +355,7 @@ async function evaluateIllustrations(options: {
   context: number;
   label: string;
 }): Promise<void> {
-  const { realizeIllustration } = await import('../packages/react/src/Ai/illustration.js');
+  const { realizeIllustration } = await import('../packages/engine/src/ai/illustration.js');
   const prompts = JSON.parse(
     fs.readFileSync(path.join(corpusDir, 'illustrations.json'), 'utf8'),
   ) as IllustrationPrompt[];
@@ -604,11 +604,11 @@ async function evaluateDesigns(options: {
   }
   const { validateMermaidSource } = await import('@bendyline/squisq-editor-react');
   const { drawDiagram, findIdeas } =
-    await import('../packages/react/src/Ai/illustrate-pipeline.js');
+    await import('../packages/engine/src/ai/illustrate-pipeline.js');
   const { inferKind, promptBudget } =
-    await import('../packages/react/src/Ai/illustrate-prompts.js');
-  const { documentTitle } = await import('../packages/react/src/Ai/illustrate-passages.js');
-  const { realizeDesign } = await import('../packages/react/src/Ai/design-brief.js');
+    await import('../packages/engine/src/ai/illustrate-prompts.js');
+  const { documentTitle } = await import('../packages/engine/src/ai/illustrate-passages.js');
+  const { realizeDesign } = await import('../packages/engine/src/ai/design-brief.js');
   const images = endpointImages(imagesBaseUrl, process.env.DOCBLOCKS_EVAL_IMAGES_TOKEN);
   const gold = JSON.parse(fs.readFileSync(path.join(corpusDir, 'gold.json'), 'utf8')) as Record<
     string,

@@ -16,8 +16,14 @@
  * as before.
  */
 
-import type { FileSystemProvider } from '@bendyline/docblocks/filesystem';
+import {
+  parseWorkspacePath,
+  requireFileSystemProviderV2,
+  type FileSystemProvider,
+} from '@bendyline/docblocks/filesystem';
+import { noteSwallowed } from '@bendyline/docblocks/host';
 import { importDroppedFiles } from './import-files.js';
+import { providerEntryExists, readProviderBinary, removeProviderEntry } from './provider-io.js';
 
 /** An Unfiled drawer: a workspace and the folder in it. */
 export interface UnfiledDrawer {
@@ -80,16 +86,17 @@ export async function fileIncomingDocument(input: {
   try {
     // A drawer known only from an older digest may have been unmarked or
     // removed since; never recreate it as a plain folder.
-    if (!(await input.target.exists(folder ? `${folder}/${FOLDER_MARKER}` : FOLDER_MARKER))) {
-      return null;
-    }
-    const bytes = await input.source.readBinary(`Inbox/${id}/${name}`);
+    const marker = folder ? `${folder}/${FOLDER_MARKER}` : FOLDER_MARKER;
+    if (!(await providerEntryExists(input.target, marker))) return null;
+    const bytes = await readProviderBinary(input.source, `Inbox/${id}/${name}`);
     if (!bytes) return null;
     const result = await importDroppedFiles([new File([bytes], name)], input.target, { folder });
     const filed = result.imported[0];
     if (!filed) return null;
     // The drawer has its copy; the Inbox folder was only a landing place.
-    await input.source.delete(`Inbox/${id}`).catch(() => undefined);
+    await removeProviderEntry(input.source, `Inbox/${id}`).catch((error: unknown) =>
+      noteSwallowed('share.inbox-cleanup', error),
+    );
     return filed.path.replace(/^\/+/, '');
   } catch {
     return null;
@@ -120,8 +127,8 @@ export async function listPhoneInbox(
 ): Promise<PhoneInboxItem[]> {
   let folders;
   try {
-    if (!(await source.exists('Inbox'))) return [];
-    folders = await source.readDirectory('Inbox');
+    if (!(await providerEntryExists(source, 'Inbox'))) return [];
+    folders = await requireFileSystemProviderV2(source).readDirectory(parseWorkspacePath('Inbox'));
   } catch {
     return [];
   }
@@ -131,7 +138,9 @@ export async function listPhoneInbox(
     if (folder.kind !== 'directory' || !INBOX_ID.test(folder.name)) continue;
     let entries;
     try {
-      entries = await source.readDirectory(`Inbox/${folder.name}`);
+      entries = await requireFileSystemProviderV2(source).readDirectory(
+        parseWorkspacePath(`Inbox/${folder.name}`),
+      );
     } catch {
       continue;
     }

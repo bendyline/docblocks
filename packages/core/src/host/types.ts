@@ -7,39 +7,15 @@
  * this shape; the React renderer calls it through `window.docBlocksHost`.
  */
 
-import type { FileCommitResult, FileSystemEntry, FileMeta } from '../filesystem/types.js';
+import type { FileCommitResult } from '../filesystem/types.js';
 import type { DocBlocksHostAiAPI } from './ai.js';
+import type { DocBlocksHostDiagnosticsAPI } from './diagnostics.js';
 import type { DocBlocksHostFsV2API } from './filesystem-v2.js';
 import type { DocBlocksHostGitAPI } from './git.js';
 import type { DocBlocksHostEmbeddingsAPI } from './embeddings.js';
 import type { DocBlocksHostNotificationsAPI } from './notifications.js';
 import type { DocBlocksHostSpeechAPI } from './speech.js';
 import type { HostPlatform, HostSurfaceKind } from './capabilities.js';
-
-/** Filesystem operations scoped to a main-owned registered workspace id. */
-export interface DocBlocksHostFsAPI {
-  readFile(workspaceId: string, path: string): Promise<string | null>;
-  writeFile(workspaceId: string, path: string, content: string): Promise<void>;
-  commitFile(
-    workspaceId: string,
-    path: string,
-    content: string,
-    expectedContent: string | null,
-  ): Promise<FileCommitResult>;
-  delete(workspaceId: string, path: string): Promise<void>;
-  rename(workspaceId: string, oldPath: string, newPath: string): Promise<void>;
-  readDirectory(workspaceId: string, path: string): Promise<FileSystemEntry[]>;
-  exists(workspaceId: string, path: string): Promise<boolean>;
-  createDirectory(workspaceId: string, path: string): Promise<void>;
-  stat(workspaceId: string, path: string): Promise<FileMeta | null>;
-  readBinary(workspaceId: string, path: string): Promise<ArrayBuffer | null>;
-  writeBinary(workspaceId: string, path: string, data: ArrayBuffer | Uint8Array): Promise<void>;
-  /**
-   * Subscribe to change notifications for a watched root. Returns an
-   * unsubscribe function. The main process uses chokidar under the hood.
-   */
-  watch(workspaceId: string, onChange: (path: string) => void): () => void;
-}
 
 /** Descriptor returned for an Electron-managed workspace (backed by a folder). */
 export interface ElectronWorkspaceInfo {
@@ -402,8 +378,9 @@ export interface DocBlocksHostAPI {
    * them optional is what turns "audit every isElectronHost() call site" into a
    * list the typechecker produces. Never reach for one directly: ask
    * `hostSupports(...)` first, or read it through a capability-gated branch.
+   *
+   * There is no text `fs` bridge: every host reaches storage through `fsV2`.
    */
-  fs?: DocBlocksHostFsAPI;
   external?: DocBlocksHostExternalAPI;
   shell?: DocBlocksHostShellAPI;
   clipboard?: DocBlocksHostClipboardAPI;
@@ -434,6 +411,11 @@ export interface DocBlocksHostAPI {
    * host that cannot notify.
    */
   notifications?: DocBlocksHostNotificationsAPI;
+  /**
+   * A local log of failures the app continued past (`noteSwallowed`). Absent
+   * on a host that keeps no log; entries then stay in memory only.
+   */
+  diagnostics?: DocBlocksHostDiagnosticsAPI;
   /**
    * Subscribe to menu commands dispatched by the native menu.
    * Returns an unsubscribe function.

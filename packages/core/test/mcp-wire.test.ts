@@ -1,6 +1,5 @@
 import { expect } from 'chai';
 import { z } from 'zod';
-import { z as z4 } from 'zod/v4';
 import * as mcpPackage from '@bendyline/docblocks/mcp';
 import {
   DOCBLOCKS_MCP_WIRE_VERSION,
@@ -537,7 +536,7 @@ describe('DocBlocks MCP wire contracts', () => {
 
     it('advertises mutually exclusive root-object branches to MCP JSON Schema clients', () => {
       const schema = toolOutputSchema(z.object({ value: z.string().max(32) }).strict());
-      const published = recordOf(z4.toJSONSchema(schema, { target: 'draft-7' }));
+      const published = recordOf(z.toJSONSchema(schema, { target: 'draft-7' }));
       expect(published.type).to.equal('object');
       expect(published.additionalProperties).to.equal(false);
       const branches = arrayOfRecords(published.oneOf);
@@ -560,7 +559,7 @@ describe('DocBlocks MCP wire contracts', () => {
 
     it('advertises canonical artifact format, MIME, filename, size, and timestamp bounds', () => {
       const published = recordOf(
-        z4.toJSONSchema(toolOutputSchema(artifactRefSchema), { target: 'draft-7' }),
+        z.toJSONSchema(toolOutputSchema(artifactRefSchema), { target: 'draft-7' }),
       );
       const success = arrayOfRecords(published.oneOf).find(
         (branch) => outputBranchKind(branch) === 'success',
@@ -1207,8 +1206,8 @@ function outputBranchKind(branch: Record<string, unknown>): string | undefined {
   return typeof kind === 'string' ? kind : undefined;
 }
 
-function publishedSuccessResultProperties(schema: z4.ZodType): Record<string, unknown> {
-  const published = recordOf(z4.toJSONSchema(schema, { target: 'draft-7' }));
+function publishedSuccessResultProperties(schema: z.ZodType): Record<string, unknown> {
+  const published = recordOf(z.toJSONSchema(schema, { target: 'draft-7' }));
   const success = arrayOfRecords(published.oneOf).find(
     (branch) => outputBranchKind(branch) === 'success',
   );

@@ -256,7 +256,7 @@ export function AiImageSettings({ images }: AiImageSettingsProps) {
       {blocked ? (
         <p className="db-settings-hint" role="status" aria-live="polite">
           {access?.kind === 'awaiting-approval' && access.verificationCode
-            ? `In Gezel, approve DocBlocks and enter the code ${access.verificationCode}.`
+            ? `In the connected app, approve DocBlocks and enter the code ${access.verificationCode}.`
             : blocked}
         </p>
       ) : (

@@ -29,9 +29,13 @@ const run = promisify(execFile);
 const SIGNING_REQUIREMENT =
   '=anchor apple generic and (certificate leaf[subject.OU] = "5B7Y53BF56" or certificate leaf[subject.OU] = "JXA5M4VK3V")';
 const COMMAND_OPTIONS = { timeout: 60_000, maxBuffer: 1024 * 1024 };
-/** The only executables MAS ships. UV (MLX's Python installer) is deliberately absent. */
+/**
+ * The only executables MAS ships: Apple's model, llama.cpp on Metal and the
+ * sd.cpp image server. UV (MLX's Python installer) is deliberately absent.
+ */
 export const MAS_NATIVE_EXECUTABLES: readonly string[] = [
   'darwin-arm64/gezel-apple-fm',
+  'darwin-arm64/gezel-sd-server',
   'darwin-arm64-metal/gezel-llama-server',
 ];
 const REQUIRED = MAS_NATIVE_EXECUTABLES;
@@ -156,7 +160,7 @@ export function parseMasNativeManifest(value: unknown, release: string): MasNati
     REQUIRED.some((logical) => files[logical]?.kind !== 'executable') ||
     Object.keys(files).some((logical) => !Object.hasOwn(symlinks, logical))
   )
-    throw new Error('MAS native manifest is missing Apple or Metal inference.');
+    throw new Error('MAS native manifest is missing Apple, Metal or image inference.');
   return { schemaVersion: 3, release, files, symlinks };
 }
 

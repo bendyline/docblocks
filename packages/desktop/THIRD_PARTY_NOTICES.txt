@@ -6,7 +6,7 @@ Run `npm run generate:notices` from the repository root.
 Packages present in the emitted renderer Vite/Rollup module graph, plus the copied harper.js and IronCalc WebAssembly engines, Electron itself, and the production dependencies copied beside the bundled main process.
 
 Inventory source: package-lock.json and packages/desktop/dist/renderer/THIRD_PARTY_COMPONENTS.json.
-Components: 272.
+Components: 268.
 
 The copied IronCalc formula engine and its selected upstream MIT license ship inside the renderer at `ironcalc/`.
 Electron's own license and Chromium third-party notices are copied as `licenses/ELECTRON_LICENSE.txt` and `licenses/ELECTRON_THIRD_PARTY_NOTICES.html` in the application resources directory.
@@ -19,30 +19,30 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
-| @bendyline/gezel | 1.3.7 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-app-sdk | 1.2.7 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-catalog | 1.3.7 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-client | 1.3.7 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-inference | 1.1.7 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/gezel-knowledge | 1.2.13 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel | 1.3.13 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-app-kit | 1.0.1 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-app-sdk | 1.2.14 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-catalog | 1.3.14 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-client | 1.3.13 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-inference | 1.1.13 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/gezel-knowledge | 1.2.15 | MIT | https://github.com/bendyline/gezel |
 | @bendyline/gezk | 1.0.9 | MIT | https://github.com/bendyline/gezel |
-| @bendyline/squisq | 2.14.7 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-calc | 2.11.2 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-editor-react | 2.14.7 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-formats | 2.8.30 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-graph | 2.13.1 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-grid-react | 2.11.57 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-react | 2.12.41 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-video | 2.4.34 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-video-react | 2.5.44 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq | 2.15.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-calc | 2.11.3 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-editor-react | 2.15.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-formats | 2.9.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-graph | 2.13.2 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-grid-react | 2.11.62 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-react | 2.13.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-video | 2.4.39 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-video-react | 2.5.49 | MIT | https://github.com/bendyline/squisq |
 | @braintree/sanitize-url | 7.1.2 | MIT | https://github.com/braintree/sanitize-url |
 | @ffmpeg/ffmpeg | 0.12.15 | MIT | https://github.com/ffmpegwasm/ffmpeg.wasm |
 | @huggingface/jinja | 0.5.10 | MIT | https://github.com/huggingface/huggingface.js |
 | @huggingface/tokenizers | 0.2.0 | Apache-2.0 | https://github.com/huggingface/tokenizers.js |
 | @huggingface/transformers | 4.3.1 | Apache-2.0 | https://github.com/huggingface/transformers.js |
-| @iconify/utils | 3.1.7 | MIT | https://github.com/iconify/iconify |
+| @iconify/utils | 3.1.8 | MIT | https://github.com/iconify/iconify |
 | @ironcalc/wasm | 0.8.4 | MIT/Apache-2.0 | https://github.com/ironcalc/IronCalc |
-| @isaacs/fs-minipass | 4.0.1 | ISC | https://github.com/npm/fs-minipass |
 | @mermaid-js/parser | 1.2.1 | MIT | https://github.com/mermaid-js/mermaid |
 | @pdf-lib/fontkit | 1.1.1 | MIT | https://github.com/Hopding/fontkit |
 | @pdf-lib/standard-fonts | 1.0.0 | MIT | https://github.com/Hopding/standard-fonts |
@@ -93,11 +93,10 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 | character-entities-legacy | 3.0.0 | MIT | https://github.com/wooorm/character-entities-legacy |
 | character-reference-invalid | 2.0.1 | MIT | https://github.com/wooorm/character-reference-invalid |
 | chokidar | 4.0.3 | MIT | https://github.com/paulmillr/chokidar |
-| chownr | 3.0.0 | BlueOak-1.0.0 | https://github.com/isaacs/chownr |
 | comma-separated-tokens | 2.0.3 | MIT | https://github.com/wooorm/comma-separated-tokens |
 | cose-base | 1.0.3 | MIT | https://github.com/iVis-at-Bilkent/cose-base |
 | cose-base | 2.2.0 | MIT | https://github.com/iVis-at-Bilkent/cose-base |
-| cytoscape | 3.35.0 | MIT | https://github.com/cytoscape/cytoscape.js |
+| cytoscape | 3.35.1 | MIT | https://github.com/cytoscape/cytoscape.js |
 | cytoscape-cose-bilkent | 4.1.0 | MIT | https://github.com/cytoscape/cytoscape.js-cose-bilkent |
 | cytoscape-fcose | 2.2.0 | MIT | https://github.com/iVis-at-Bilkent/cytoscape.js-fcose |
 | d3-array | 2.12.1 | BSD-3-Clause | https://github.com/d3/d3-array |
@@ -125,14 +124,14 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 | define-properties | 1.2.1 | MIT | https://github.com/ljharb/define-properties |
 | devlop | 1.1.0 | MIT | https://github.com/wooorm/devlop |
 | dijkstrajs | 1.0.3 | MIT | https://github.com/tcort/dijkstrajs |
-| dompurify | 3.5.0 | (MPL-2.0 OR Apache-2.0) | https://github.com/cure53/DOMPurify |
-| electron | 43.5.0 | MIT | https://github.com/electron/electron |
+| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) | https://github.com/cure53/DOMPurify |
+| electron | 43.8.13 | MIT | https://github.com/electron/electron |
 | electron-updater | 6.8.9 | MIT | https://github.com/electron-userland/electron-builder |
 | electron-window-state | 5.0.3 | MIT | https://github.com/mawie81/electron-window-state |
 | entities | 6.0.1 | BSD-2-Clause | https://github.com/fb55/entities |
 | es-define-property | 1.0.1 | MIT | https://github.com/ljharb/es-define-property |
 | es-errors | 1.3.0 | MIT | https://github.com/ljharb/es-errors |
-| es-toolkit | 1.53.2 | MIT | https://github.com/toss/es-toolkit |
+| es-toolkit | 1.54.0 | MIT | https://github.com/toss/es-toolkit |
 | escape-string-regexp | 4.0.0 | MIT | https://github.com/sindresorhus/escape-string-regexp |
 | escape-string-regexp | 5.0.0 | MIT | https://github.com/sindresorhus/escape-string-regexp |
 | extend | 3.0.2 | MIT | https://github.com/justmoon/node-extend |
@@ -219,8 +218,6 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 | micromark-util-resolve-all | 2.0.1 | MIT | https://github.com/micromark/micromark/tree/main/packages/micromark-util-resolve-all |
 | micromark-util-subtokenize | 2.1.0 | MIT | https://github.com/micromark/micromark/tree/main/packages/micromark-util-subtokenize |
 | minimist | 1.2.8 | MIT | https://github.com/minimistjs/minimist |
-| minipass | 7.1.3 | BlueOak-1.0.0 | https://github.com/isaacs/minipass |
-| minizlib | 3.1.0 | MIT | https://github.com/isaacs/minizlib |
 | mkdirp | 0.5.6 | MIT | https://github.com/substack/node-mkdirp |
 | monaco-editor | 0.50.0 | MIT | https://github.com/microsoft/monaco-editor |
 | ms | 2.1.3 | MIT | https://github.com/vercel/ms |
@@ -266,7 +263,7 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 | space-separated-tokens | 2.0.2 | MIT | https://github.com/wooorm/space-separated-tokens |
 | stringify-entities | 4.0.4 | MIT | https://github.com/wooorm/stringify-entities |
 | stylis | 4.4.0 | MIT | https://github.com/thysultan/stylis.js |
-| tar | 7.5.21 | BlueOak-1.0.0 | https://github.com/isaacs/node-tar |
+| tar | 8.1.8 | BlueOak-1.0.0 | https://github.com/isaacs/node-tar |
 | tiny-typed-emitter | 2.1.0 | MIT | https://github.com/binier/tiny-typed-emitter |
 | trough | 2.2.0 | MIT | https://github.com/wooorm/trough |
 | ts-dedent | 2.3.0 | MIT | https://github.com/tamino-martinius/node-ts-dedent |
@@ -285,7 +282,6 @@ Other AI models, speech models, and voices are not part of this distribution. Th
 | vfile-message | 4.0.3 | MIT | https://github.com/vfile/vfile-message |
 | w3c-keyname | 2.2.8 | MIT | https://github.com/marijnh/w3c-keyname |
 | web-namespaces | 2.0.1 | MIT | https://github.com/wooorm/web-namespaces |
-| yallist | 5.0.0 | BlueOak-1.0.0 | https://github.com/isaacs/yallist |
 | yaml | 2.9.1 | ISC | github:eemeli/yaml |
 | yauzl | 3.4.0 | MIT | https://github.com/thejoshwolfe/yauzl |
 | yazl | 3.3.1 | MIT | https://github.com/thejoshwolfe/yazl |
@@ -309,8 +305,8 @@ The following locked packages declare a license identifier but publish no packag
 | onnxruntime-node | 1.30.0 | MIT | https://www.npmjs.com/package/onnxruntime-node |
 
 ==============================================================================
-Components: @bendyline/gezel-app-sdk@1.2.7, @bendyline/gezel-catalog@1.3.7, @bendyline/gezel-client@1.3.7, @bendyline/gezel-inference@1.1.7, @bendyline/gezel-knowledge@1.2.13, @bendyline/gezel@1.3.7, @bendyline/gezk@1.0.9
-Source files: node_modules/@bendyline/gezel-app-sdk/LICENSE, node_modules/@bendyline/gezel-catalog/LICENSE, node_modules/@bendyline/gezel-client/LICENSE, node_modules/@bendyline/gezel-inference/LICENSE, node_modules/@bendyline/gezel-knowledge/LICENSE, node_modules/@bendyline/gezel/LICENSE, node_modules/@bendyline/gezk/LICENSE
+Components: @bendyline/gezel-app-kit@1.0.1, @bendyline/gezel-app-sdk@1.2.14, @bendyline/gezel-catalog@1.3.14, @bendyline/gezel-client@1.3.13, @bendyline/gezel-inference@1.1.13, @bendyline/gezel-knowledge@1.2.15, @bendyline/gezel@1.3.13, @bendyline/gezk@1.0.9
+Source files: node_modules/@bendyline/gezel-app-kit/LICENSE, node_modules/@bendyline/gezel-app-sdk/LICENSE, node_modules/@bendyline/gezel-catalog/LICENSE, node_modules/@bendyline/gezel-client/LICENSE, node_modules/@bendyline/gezel-inference/LICENSE, node_modules/@bendyline/gezel-knowledge/LICENSE, node_modules/@bendyline/gezel/LICENSE, node_modules/@bendyline/gezk/LICENSE
 ==============================================================================
 MIT License
 
@@ -335,77 +331,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: minipass@7.1.3, sax@1.6.0, tar@7.5.21
-Source files: node_modules/@bendyline/gezel-catalog/node_modules/tar/LICENSE.md, node_modules/minipass/LICENSE.md, node_modules/sax/LICENSE.md
+Components: sax@1.6.0, tar@8.1.8
+Source files: node_modules/@bendyline/gezel-catalog/node_modules/tar/LICENSE.md, node_modules/sax/LICENSE.md
 ==============================================================================
-# Blue Oak Model License
-
-Version 1.0.0
-
-## Purpose
-
-This license gives everyone as much permission to work with
-this software as possible, while protecting contributors
-from liability.
-
-## Acceptance
-
-In order to receive this license, you must agree to its
-rules.  The rules of this license are both obligations
-under that agreement and conditions to your license.
-You must not do anything with this software that triggers
-a rule that you cannot or will not follow.
-
-## Copyright
-
-Each contributor licenses you to do everything with this
-software that would otherwise infringe that contributor's
-copyright in it.
-
-## Notices
-
-You must ensure that everyone who gets a copy of
-any part of this software from you, with or without
-changes, also gets the text of this license or a link to
-<https://blueoakcouncil.org/license/1.0.0>.
-
-## Excuse
-
-If anyone notifies you in writing that you have not
-complied with [Notices](#notices), you can keep your
-license by taking all practical steps to comply within 30
-days after the notice.  If you do not do so, your license
-ends immediately.
-
-## Patent
-
-Each contributor licenses you to do everything with this
-software that would otherwise infringe any patent claims
-they can license or become able to license.
-
-## Reliability
-
-No contributor can revoke this license.
-
-## No Liability
-
-***As far as the law allows, this software comes as is,
-without any warranty or condition, and no contributor
-will be liable to anyone for any damages related to this
-software or this license, under any kind of legal claim.***
-
-==============================================================================
-Components: chownr@3.0.0, yallist@5.0.0
-Source files: node_modules/@bendyline/gezel-catalog/node_modules/yallist/LICENSE.md, node_modules/chownr/LICENSE.md
-==============================================================================
-All packages under `src/` are licensed according to the terms in
-their respective `LICENSE` or `LICENSE.md` files.
-
-The remainder of this project is licensed under the Blue Oak
-Model License, as follows:
-
------
-
 # Blue Oak Model License
 
 Version 1.0.0
@@ -552,33 +480,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: zod@4.6.7
-Source files: node_modules/@bendyline/gezk/node_modules/zod/LICENSE
-==============================================================================
-MIT License
-
-Copyright (c) 2025 Colin McDonnell
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
-Components: @bendyline/squisq-calc@2.11.2, @bendyline/squisq-editor-react@2.14.7, @bendyline/squisq-formats@2.8.30, @bendyline/squisq-graph@2.13.1, @bendyline/squisq-grid-react@2.11.57, @bendyline/squisq-react@2.12.41, @bendyline/squisq-video-react@2.5.44, @bendyline/squisq-video@2.4.34, @bendyline/squisq@2.14.7
+Components: @bendyline/squisq-calc@2.11.3, @bendyline/squisq-editor-react@2.15.1, @bendyline/squisq-formats@2.9.1, @bendyline/squisq-graph@2.13.2, @bendyline/squisq-grid-react@2.11.62, @bendyline/squisq-react@2.13.1, @bendyline/squisq-video-react@2.5.49, @bendyline/squisq-video@2.4.39, @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq-calc/LICENSE, node_modules/@bendyline/squisq-editor-react/LICENSE, node_modules/@bendyline/squisq-formats/LICENSE, node_modules/@bendyline/squisq-graph/LICENSE, node_modules/@bendyline/squisq-grid-react/LICENSE, node_modules/@bendyline/squisq-react/LICENSE, node_modules/@bendyline/squisq-video-react/LICENSE, node_modules/@bendyline/squisq-video/LICENSE, node_modules/@bendyline/squisq/LICENSE
 ==============================================================================
 MIT License
@@ -604,7 +506,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-calc@2.11.2
+Components: @bendyline/squisq-calc@2.11.3
 Source files: node_modules/@bendyline/squisq-calc/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-calc
@@ -626,7 +528,7 @@ it. Copyright and complete license texts for the listed dependencies are
 included in their respective npm distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-calc@2.11.2
+Components: @bendyline/squisq-calc@2.11.3
 Source files: node_modules/@bendyline/squisq-calc/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-calc
@@ -638,7 +540,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq-editor-react@2.14.7
+Components: @bendyline/squisq-editor-react@2.15.1
 Source files: node_modules/@bendyline/squisq-editor-react/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-editor-react
@@ -687,7 +589,7 @@ Exact third-party license texts for the bundled adapter, loader, state helper,
 and Font Awesome assets are shipped in THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq-editor-react@2.14.7, @tiptap/core@2.27.3, @tiptap/extension-blockquote@2.27.3, @tiptap/extension-bold@2.27.3, @tiptap/extension-bullet-list@2.27.3, @tiptap/extension-code-block@2.27.3, @tiptap/extension-code@2.27.3, @tiptap/extension-document@2.27.3, @tiptap/extension-dropcursor@2.27.3, @tiptap/extension-gapcursor@2.27.3, @tiptap/extension-hard-break@2.27.3, @tiptap/extension-heading@2.27.3, @tiptap/extension-history@2.27.3, @tiptap/extension-horizontal-rule@2.27.3, @tiptap/extension-image@2.27.3, @tiptap/extension-italic@2.27.3, @tiptap/extension-link@2.27.3, @tiptap/extension-list-item@2.27.3, @tiptap/extension-mention@2.27.3, @tiptap/extension-ordered-list@2.27.3, @tiptap/extension-paragraph@2.27.3, @tiptap/extension-placeholder@2.27.3, @tiptap/extension-strike@2.27.3, @tiptap/extension-table-cell@2.27.3, @tiptap/extension-table-header@2.27.3, @tiptap/extension-table-row@2.27.3, @tiptap/extension-table@2.27.3, @tiptap/extension-task-item@2.27.3, @tiptap/extension-task-list@2.27.3, @tiptap/extension-text@2.27.3, @tiptap/react@2.27.3, @tiptap/starter-kit@2.27.3, @tiptap/suggestion@2.27.3
+Components: @bendyline/squisq-editor-react@2.15.1, @tiptap/core@2.27.3, @tiptap/extension-blockquote@2.27.3, @tiptap/extension-bold@2.27.3, @tiptap/extension-bullet-list@2.27.3, @tiptap/extension-code-block@2.27.3, @tiptap/extension-code@2.27.3, @tiptap/extension-document@2.27.3, @tiptap/extension-dropcursor@2.27.3, @tiptap/extension-gapcursor@2.27.3, @tiptap/extension-hard-break@2.27.3, @tiptap/extension-heading@2.27.3, @tiptap/extension-history@2.27.3, @tiptap/extension-horizontal-rule@2.27.3, @tiptap/extension-image@2.27.3, @tiptap/extension-italic@2.27.3, @tiptap/extension-link@2.27.3, @tiptap/extension-list-item@2.27.3, @tiptap/extension-mention@2.27.3, @tiptap/extension-ordered-list@2.27.3, @tiptap/extension-paragraph@2.27.3, @tiptap/extension-placeholder@2.27.3, @tiptap/extension-strike@2.27.3, @tiptap/extension-table-cell@2.27.3, @tiptap/extension-table-header@2.27.3, @tiptap/extension-table-row@2.27.3, @tiptap/extension-table@2.27.3, @tiptap/extension-task-item@2.27.3, @tiptap/extension-task-list@2.27.3, @tiptap/extension-text@2.27.3, @tiptap/react@2.27.3, @tiptap/starter-kit@2.27.3, @tiptap/suggestion@2.27.3
 Source files: node_modules/@bendyline/squisq-editor-react/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-editor-react
@@ -4014,7 +3916,7 @@ copy of the Program in return for a fee.
                      END OF TERMS AND CONDITIONS
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.8.30
+Components: @bendyline/squisq-formats@2.9.1
 Source files: node_modules/@bendyline/squisq-formats/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-formats
@@ -4040,7 +3942,7 @@ texts for these dependencies are included in their respective npm
 distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-formats@2.8.30
+Components: @bendyline/squisq-formats@2.9.1
 Source files: node_modules/@bendyline/squisq-formats/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-formats
@@ -4783,7 +4685,7 @@ given a different name.
 $Id$
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.2
 Source files: node_modules/@bendyline/squisq-graph/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-graph
@@ -4801,7 +4703,7 @@ This package has no third-party runtime dependencies. The layout engine and its
 worker entry are Squisq-authored (MIT).
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.2
 Source files: node_modules/@bendyline/squisq-graph/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-graph
@@ -4813,7 +4715,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq-grid-react@2.11.57
+Components: @bendyline/squisq-grid-react@2.11.62
 Source files: node_modules/@bendyline/squisq-grid-react/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-grid-react
@@ -4834,7 +4736,7 @@ Copyright and complete license texts for these dependencies are included in
 their respective npm distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-grid-react@2.11.57
+Components: @bendyline/squisq-grid-react@2.11.62
 Source files: node_modules/@bendyline/squisq-grid-react/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-grid-react
@@ -4846,7 +4748,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq-react@2.12.41
+Components: @bendyline/squisq-react@2.13.1
 Source files: node_modules/@bendyline/squisq-react/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-react
@@ -4871,7 +4773,7 @@ third-party license texts for the complete standalone bundle graph are shipped
 in THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq-react@2.12.41
+Components: @bendyline/squisq-react@2.13.1
 Source files: node_modules/@bendyline/squisq-react/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-react
@@ -4937,7 +4839,7 @@ COMPONENTS
 - decode-named-character-reference@1.3.0 (MIT); files: license
 - delaunator@5.1.0 (ISC); files: LICENSE
 - devlop@1.1.0 (MIT); files: license
-- dompurify@3.4.17 ((MPL-2.0 OR Apache-2.0)); files: LICENSE, LICENSE-MPL
+- dompurify@3.5.1 ((MPL-2.0 OR Apache-2.0)); files: LICENSE, LICENSE-MPL
 - entities@6.0.1 (BSD-2-Clause); files: LICENSE
 - es-toolkit@1.49.0 (MIT); files: LICENSE
 - escape-string-regexp@5.0.0 (MIT); files: license
@@ -6447,7 +6349,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-dompurify@3.4.17 - LICENSE
+dompurify@3.5.1 - LICENSE
 ==============================================================================
 
                                  Apache License
@@ -6653,7 +6555,7 @@ dompurify@3.4.17 - LICENSE
    limitations under the License.
 
 ==============================================================================
-dompurify@3.4.17 - LICENSE-MPL
+dompurify@3.5.1 - LICENSE-MPL
 ==============================================================================
 Mozilla Public License Version 2.0
 ==================================
@@ -9528,7 +9430,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-video-react@2.5.44
+Components: @bendyline/squisq-video-react@2.5.49
 Source files: node_modules/@bendyline/squisq-video-react/COPYING.GPL-2.0.txt
 ==============================================================================
                     GNU GENERAL PUBLIC LICENSE
@@ -9871,7 +9773,7 @@ library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 
 ==============================================================================
-Components: @bendyline/squisq-video-react@2.5.44
+Components: @bendyline/squisq-video-react@2.5.49
 Source files: node_modules/@bendyline/squisq-video-react/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-video-react
@@ -9927,7 +9829,7 @@ at the version listed above and from https://github.com/Vanilagy/mediabunny.
 The complete MPL-2.0 text is shipped in THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq-video-react@2.5.44, @ffmpeg/ffmpeg@0.12.15
+Components: @bendyline/squisq-video-react@2.5.49, @ffmpeg/ffmpeg@0.12.15
 Source files: node_modules/@bendyline/squisq-video-react/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-video-react
@@ -10369,7 +10271,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-video@2.4.34
+Components: @bendyline/squisq-video@2.4.39
 Source files: node_modules/@bendyline/squisq-video/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-video
@@ -10394,7 +10296,7 @@ Copyright and complete license texts for the listed dependencies are included
 in their respective npm distributions and source repositories.
 
 ==============================================================================
-Components: @bendyline/squisq-video@2.4.34
+Components: @bendyline/squisq-video@2.4.39
 Source files: node_modules/@bendyline/squisq-video/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-video
@@ -10406,7 +10308,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq@2.14.7
+Components: @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq
@@ -10437,7 +10339,7 @@ third-party license texts for bundled code and data are shipped in
 THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq@2.14.7
+Components: @bendyline/squisq@2.15.1
 Source files: node_modules/@bendyline/squisq/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq
@@ -10877,7 +10779,7 @@ Source files: node_modules/@huggingface/tokenizers/LICENSE, node_modules/genson-
    limitations under the License.
 
 ==============================================================================
-Components: @huggingface/transformers@4.3.1, dompurify@3.5.0
+Components: @huggingface/transformers@4.3.1, dompurify@3.5.1
 Source files: node_modules/@huggingface/transformers/LICENSE, node_modules/dompurify/LICENSE
 ==============================================================================
 
@@ -11084,7 +10986,7 @@ Source files: node_modules/@huggingface/transformers/LICENSE, node_modules/dompu
    limitations under the License.
 
 ==============================================================================
-Components: @iconify/utils@3.1.7
+Components: @iconify/utils@3.1.8
 Source files: node_modules/@iconify/utils/license.txt
 ==============================================================================
 MIT License
@@ -11108,26 +11010,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-==============================================================================
-Components: @isaacs/fs-minipass@4.0.1, semver@7.7.4, semver@7.8.0
-Source files: node_modules/@isaacs/fs-minipass/LICENSE, node_modules/electron-updater/node_modules/semver/LICENSE, node_modules/semver/LICENSE
-==============================================================================
-The ISC License
-
-Copyright (c) Isaac Z. Schlueter and Contributors
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
-IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ==============================================================================
 Components: @mermaid-js/parser@1.2.1
@@ -11935,7 +11817,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: cytoscape@3.35.0
+Components: cytoscape@3.35.1
 Source files: node_modules/cytoscape/LICENSE
 ==============================================================================
 Copyright (c) 2016-2026, The Cytoscape Consortium.
@@ -11959,7 +11841,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: cytoscape@3.35.0
+Components: cytoscape@3.35.1
 Source files: node_modules/cytoscape/license-update.mjs
 ==============================================================================
 import fs from 'fs';
@@ -12401,7 +12283,7 @@ THE SOFTWARE.
 ```
 
 ==============================================================================
-Components: dompurify@3.5.0
+Components: dompurify@3.5.1
 Source files: node_modules/dompurify/LICENSE-MPL
 ==============================================================================
 Mozilla Public License Version 2.0
@@ -12799,6 +12681,26 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
+Components: semver@7.7.4, semver@7.8.0
+Source files: node_modules/electron-updater/node_modules/semver/LICENSE, node_modules/semver/LICENSE
+==============================================================================
+The ISC License
+
+Copyright (c) Isaac Z. Schlueter and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+==============================================================================
 Components: electron-window-state@5.0.3
 Source files: node_modules/electron-window-state/license
 ==============================================================================
@@ -12846,7 +12748,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: electron@43.5.0
+Components: electron@43.8.13
 Source files: node_modules/electron/LICENSE
 ==============================================================================
 Copyright (c) Electron contributors
@@ -12914,7 +12816,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: es-toolkit@1.53.2
+Components: es-toolkit@1.54.0
 Source files: node_modules/es-toolkit/LICENSE
 ==============================================================================
 MIT License
@@ -12940,7 +12842,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: es-toolkit@1.53.2
+Components: es-toolkit@1.54.0
 Source files: node_modules/es-toolkit/NOTICE
 ==============================================================================
 es-toolkit
@@ -14176,37 +14078,6 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-Components: minizlib@3.1.0
-Source files: node_modules/minizlib/LICENSE
-==============================================================================
-Minizlib was created by Isaac Z. Schlueter.
-It is a derivative work of the Node.js project.
-
-"""
-Copyright (c) 2017-2023 Isaac Z. Schlueter and Contributors
-Copyright (c) 2017-2023 Node.js contributors. All rights reserved.
-Copyright (c) 2017-2023 Joyent, Inc. and other Node contributors. All rights reserved.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of this software and associated documentation files (the "Software"),
-to deal in the Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
-OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-"""
 
 ==============================================================================
 Components: mkdirp@0.5.6
@@ -15491,6 +15362,32 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+
+==============================================================================
+Components: zod@4.6.7
+Source files: node_modules/zod/LICENSE
+==============================================================================
+MIT License
+
+Copyright (c) 2025 Colin McDonnell
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 Components: @ironcalc/wasm@0.8.4

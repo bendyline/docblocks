@@ -1,3 +1,1 @@
-{
-  "GHSA-GHV9-86VM-4V8M": "cross-spawn 7.1.0 fixes it; installable once its cooldown ends on 2026-12-05. Only @modelcontextprotocol/sdk's StdioClientTransport loads it, which DocBlocks uses in tests, never in shipped code"
-}
+{}

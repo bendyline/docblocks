@@ -491,7 +491,7 @@ describe('App Settings sections', () => {
     await act(async () => toggle?.click());
     expect(changes).to.deep.equal([true]);
 
-    // Without meaning there is nothing to ground in, so the switch waits.
+    // Off without search by meaning too: the setting stays the person's to change.
     await renderDialog({
       section: 'search',
       semanticSearch: {
@@ -504,7 +504,25 @@ describe('App Settings sections', () => {
     const disabled = [...(visiblePanels()[0] as HTMLElement).querySelectorAll('label')]
       .find((label) => label.textContent?.includes('Use this workspace in AI answers'))
       ?.querySelector('input');
-    expect(disabled?.disabled).to.equal(true);
+    expect(disabled?.disabled).to.equal(false);
+    expect(visiblePanels()[0]?.textContent).to.contain('Ask always works in the open workspace');
+  });
+
+  it('says that Ask always works in the open workspace, and what a remote AI is sent', async () => {
+    await renderDialog({
+      section: 'search',
+      semanticSearch: {
+        enabled: true,
+        onChange: () => undefined,
+        progress: null,
+        aiGrounding: { enabled: false, onChange: () => undefined, remote: true },
+      },
+    });
+    const panel = visiblePanels()[0] as HTMLElement;
+    // The switch covers other AI actions; Ask reads the workspace either way.
+    expect(panel.textContent).to.contain('Ask always works in the open workspace');
+    expect(panel.textContent).to.contain('propose changes for you to accept');
+    expect(panel.textContent).to.contain('the notes it reads are sent to your provider');
   });
 
   it('offers the model download where the host does not bundle it', async () => {

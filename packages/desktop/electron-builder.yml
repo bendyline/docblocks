@@ -263,7 +263,7 @@ mas:
   # records their resulting hashes before the enclosing app seals resources.
   signIgnore:
     - /Contents/Resources/gezel-native/
-    - /Contents/Helpers/(gezel-apple-fm|gezel-llama-server)$
+    - /Contents/Helpers/(gezel-apple-fm|gezel-llama-server|gezel-sd-server)$
     - /Contents/(Frameworks|Helpers)/[^/]+\.(dylib|so)$
 
 dmg:

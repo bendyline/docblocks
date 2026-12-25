@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
@@ -69,6 +70,22 @@ function requireSeverity(value: unknown, label: string): Severity {
 
 function advisoryIdentifier(url: string, source: number): string {
   return url.match(/GHSA-[0-9A-Za-z-]+/u)?.[0].toUpperCase() ?? `NPM-${source}`;
+}
+
+/**
+ * When npm cannot fetch advisories (offline, DNS, a registry outage) it exits 1 — the same
+ * code as "vulnerabilities found" — and prints `{ message, error: { summary, detail } }`
+ * instead of a report. Returns that failure as one line, or `undefined` for anything else.
+ */
+export function npmAuditFailure(value: unknown): string | undefined {
+  if (!isRecord(value) || 'auditReportVersion' in value || !isRecord(value.error)) {
+    return undefined;
+  }
+  const parts = [value.message, value.error.summary, value.error.detail]
+    .filter((part): part is string => typeof part === 'string')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  return [...new Set(parts)].join(' — ') || 'npm audit reported an error without a message';
 }
 
 export function normalizeAuditReport(value: unknown): readonly AuditFinding[] {
@@ -238,22 +255,42 @@ function renderMarkdown(
   ].join('\n');
 }
 
+/** Waits before each retry of a registry failure; its length is the number of retries. */
+const registryRetryDelaysMs: readonly number[] = [2_000, 5_000];
+
+async function fetchAuditReport(): Promise<unknown> {
+  for (let attempt = 0; ; attempt += 1) {
+    const auditResult = await runAudit();
+    await writeFile(rawReportPath, `${auditResult.stdout.trimEnd()}\n`, 'utf8');
+    if (![0, 1].includes(auditResult.exitCode)) {
+      throw new Error(
+        `npm audit failed operationally with exit ${auditResult.exitCode}: ${auditResult.stderr.trim()}`,
+      );
+    }
+
+    let auditValue: unknown;
+    try {
+      auditValue = JSON.parse(auditResult.stdout) as unknown;
+    } catch {
+      throw new Error(`npm audit did not return JSON: ${auditResult.stderr.trim()}`);
+    }
+
+    const failure = npmAuditFailure(auditValue);
+    if (failure === undefined) return auditValue;
+    const delay = registryRetryDelaysMs[attempt];
+    if (delay === undefined) {
+      throw new Error(
+        `npm audit could not get advisories from the registry after ${attempt + 1} attempts: ${failure}\nThis is a network or registry failure, not a finding. Rerun once the npm registry is reachable.`,
+      );
+    }
+    process.stderr.write(`npm audit could not reach the registry (${failure}); retrying…\n`);
+    await sleep(delay);
+  }
+}
+
 async function main(): Promise<void> {
   await mkdir(reportDirectory, { recursive: true });
-  const auditResult = await runAudit();
-  await writeFile(rawReportPath, `${auditResult.stdout.trimEnd()}\n`, 'utf8');
-  if (![0, 1].includes(auditResult.exitCode)) {
-    throw new Error(
-      `npm audit failed operationally with exit ${auditResult.exitCode}: ${auditResult.stderr.trim()}`,
-    );
-  }
-
-  let auditValue: unknown;
-  try {
-    auditValue = JSON.parse(auditResult.stdout) as unknown;
-  } catch {
-    throw new Error(`npm audit did not return JSON: ${auditResult.stderr.trim()}`);
-  }
+  const auditValue = await fetchAuditReport();
   const exceptionsValue = JSON.parse(await readFile(exceptionsPath, 'utf8')) as unknown;
   const evaluation = evaluateAudit(auditValue, exceptionsValue);
   const evidence = path.relative(repoRoot, markdownReportPath);

@@ -2,6 +2,7 @@
  * ExportDialog — modal for choosing export format and options.
  */
 
+import { PdfPreview, type PdfPreviewSource } from './PdfPreview.js';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type {
   ExportFormat,
@@ -17,6 +18,12 @@ import { Dialog } from '../components/Dialog.js';
 import { OpenAfterSaveCheckbox, type OpenAfterSaveControl } from './OpenAfterSaveCheckbox.js';
 
 export interface ExportDialogProps {
+  pdfPreview?: PdfPreviewSource | undefined;
+  previewInitially?: boolean;
+  openView?: ((view: 'page' | 'slideshow') => void) | undefined;
+  onSharePdf?: ((options: ExportOptions) => void) | undefined;
+  documentHeading?: string | undefined;
+  outputName?: (options: ExportOptions) => string;
   /** Initial options (pre-populated from last export). */
   initial: ExportOptions;
   /**
@@ -110,6 +117,12 @@ const HTML_BUNDLE_CHIPS: { key: HtmlBundle; label: string; hint: string }[] = [
 
 export function ExportDialog({
   initial,
+  pdfPreview,
+  previewInitially = false,
+  openView,
+  onSharePdf,
+  documentHeading,
+  outputName,
   documentThemes,
   exporting,
   exportingLabel,
@@ -122,6 +135,7 @@ export function ExportDialog({
   actionLabel,
   onClose,
 }: ExportDialogProps) {
+  const [preview, setPreview] = useState(previewInitially);
   const [format, setFormat] = useState<ExportFormat>(initial.format);
   const [themeId, setThemeId] = useState(initial.themeId);
   const [transformStyle, setTransformStyle] = useState(initial.transformStyle);
@@ -268,6 +282,59 @@ export function ExportDialog({
         </>
       }
     >
+      {outputName && (
+        <div className="db-export-identity">
+          <strong>{outputName(currentOptions)}</strong>
+          {documentHeading && <div>Heading · {documentHeading}</div>}
+          {format === 'pdf' && pdfPreview && (
+            <>
+              <button
+                type="button"
+                className="db-page-link"
+                aria-expanded={preview}
+                onClick={() => setPreview(!preview)}
+              >
+                {preview ? 'Hide preview' : 'Preview PDF'}
+              </button>
+              {(onSharePdf || openView) && preview && (
+                <div className="db-pdf-actions">
+                  {onSharePdf && (
+                    <button
+                      type="button"
+                      className="db-export-btn db-export-btn--secondary"
+                      disabled={exporting}
+                      onClick={() => onSharePdf(currentOptions)}
+                    >
+                      Share PDF
+                    </button>
+                  )}
+                  {openView && (
+                    <>
+                      <button
+                        className="db-page-link"
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => openView('page')}
+                      >
+                        Open print view
+                      </button>
+                      <button
+                        className="db-page-link"
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => openView('slideshow')}
+                      >
+                        Present slides
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {preview && <PdfPreview source={pdfPreview} options={currentOptions} />}
+            </>
+          )}
+        </div>
+      )}
       {/* Format — chip radio row for fast switching */}
       <div className="db-export-field">
         <span className="db-export-label">Format</span>

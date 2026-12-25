@@ -21,7 +21,10 @@ export interface EmbeddingEngineOptions {
   readonly loadTimeoutMs?: number;
   /** Allowed time for a batch once the model is loaded. */
   readonly batchTimeoutMs?: number;
+  /** How long an idle model stays loaded once a search has used it. */
   readonly idleUnloadMs?: number;
+  /** How long it stays loaded when it has only embedded passages in the background. */
+  readonly backgroundIdleUnloadMs?: number;
   readonly now?: () => number;
 }
 
@@ -49,6 +52,8 @@ const MAX_SPAWNS_PER_WINDOW = 3;
 export class EmbeddingEngine {
   private channel: EmbeddingChannel | null = null;
   private loaded = false;
+  /** A search query has run on the current process. */
+  private queried = false;
   private readonly queue: Job[] = [];
   private running: {
     readonly id: string;
@@ -118,6 +123,7 @@ export class EmbeddingEngine {
     this.spawns.push(now);
     const channel = this.options.fork();
     this.loaded = false;
+    this.queried = false;
     channel.onMessage((reply) => {
       if (this.channel !== channel || this.running?.id !== reply?.id) return;
       const job = this.finishRunning();
@@ -167,6 +173,7 @@ export class EmbeddingEngine {
     let channel: EmbeddingChannel;
     try {
       channel = this.ensureChannel();
+      if (job.kind === 'query') this.queried = true;
     } catch (error: unknown) {
       job.reject(error as EmbeddingEngineError);
       // Fail what is queued too: nothing can run until the window passes.
@@ -201,6 +208,7 @@ export class EmbeddingEngine {
     const channel = this.channel;
     this.channel = null;
     this.loaded = false;
+    this.queried = false;
     channel?.kill();
   }
 
@@ -212,13 +220,16 @@ export class EmbeddingEngine {
   private armIdle(): void {
     this.clearIdle();
     if (!this.channel) return;
-    this.idleTimer = setTimeout(
-      () => {
-        // Unloading frees the model's memory (~200 MB); the next batch reloads it.
-        if (!this.running && this.queue.length === 0) this.discard();
-      },
-      this.options.idleUnloadMs ?? 2 * 60_000,
-    );
+    // Unloading frees the model's memory (about 340 MB); the next batch
+    // reloads it in about a second. Someone searching gets a warm model for
+    // their next query, so it lingers; background indexing needs no such
+    // courtesy and gives the memory back promptly.
+    const delay = this.queried
+      ? (this.options.idleUnloadMs ?? 2 * 60_000)
+      : (this.options.backgroundIdleUnloadMs ?? 30_000);
+    this.idleTimer = setTimeout(() => {
+      if (!this.running && this.queue.length === 0) this.discard();
+    }, delay);
     this.idleTimer.unref?.();
   }
 }

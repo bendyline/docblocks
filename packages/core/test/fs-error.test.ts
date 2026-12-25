@@ -75,6 +75,25 @@ describe('isQuotaExceededError', () => {
   });
 });
 
+describe('unavailable storage', () => {
+  it('maps timeouts and unreachable networks to a retryable unavailable error', () => {
+    // macOS fails a read of an online-only OneDrive file with ETIMEDOUT at
+    // once when OneDrive is not running.
+    for (const code of ['ETIMEDOUT', 'ENETDOWN', 'ENETUNREACH', 'EHOSTDOWN', 'EHOSTUNREACH']) {
+      const error = fsErrorFromUnknown({ code, message: `${code}: connection timed out, read` });
+      expect(error.code, code).to.equal('unavailable');
+      expect(error.retryable, code).to.equal(true);
+    }
+    expect(fsErrorFromUnknown({ code: 'EIO', message: 'i/o error' }).code).to.equal('io');
+  });
+
+  it('survives a serialized round trip', () => {
+    const serialized = serializeFsError(new FsError('unavailable', 'download failed'));
+    expect(isSerializedFsError(serialized)).to.equal(true);
+    expect(fsErrorFromUnknown(serialized).code).to.equal('unavailable');
+  });
+});
+
 describe('decodeUtf8Text', () => {
   it('decodes valid UTF-8 without replacement', () => {
     expect(decodeUtf8Text(new Uint8Array([0x63, 0x61, 0x66, 0xc3, 0xa9]))).to.equal('caf\u00e9');

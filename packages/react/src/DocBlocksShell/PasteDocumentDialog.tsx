@@ -3,11 +3,10 @@
  * have: paste text, drag text or files in, or choose a file. Pasting into a
  * field works on every surface without asking for clipboard permission.
  *
- * A paste or a drop acts at once: the point is to see the result. Typing is
- * still possible, and Create turns what was typed into the document.
+ * Direct paste on Welcome still creates a document immediately.
  */
 
-import React, { useCallback, useId, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog.js';
 import { IMPORT_ACCEPT } from './import-file-types.js';
 import { isApplePlatform } from './keyboard-shortcuts.js';
@@ -19,9 +18,9 @@ export interface PasteDocumentDialogProps {
   /** Said first, e.g. why the clipboard could not be read directly. */
   notice?: string | null;
   /** Text that was pasted, dragged in or typed. */
-  onContent: (content: PastedContent) => void;
+  onContent: (content: PastedContent) => boolean | Promise<boolean>;
   /** Files that were dropped, pasted or chosen. */
-  onFiles: (files: File[]) => void;
+  onFiles: (files: File[]) => boolean | Promise<boolean>;
   onClose: () => void;
 }
 
@@ -55,43 +54,88 @@ export function PasteDocumentDialog({
     ? `Paste here (${isApplePlatform() ? '⌘V' : 'Ctrl+V'})`
     : 'Paste here';
 
-  const takeTransfer = useCallback(
-    (data: DataTransfer | null): boolean => {
-      const files = draggedFiles(data);
-      if (files.length > 0) {
-        onFiles(files);
-        return true;
-      }
-      const content = contentFromDataTransfer(data);
-      if (!content) return false;
-      onContent(content);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const working = useRef(false);
+  const run = async (action: () => boolean | Promise<boolean>) => {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setProblem('');
+    try {
+      if ((await action()) === false) setProblem('Could not save. Your text is still here.');
+    } catch {
+      setProblem('Could not save. Check the destination and try again.');
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+  const filesChosen = (files: File[]) => {
+    if (!files.length) return;
+    if (typed) {
+      setProblem('Create your document before opening a file to keep the text here.');
+      return;
+    }
+    void run(() => onFiles(files));
+  };
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caret.current !== null) targetRef.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  }, [typed]);
+  const original = useRef<PastedContent | null>(null);
+  const takeTransfer = (data: DataTransfer | null): boolean => {
+    const files = draggedFiles(data);
+    if (files.length) {
+      filesChosen(files);
       return true;
-    },
-    [onContent, onFiles],
-  );
-
-  const create = useCallback(() => {
-    if (typed.trim()) onContent({ text: typed });
-  }, [onContent, typed]);
+    }
+    const content = contentFromDataTransfer(data);
+    const field = targetRef.current;
+    if (!content || !field || busy) return false;
+    // Retain a complete rich paste until someone edits the field.
+    if (!content.text) {
+      if (typed) setProblem('Paste as plain text to add to this draft.');
+      else void run(() => onContent(content));
+      return true;
+    }
+    original.current = !typed ? content : null;
+    const next =
+      field.value.slice(0, field.selectionStart) +
+      content.text +
+      field.value.slice(field.selectionEnd);
+    caret.current = field.selectionStart + content.text.length;
+    if (next === typed) field.setSelectionRange(caret.current, caret.current);
+    setTyped(next);
+    setProblem('');
+    field.focus();
+    return true;
+  };
+  const create = () => {
+    if (typed.trim()) void run(() => onContent(original.current ?? { text: typed }));
+  };
 
   return (
     <Dialog
       title={title}
       size="wide"
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       initialFocusRef={targetRef}
       // A stray click outside must not throw away what was typed.
       closeOnBackdrop={false}
       bodyClassName="db-paste-document-body"
       footer={
         <>
-          <button type="button" className="db-git-secondary-btn" onClick={onClose}>
+          <button type="button" className="db-git-secondary-btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button
             type="button"
             className="db-git-primary-btn"
-            disabled={!typed.trim()}
+            disabled={busy || !typed.trim()}
             onClick={create}
           >
             Create document
@@ -126,8 +170,7 @@ export function PasteDocumentDialog({
       >
         {notice && <p className="db-paste-document-notice">{notice}</p>}
         <p id={introId}>
-          Paste text from an AI chat, an email or your notes, or drop in a Word, PDF or PowerPoint
-          file. DocBlocks makes it a document you can edit, present and export.
+          Type or paste your notes here. You can also open a Word, PDF or PowerPoint file.
         </p>
         <textarea
           ref={targetRef}
@@ -137,16 +180,23 @@ export function PasteDocumentDialog({
           placeholder={placeholder}
           rows={6}
           value={typed}
-          onChange={(event) => setTyped(event.target.value)}
+          readOnly={busy}
+          onChange={(event) => {
+            original.current = null;
+            setTyped(event.target.value);
+            setProblem('');
+          }}
           onPaste={(event) => {
             if (takeTransfer(event.clipboardData)) event.preventDefault();
           }}
         />
+        {problem && <p role="alert">{problem}</p>}
         <div className="db-paste-document-files">
           <span>or</span>
           <button
             type="button"
             className="db-git-secondary-btn"
+            disabled={busy}
             onClick={() => fileInputRef.current?.click()}
           >
             Choose a file…
@@ -161,7 +211,7 @@ export function PasteDocumentDialog({
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
               event.target.value = '';
-              if (files.length > 0) onFiles(files);
+              filesChosen(files);
             }}
           />
         </div>

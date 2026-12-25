@@ -117,14 +117,15 @@ local-only limitations.
 
 npm-workspaces monorepo, Node 24.18.0+ or 26+, with npm 12.0.2:
 
-| Package                                          | npm name                     | Purpose                                                                                                           |
-| ------------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| [`packages/core`](packages/core/README.md)       | `@bendyline/docblocks`       | Shared types and seams: filesystem providers, workspace management, host API contract                             |
-| [`packages/react`](packages/react/README.md)     | `@bendyline/docblocks-react` | `<DocBlocksShell>` and the UI component library (file explorer, workspace picker, export dialog, …)               |
-| [`packages/cli`](packages/cli/README.md)         | `@bendyline/docblocks-cli`   | The `docblocks` binary: build / serve / convert / video / mcp / parse / themes / transforms                       |
-| [`packages/vscode`](packages/vscode/README.md)   | `docblocks-vscode`           | VS Code extension: default DocBlocks markdown editor + Setup pane (dual build for desktop VS Code and vscode.dev) |
-| [`packages/desktop`](packages/desktop/README.md) | `docblocks-desktop`          | Electron app (main / preload / renderer), packaged with electron-builder                                          |
-| [`packages/site`](packages/site/README.md)       | `docblocks-site`             | The web app — a Vite/React site that mounts `<DocBlocksShell>`                                                    |
+| Package                                          | npm name                      | Purpose                                                                                                           |
+| ------------------------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [`packages/core`](packages/core/README.md)       | `@bendyline/docblocks`        | Shared types and seams: filesystem providers, workspace management, host API contract                             |
+| [`packages/engine`](packages/engine/README.md)   | `@bendyline/docblocks-engine` | Headless document work: the AI pipelines and export planning the app, CLI and docbench share                      |
+| [`packages/react`](packages/react/README.md)     | `@bendyline/docblocks-react`  | `<DocBlocksShell>` and the UI component library (file explorer, workspace picker, export dialog, …)               |
+| [`packages/cli`](packages/cli/README.md)         | `@bendyline/docblocks-cli`    | The `docblocks` binary: build / serve / convert / video / mcp / parse / themes / transforms                       |
+| [`packages/vscode`](packages/vscode/README.md)   | `docblocks-vscode`            | VS Code extension: default DocBlocks markdown editor + Setup pane (dual build for desktop VS Code and vscode.dev) |
+| [`packages/desktop`](packages/desktop/README.md) | `docblocks-desktop`           | Electron app (main / preload / renderer), packaged with electron-builder                                          |
+| [`packages/site`](packages/site/README.md)       | `docblocks-site`              | The web app — a Vite/React site that mounts `<DocBlocksShell>`                                                    |
 
 The rich-text editor itself is **Squisq**, a sister project that ships as `@bendyline/squisq*` packages. DocBlocks consumes it as a dependency (see `npm run link:squisq` for parallel development).
 

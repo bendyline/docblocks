@@ -31,9 +31,9 @@ export default defineConfig<NetworkChangeRetryOptions>({
   // A deterministic harness should fail on the first run. Retries previously
   // hid readiness races locally and made CI substantially slower on failures.
   // The one exception is a local test that a network change broke (a
-  // USB-tethered phone dropping off the bus aborts localhost too): it gets one
-  // retry, and the fixture refuses a retry after any other failure. See
-  // e2e/helpers/network-change-retry.ts.
+  // USB-tethered phone dropping off the bus aborts localhost too) or that the
+  // Mac slept through: it gets one retry, and the fixture refuses a retry after
+  // any other failure. See e2e/helpers/network-change-retry.ts.
   retries: process.env.CI ? 0 : 1,
   workers: 1,
   reporter: [['html', { open: 'never' }]],

@@ -195,13 +195,25 @@ docblocks convert report.docx --formats md,pdf,pptx --output-dir ./exports
 docblocks convert story.md --theme cinematic --transform documentary
 ```
 
-| Option                   | Default                  | Meaning                                                    |
-| ------------------------ | ------------------------ | ---------------------------------------------------------- |
-| `-o, --output-dir <dir>` | input parent             | Destination directory.                                     |
-| `-f, --formats <list>`   | `docx,pptx,pdf,html,dbk` | Comma-separated linked-registry export IDs.                |
-| `-t, --theme <id>`       | unset                    | Override the document theme; otherwise Squisq resolves it. |
-| `--transform <style>`    | none                     | Squisq transform style to apply before export.             |
-| `--allow-overwrite`      | off                      | Replace existing destination files instead of refusing.    |
+| Option                   | Default                  | Meaning                                                 |
+| ------------------------ | ------------------------ | ------------------------------------------------------- |
+| `-o, --output-dir <dir>` | input parent             | Destination directory.                                  |
+| `-f, --formats <list>`   | `docx,pptx,pdf,html,dbk` | Comma-separated linked-registry export IDs.             |
+| `-t, --theme <id>`       | unset                    | Override the document theme (see below).                |
+| `--transform <style>`    | none                     | Squisq transform style to apply before export.          |
+| `--allow-overwrite`      | off                      | Replace existing destination files instead of refusing. |
+
+The theme follows the same rule as the app's Export dialog and `docblocks build`:
+`--theme` wins; otherwise the document's own theme (its frontmatter); otherwise the
+workspace default, `documents.defaultTheme` in the nearest `.docblocks/workspace.json`
+at or above the input, which `convert` reports on stderr; otherwise Standard. An
+unreadable or unknown workspace default is reported and ignored.
+
+The command line has no diagram renderer, so Mermaid, ASCII diagrams, file trees,
+timelines, drawings, layouts and charts stay as their source text where the app
+would export pictures: in DOCX, PDF and EPUB, and Mermaid in PPTX (PowerPoint draws
+the others as native shapes). Each such output carries a warning naming what was
+left as source. Web pages draw their own diagrams.
 
 Input is resolved by the linked Squisq CLI API. It accepts Markdown, Squisq JSON
 Doc, DBK/ZIP containers, folders, and every import-capable registry format: DOCX,
