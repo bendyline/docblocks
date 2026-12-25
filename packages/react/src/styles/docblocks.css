@@ -6994,6 +6994,7 @@ html:has(.db-shell) :is(.squisq-view-menu-checkbox, .squisq-view-menu-radio) {
   text-underline-offset: 3px;
 }
 .db-home-resume {
+  flex-shrink: 0; /* Or a short window squeezes the card in Home's column. */
   margin-top: 12px;
 }
 .db-new-document-gallery .db-jobs {
@@ -11200,10 +11201,9 @@ button.db-git-file-row:hover {
   box-sizing: border-box;
 }
 
-/* New document gallery: the type chips, then a grid of starter cards. A card
-   creates the document, so each is one large button. Wider than the other
-   wide dialogs so the six type chips stay on one row; a phone shows it as a
-   full-window sheet (above) whatever this says. */
+/* New document gallery: a grid of starter cards, each one large button, then
+   the type chips. Wider than the other wide dialogs so the six chips stay on
+   one row; a phone shows it as a full-window sheet whatever this says. */
 .db-dialog.db-new-document-gallery {
   width: 700px;
   max-height: min(100%, 720px);
@@ -11219,7 +11219,7 @@ button.db-git-file-row:hover {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 14px;
+  margin-block: 14px;
 }
 
 .db-new-document-gallery-hint {

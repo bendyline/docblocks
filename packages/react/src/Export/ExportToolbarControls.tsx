@@ -45,6 +45,7 @@ import {
 import type { ExportBlobSaver, ExportConverterOverrides } from './run-export.js';
 import { browserSaveMode, saveActionLabel } from './browser-save.js';
 import { buildExportFilename } from './export-filename.js';
+import { exportHeading } from './export-heading.js';
 import { hostErrorDetail } from './host-error.js';
 import { PdfReplacementsError, PresentationInvalidError } from './export-errors.js';
 import { createImageSaveOutput } from './image-save.js';
@@ -1059,7 +1060,7 @@ export function ExportToolbarControls({
             initial={pdfFirst ? { ...dialogInitial, format: 'pdf' } : dialogInitial}
             previewInitially={pdfFirst}
             outputName={(opts) => buildExportFilename(selectedFile, opts)}
-            documentHeading={/^#\s+(.+)$/m.exec(markdownSource)?.[1]?.trim()}
+            documentHeading={exportHeading(markdownSource)}
             pdfPreview={pdfWorkerSrc ? { worker: pdfWorkerSrc, generate: previewPdf } : undefined}
             documentThemes={documentThemes}
             exporting={exporting}

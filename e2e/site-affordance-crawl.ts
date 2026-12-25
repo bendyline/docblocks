@@ -1020,12 +1020,12 @@ async function shortcutsScenario(browser: Browser): Promise<void> {
       await waitForShell(page);
       await startWriting(page);
       for (const keys of [
-        'Control+p',
-        'Control+f',
-        'Control+Shift+f',
-        'Control+Shift+e',
-        'Control+\\',
-        'Control+s',
+        'ControlOrMeta+p',
+        'ControlOrMeta+f',
+        'ControlOrMeta+Shift+f',
+        'ControlOrMeta+Shift+e',
+        'ControlOrMeta+\\',
+        'ControlOrMeta+s',
         'F1',
         'Shift+?',
       ]) {
@@ -1038,7 +1038,7 @@ async function shortcutsScenario(browser: Browser): Promise<void> {
         results.push({ keys, opened, changed });
         shots.push(await shoot(page, `shortcut-${keys}`));
         await dismiss(page);
-        if (keys === 'Control+\\') await page.keyboard.press('Control+\\');
+        if (keys === 'ControlOrMeta+\\') await page.keyboard.press('ControlOrMeta+\\');
       }
       return results;
     } finally {

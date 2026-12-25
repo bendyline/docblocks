@@ -2054,6 +2054,7 @@ export function DocBlocksShell({
     );
   const effectiveVersioning =
     allowVersioning &&
+    !sharedSnapshot &&
     resolveVersioningEnabled(
       activeWorkspaceDescriptor,
       versioningPreference,
@@ -3008,10 +3009,10 @@ export function DocBlocksShell({
             options.navigationRequestId,
             options.sharedMode ?? null,
           )) !== null;
-        // A file the OS launched, or a shared link, can land after first-run
-        // startup has already put the welcome screen up. That screen belongs
-        // over the welcome document, never over the file the person opened.
+        // A file the OS launched, or a shared link, can land behind the welcome
+        // screen, or on a phone behind the file list. It belongs in front.
         if (opened) closeWelcomeGateway();
+        if (opened) setMobileShowEditor(true);
         return opened;
       } finally {
         if (!opened && getTransientWorkspace(options.id)?.provider === options.provider) {
@@ -3032,9 +3033,8 @@ export function DocBlocksShell({
           targetDocumentPath: primaryFile,
           profile: 'shared-link',
         });
-        // Keep the sender's file name, which the link carries, rather than
-        // calling every received document "shared". A hand-made link is
-        // untrusted, so the name passes through the sender's own sanitizer.
+        // Keep the sender's file name, which the link carries. A hand-made link
+        // is untrusted, so the name passes through the sender's own sanitizer.
         primaryFile = sharedDocumentFilename(decoded.sourceDocumentPath);
         mem.replaceContents({
           files: decoded.files.map((file) =>

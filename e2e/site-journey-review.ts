@@ -90,6 +90,8 @@ if (PHASES.some((name) => !SUPPORTED_PHASES.includes(name))) {
 const READY_TIMEOUT = 90_000;
 /** A person does not act in the frame a menu closes; keys sent that fast hit the old caret. */
 const PERSON_PAUSE_MS = 350;
+/** The end-of-document key: Control+End does nothing in a Mac browser. */
+const DOCUMENT_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
 const KEY_DELAY_MS = 12;
 const DOCUMENT_NAME = 'Offsite plan';
 const MAX_SLIDES = 60;
@@ -844,9 +846,9 @@ async function authorPhase(page: Page, fixtures: { image: string; csv: string })
     await type(page, '- Arrive and settle in');
     await page.keyboard.press('Enter');
     await type(page, 'Workshop on the ');
-    await page.keyboard.press('Control+B');
+    await page.keyboard.press('ControlOrMeta+B');
     await type(page, 'product roadmap');
-    await page.keyboard.press('Control+B');
+    await page.keyboard.press('ControlOrMeta+B');
     await page.keyboard.press('Enter');
     await type(page, 'Dinner at the harbour');
     await page.keyboard.press('Enter');
@@ -1018,10 +1020,10 @@ async function authorPhase(page: Page, fixtures: { image: string; csv: string })
   });
 
   await step('author:undo-redo', page, async () => {
-    await page.keyboard.press('Control+Z');
+    await page.keyboard.press('ControlOrMeta+Z');
     await pause(page);
     const undone = await documentState(page);
-    await page.keyboard.press('Control+Shift+Z');
+    await page.keyboard.press('ControlOrMeta+Shift+Z');
     await pause(page);
     const redone = await documentState(page);
     const sentence = (state: DocumentState): boolean =>
@@ -1142,9 +1144,9 @@ async function caretPhase(page: Page, fixtures: { image: string; csv: string }):
     { key: 'type', label: 'typing straight away', run: async () => undefined },
     {
       key: 'keys',
-      label: 'Ctrl+End, Enter, Enter',
+      label: 'end of document, Enter, Enter',
       run: async () => {
-        await page.keyboard.press('Control+End');
+        await page.keyboard.press(DOCUMENT_END_KEY);
         await pause(page, 200);
         await page.keyboard.press('Enter');
         await pause(page, 150);
@@ -1359,7 +1361,7 @@ async function shellPhase(page: Page): Promise<void> {
     await closeOverlays(page);
     await editor(page).locator('h1').first().click();
     const pressed = Date.now();
-    await page.keyboard.press('Control+p');
+    await page.keyboard.press('ControlOrMeta+p');
     // Its code loads on first use; on a cold CDN that alone can take seconds.
     const quickOpen = await page
       .getByRole('dialog', { name: 'Go to document' })
@@ -1370,7 +1372,7 @@ async function shellPhase(page: Page): Promise<void> {
     await shoot(page, 'quick-open');
     await closeOverlays(page);
     await editor(page).locator('h1').first().click();
-    await page.keyboard.press('Control+f');
+    await page.keyboard.press('ControlOrMeta+f');
     await pause(page, 700);
     const findBox = page.getByPlaceholder('Find in document');
     const findOpen = await findBox.isVisible().catch(() => false);
