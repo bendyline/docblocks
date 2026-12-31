@@ -22,6 +22,9 @@ function fakePlugin(display: 'granted' | 'denied' | 'prompt' = 'prompt') {
       pending = notifications.map(({ id }) => ({ id }));
     },
     getPending: async () => ({ notifications: pending }),
+    removeAllDeliveredNotifications: async () => {
+      calls.push('clear shade');
+    },
     cancel: async ({ notifications }) => {
       calls.push(`cancel ${notifications.map(({ id }) => id).join(',')}`);
       pending = [];
@@ -42,7 +45,53 @@ describe('mobile reminders', () => {
     expect(fake.calls).to.deep.equal([]);
     expect(await notifications.requestPermission()).to.equal('available');
     expect(fake.calls).to.deep.equal(['request']);
-    expect(notifications.setBadge).to.equal(undefined);
+  });
+
+  it('sets the icon’s count where the system takes one, and clears the shade at none', async () => {
+    const ios = fakePlugin('granted');
+    const counts: number[] = [];
+    const withCount = createMobileNotifications(
+      ios.plugin,
+      () => undefined,
+      async (count) => {
+        counts.push(count);
+      },
+    );
+    await withCount.setBadge?.(3);
+    expect(ios.calls).to.deep.equal([]);
+    await withCount.setBadge?.(0);
+    expect(counts).to.deep.equal([3, 0]);
+    expect(ios.calls).to.deep.equal(['clear shade']);
+
+    const android = fakePlugin('granted');
+    const without = createMobileNotifications(android.plugin, () => undefined);
+    await without.setBadge?.(3);
+    expect(android.calls).to.deep.equal([]);
+    await without.setBadge?.(0);
+    expect(android.calls).to.deep.equal(['clear shade']);
+  });
+
+  it('schedules a day’s summary with its count and all its text, opening Home', async () => {
+    const opened: unknown[] = [];
+    const fake = fakePlugin('granted');
+    const notifications = createMobileNotifications(fake.plugin, (request) => opened.push(request));
+    await notifications.syncReminders([
+      {
+        id: 'day-2026-11-24T09:00',
+        at: new Date(Date.now() + 3_600_000).toISOString(),
+        title: '2 tasks due today',
+        body: 'Call Priya, Pay rent',
+        workspaceId: 'w1',
+        badge: 5,
+      },
+    ]);
+    expect(fake.scheduled[0]).to.deep.include({
+      badge: 5,
+      largeBody: 'Call Priya, Pay rent',
+      extra: { workspaceId: 'w1' },
+    });
+    fake.tap(fake.scheduled[0]?.extra);
+    expect(opened).to.deep.equal([{ kind: 'workspace-home', workspaceId: 'w1' }]);
   });
 
   it('replaces whatever was pending with the new set, skipping reminders already past', async () => {
@@ -85,6 +134,7 @@ describe('mobile reminders', () => {
         { kind: 'workspace-file', workspaceId: 'w1', path: '/Tasks/a.md' },
       ]);
       expect(openRequestFromExtra({ workspaceId: '', path: 'a.md' })).to.equal(null);
+      expect(openRequestFromExtra({ workspaceId: 'w1', path: '' })).to.equal(null);
     });
   });
 

@@ -21,7 +21,7 @@ const MARKDOWN_EXT = /\.(md|markdown|mdown|mkd|mdx|txt)$/i;
 const BUNDLE_EXT = /\.(dbk|zip)$/i;
 
 export type ResolvedOpenRequest =
-  | Extract<OpenRequest, { kind: 'workspace-file' }>
+  | Extract<OpenRequest, { kind: 'workspace-file' | 'workspace-home' }>
   | { kind: 'external-file'; absolutePath: string; name: string }
   | { kind: 'external-bundle'; absolutePath: string; name: string };
 
@@ -116,7 +116,7 @@ export function resolveOpenRequests(argv: readonly string[]): ResolvedOpenReques
 }
 
 export function sendOpenRequest(win: BrowserWindow, request: ResolvedOpenRequest): boolean {
-  if (request.kind === 'workspace-file') {
+  if (request.kind === 'workspace-file' || request.kind === 'workspace-home') {
     try {
       win.webContents.send(OPEN_EVENTS.request.name, request satisfies OpenRequest);
       return true;

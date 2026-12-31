@@ -12,6 +12,8 @@ export interface MobilePlugin {
   printPage(options: { jobName: string }): Promise<unknown>;
   /** Keeps the screen on while true. Native turns it off when the app leaves the screen. */
   setKeepAwake(options: { on: boolean }): Promise<void>;
+  /** iOS only: the number on the app icon; 0 clears it. */
+  setBadge(options: { count: number }): Promise<void>;
   backUnhandled(): Promise<void>;
   takeOpenRequests(): Promise<unknown>;
   pickFolder(): Promise<unknown>;

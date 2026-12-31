@@ -112,6 +112,14 @@ describe('host wire policy', () => {
         path: 'x'.repeat(HOST_WIRE_LIMITS.pathCharacters + 1),
       }),
     ).to.equal(null);
+    expect(parseOpenRequest({ kind: 'workspace-home', workspaceId: 'workspace-1' })).to.deep.equal({
+      kind: 'workspace-home',
+      workspaceId: 'workspace-1',
+    });
+    expect(
+      parseOpenRequest({ kind: 'workspace-home', workspaceId: 'workspace-1', path: '/notes.md' }),
+    ).to.equal(null);
+    expect(parseOpenRequest({ kind: 'workspace-home', workspaceId: '' })).to.equal(null);
     expect(parseOpenRequest({ kind: 'unknown' })).to.equal(null);
   });
 

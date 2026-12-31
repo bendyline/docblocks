@@ -350,19 +350,53 @@ the editor keeps its usual place.
 
 ## Reminders
 
-`host.notifications` (`packages/core/src/host/notifications.ts`) reminds the
-person when a task comes due and shows a count on the app icon. The renderer
-decides what to remind about (`Tasks/reminders.ts`: open tasks due in the next
-14 days, all-day ones at a chosen time, default 09:00, at most 64) and hands
-the whole set to the host each time it changes (`syncReminders`). The host
-keeps the set, re-arms it after a relaunch, fires each with the operating
-system's notifications, and opens the task through the ordinary open-request
-channel when one is chosen. Reminders are off until turned on from Home.
+`host.notifications` (`packages/core/src/host/notifications.ts`) tells the
+person each day what is due and shows a count on the app icon. The renderer
+decides what to say (`Tasks/reminders.ts`, for the next 14 days, at most 64)
+and hands the whole set to the host each time it changes (`syncReminders`).
+The host keeps the set, re-arms it after a relaunch, fires each with the
+operating system's notifications, and opens what it is about through the
+ordinary open-request channel when one is chosen.
+
+Reminders, the count included, are on until turned off, in Settings ›
+Notifications or at the foot of Home (`docblocks:reminders`, kept per device).
+The switch is what the person wants; what the system allows is separate
+(`status()`), and is read again whenever DocBlocks comes back into view:
+
+- **A phone shows none until it has been asked**, and only a tap may ask. Once
+  an open task has a due date, Home offers "Allow notifications", or "No
+  reminders", which turns the switch off. Until then nothing is sent to it.
+- **Where the system refuses**, the switch stays on and says why nothing shows.
+- **A browser** has no `host.notifications`. One that can put a count on an
+  installed web app's icon has a switch for that alone, in Settings.
+
+- **A summary each day something is due**, at a chosen time, default 09:00:
+  "3 tasks due today" and their names. It gathers every workspace, so choosing
+  it opens Home (`workspace-home`). A day's only task is named instead and
+  opens itself. A day with nothing due has no summary, overdue tasks or not.
+- **A task due at a time is announced again at that time.** One due when the
+  summary goes off is left to it, and a day whose tasks have all been announced
+  by then has no summary.
+- **The words are for the day a reminder goes off**, since a closed phone app
+  shows them as they were scheduled. Desktop, which can miss a day, rewords
+  what it shows late.
+- **The count is open tasks overdue or due today**, as Home and Tasks count
+  them. The renderer sets it while it runs (`setBadge`), and the first reminder
+  of each day carries that day's, so it is right with the app closed.
+
+| Where   | The count                                                                        |
+| ------- | -------------------------------------------------------------------------------- |
+| macOS   | On the dock icon, if notifications are allowed                                   |
+| Windows | On the taskbar button, so only while there is a window; "99+" past 99            |
+| Linux   | On launchers that follow Unity's                                                 |
+| iOS     | On the app icon, once notifications are allowed                                  |
+| Android | With the notification: a dot or a number, as the launcher chooses, until it goes |
 
 - **Desktop** (`packages/desktop/main/reminders.ts`, `ipc-notifications.ts`):
   the set is kept in `userData/reminders.json`, written one save at a time.
   Reminders missed while the app was closed are shown once at launch, as one
-  summary when there are several. Timers stop while the computer sleeps, so
+  notice when there are several, and those from an earlier day are gathered
+  into one that does not say "today". Timers stop while the computer sleeps, so
   one timer runs at most a minute before the wall clock is read again, waking
   or unlocking reads it at once, and a reminder whose time came during sleep
   is shown rather than dropped when the next set leaves it out.
@@ -378,6 +412,9 @@ channel when one is chosen. Reminders are off until turned on from Home.
   plugin release that changes the calls DocBlocks makes fails the typecheck.
   Android shows reminders with `ic_stat_docblocks` (the "D" as a silhouette).
   A tap that launches the app is held until the shell listens for it.
+  The plugin has no call for the icon's count, so on iOS DocBlocks' own plugin
+  sets it (`setBadge`). When nothing is due any more, what is left in the shade
+  is cleared, which on Android also clears the icon's dot.
   Android reminders are inexact alarms that still fire while the phone idles
   (`isExactNotification: false`), so one can arrive some minutes late. Exact,
   the plugin's default, opens the system "Alarms & reminders" settings on
@@ -386,8 +423,10 @@ channel when one is chosen. Reminders are off until turned on from Home.
   manifest removes the plugin's `SCHEDULE_EXACT_ALARM` to match.
   `verify-package.py` fails a store build that lacks the plugin or, on
   Android, `POST_NOTIFICATIONS`, or that carries an exact-alarm permission.
-- **Limit:** a device reminds only about tasks it has seen. A task added on
-  another device is reminded about after it syncs and DocBlocks next runs.
+- **Limits:** a device reminds only about tasks it has seen. A task added on
+  another device is reminded about after it syncs and DocBlocks next runs. A
+  phone not opened for 14 days falls silent, and a computer reminds only while
+  DocBlocks is running, in the tray or menu bar included.
 
 ## Ask
 
@@ -551,7 +590,7 @@ channel when one is chosen. Reminders are off until turned on from Home.
   `host-notifications.test.ts`.
 - React: `task-operations.test.ts`, `task-model.test.ts`, `page-actions.test.ts`,
   `shell-routes.test.ts`, `home-digest.test.ts`, `launch-view.test.ts`,
-  `task-reminders.test.ts`, `task-context.test.ts`, `chat-actions.test.ts`,
+  `task-reminders.test.ts`, `reminder-settings.test.ts`, `task-context.test.ts`, `chat-actions.test.ts`,
   `ai-ask-panel.test.ts`, `incoming-share.test.ts`, `elsewhere-tasks.test.ts`,
   `new-document-gallery.test.ts`, `quick-jot.test.ts`,
   `quick-jot-model.test.ts`, `quick-jot-preferences.test.ts`, and the real
@@ -562,4 +601,5 @@ channel when one is chosen. Reminders are off until turned on from Home.
 - Mobile: `notifications.test.ts`; Android `native/android/SharedNotesHarness.java`
   (run by `npm run mobile:test:android`).
 - Site end to end: `e2e/home-and-tasks.spec.ts`, `e2e/adaptive-home.spec.ts`,
-  `e2e/quick-jot.spec.ts`, `e2e/adaptive-quick-jot.spec.ts`.
+  `e2e/quick-jot.spec.ts`, `e2e/adaptive-quick-jot.spec.ts`,
+  `e2e/task-reminders.spec.ts`.

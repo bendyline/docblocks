@@ -246,8 +246,8 @@ export function dueLabel(
 
 /** Where a task lives, for a list that gathers tasks from several folders. */
 export function taskWhere(item: Pick<TaskItem, 'path'>): string {
-  const folder = item.path.slice(0, item.path.lastIndexOf('/'));
-  return folder ? folder.split('/').join(' › ') : 'Top of the workspace';
+  const folders = item.path.split('/').slice(0, -1);
+  return folders.length > 0 ? folders.join(' › ') : 'Top of the workspace';
 }
 
 const CATEGORY_HUES = ['green', 'blue', 'violet', 'amber', 'rose', 'teal'] as const;

@@ -1,6 +1,7 @@
 /**
  * `host.notifications` on desktop: reminders with Electron's system
- * notifications, and the count on the dock (macOS) or launcher (Linux).
+ * notifications, and the count on the dock (macOS), the taskbar button
+ * (Windows) or the launcher (Linux, where it is Unity's).
  */
 
 import fs from 'node:fs/promises';
@@ -45,13 +46,7 @@ export async function createNotificationService(
   const openFromNotice = (notice: ReminderNotice) => {
     const deliver = (win: BrowserWindow) => {
       showAndFocusWindow(app, win);
-      if (notice.reminder) {
-        sendOpenRequest(win, {
-          kind: 'workspace-file',
-          workspaceId: notice.reminder.workspaceId,
-          path: notice.reminder.path,
-        });
-      }
+      sendOpenRequest(win, notice.open);
     };
     const win = host.getWindow();
     if (win) {
@@ -86,6 +81,7 @@ export async function createNotificationService(
       notification.on('close', () => live.delete(notification));
       notification.show();
     },
+    setBadge: (count) => app.setBadgeCount(count),
   });
   await scheduler.start();
 
@@ -95,7 +91,8 @@ export async function createNotificationService(
     await scheduler.sync(value);
   });
   handleTrustedChannel(NOTIFICATIONS_CHANNELS.setBadge, (_event, value: unknown) => {
-    // macOS (dock) and Linux (Unity launchers) show it; elsewhere this is a no-op.
+    // Electron documents this for macOS and Linux only, but it also draws the
+    // count on the Windows taskbar button, which exists while a window does.
     app.setBadgeCount(parseBadgeCount(value));
   });
 

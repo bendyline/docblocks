@@ -22,7 +22,9 @@ See also `docs/home-and-folders.md`. Code: `packages/core/src/folders/`, `packag
   The pages are one lazy chunk under `packages/react/src/Home/`.
 - Reminders cross the host seam as a whole set (`host.notifications.syncReminders`,
   `packages/core/src/host/notifications.ts`): the renderer decides what to
-  remind about, the host keeps, re-arms and fires them.
+  remind about, the host keeps, re-arms and fires them. Word a reminder for the
+  day it goes off, not the day it is scheduled: a closed phone app cannot
+  reword it.
 - Ask's model never writes. With tool turns (`host.ai.runTurn`, tools in
   `packages/engine/src/ai/ask-tools.ts`) its write tools only stage a change
   (`ask-changes.ts`); nothing reaches a file until the person accepts that

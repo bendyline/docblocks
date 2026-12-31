@@ -43,40 +43,90 @@ describe('task reminders', () => {
     );
   });
 
+  const plan = (items: TaskItem[], allDayTime = '09:00') =>
+    remindersFor(items, { now, allDayTime, workspaceNames: names });
+
   it('schedules open tasks coming due in the next two weeks, soonest first', () => {
-    const reminders = remindersFor(
-      [
-        task('a.md', { due: '2026-11-23' }),
-        task('b.md', { due: '2026-11-23T08:00' }),
-        task('c.md', { due: '2026-11-23T16:00', workspaceId: 'w2' }),
-        task('d.md', { due: '2026-11-24' }),
-        task('e.md', { due: '2026-11-25', done: true }),
-        task('f.md', { due: '2026-12-20' }),
-        task('g.md'),
-      ],
-      { now, today, allDayTime: '09:00', workspaceNames: names },
-    );
-    expect(reminders.map((entry) => entry.title)).to.deep.equal(['a', 'c', 'd']);
+    const items = [
+      task('a.md', { due: '2026-11-23' }),
+      task('b.md', { due: '2026-11-23T08:00' }),
+      task('c.md', { due: '2026-11-23T16:00', workspaceId: 'w2' }),
+      task('d.md', { due: '2026-11-24' }),
+      task('e.md', { due: '2026-11-25', done: true }),
+      task('f.md', { due: '2026-12-20' }),
+      task('g.md'),
+    ];
+    const reminders = plan(items);
+    expect(reminders.map((entry) => entry.title)).to.deep.equal(['3 tasks due today', 'c', 'd']);
+    expect(reminders[0]?.body).to.equal('a, b (08:00), c (16:00)');
     expect(reminders[1]?.body).to.equal('Due today at 16:00 · Work');
-    expect(reminders[2]?.body).to.equal('Due tomorrow · Personal');
-    // What the host will accept, and stable ids for the same task and time.
-    expect(parseHostReminders(reminders)).to.have.length(3);
-    const again = remindersFor([task('a.md', { due: '2026-11-23' })], {
-      now,
-      today,
-      allDayTime: '09:00',
-      workspaceNames: names,
-    });
-    expect(again[0]?.id).to.equal(reminders[0]?.id);
+    // What the host will accept, and stable ids for the same tasks and times.
+    expect(parseHostReminders(reminders)).to.deep.equal(reminders);
+    expect(plan(items).map((entry) => entry.id)).to.deep.equal(reminders.map((entry) => entry.id));
+  });
+
+  it('words each reminder for the day it goes off, not the day it was scheduled', () => {
+    // A phone may not run DocBlocks again before it does.
+    const [reminder] = plan([task('d.md', { due: '2026-11-27' })]);
+    expect(reminder?.at).to.equal(new Date(2026, 10, 27, 9, 0).toISOString());
+    expect(reminder?.body).to.equal('Due today · Personal');
+  });
+
+  it('sums up a day once, opening the task when it is the only one and Home otherwise', () => {
+    const one = plan([task('a.md', { due: '2026-11-24' })]);
+    expect(one).to.have.length(1);
+    expect(one[0]).to.include({ title: 'a', workspaceId: 'w1', path: 'a.md' });
+
+    const many = plan(Array.from({ length: 7 }, (_, n) => task(`t${n}.md`, { due: '2026-11-24' })));
+    expect(many).to.have.length(1);
+    expect(many[0]).to.include({ title: '7 tasks due today', workspaceId: 'w1' });
+    expect(many[0]?.body).to.equal('t0, t1, t2, t3, t4, and 2 more');
+    expect(many[0]).to.not.have.property('path');
+  });
+
+  it('says nothing on a day when nothing is due, overdue tasks or not', () => {
+    expect(plan([task('a.md', { due: '2026-11-20' }), task('b.md')])).to.deep.equal([]);
+  });
+
+  it('does not announce a task twice at once, nor again after its own reminder', () => {
+    // Due at the summary's own time: the summary is its reminder.
+    expect(plan([task('a.md', { due: '2026-11-24T09:00' })])).to.have.length(1);
+    // Everything due that day already reminded about before the summary.
+    const early = plan([task('a.md', { due: '2026-11-24T07:00' })]);
+    expect(early.map((entry) => entry.at)).to.deep.equal([
+      new Date(2026, 10, 24, 7, 0).toISOString(),
+    ]);
+  });
+
+  it('gives the first reminder of each day the icon count for that day', () => {
+    const reminders = plan([
+      task('late.md', { due: '2026-11-20' }),
+      task('finished.md', { due: '2026-11-20', done: true }),
+      task('a.md', { due: '2026-11-24' }),
+      task('b.md', { due: '2026-11-24T16:00' }),
+      task('c.md', { due: '2026-11-26' }),
+    ]);
+    expect(reminders.map(({ title, badge }) => [title, badge])).to.deep.equal([
+      ['2 tasks due today', 3],
+      ['b', undefined],
+      ['c', 4],
+    ]);
+  });
+
+  it('keeps the longest summary within what the host accepts', () => {
+    const long = plan(
+      Array.from({ length: 2_000 }, (_, n) =>
+        task(`${n} ${'x'.repeat(190)}.md`, { due: '2026-11-24T10:00' }),
+      ),
+    );
+    expect(parseHostReminders(long)).to.deep.equal(long);
   });
 
   it('caps the set at what the host keeps', () => {
     const many = Array.from({ length: 100 }, (_, n) =>
-      task(`t${n}.md`, { due: `2026-11-${String(24 + (n % 5)).padStart(2, '0')}` }),
+      task(`t${n}.md`, { due: `2026-11-${String(24 + (n % 5)).padStart(2, '0')}T15:00` }),
     );
-    expect(
-      remindersFor(many, { now, today, allDayTime: '09:00', workspaceNames: names }),
-    ).to.have.length(64);
+    expect(plan(many)).to.have.length(64);
   });
 
   it('counts what is overdue or due today for the app icon', () => {
@@ -101,18 +151,22 @@ describe('keeping the host’s reminders in step', () => {
 
   function notifications() {
     const sent: (readonly HostReminder[])[] = [];
+    const badges: number[] = [];
     const api: DocBlocksHostNotificationsAPI = {
       status: async () => 'available',
       requestPermission: async () => 'available',
       syncReminders: async (reminders) => {
         sent.push(reminders);
       },
+      setBadge: async (count) => {
+        badges.push(count);
+      },
     };
-    return { api, sent };
+    return { api, sent, badges };
   }
 
   it('keeps the host’s set while the tasks are unknown, and cancels it only when turned off', async () => {
-    const { api, sent } = notifications();
+    const { api, sent, badges } = notifications();
     const props = {
       notifications: api,
       enabled: true,
@@ -131,6 +185,7 @@ describe('keeping the host’s reminders in step', () => {
     expect(sent.map((set) => set.map((reminder) => reminder.title))).to.deep.equal([
       ['Call the plumber'],
     ]);
+    expect(badges).to.deep.equal([1]);
     // A loose file opened from the OS: no tasks can be read, and none are cancelled.
     await hook.rerender({ ...props, ready: false, items: [] });
     await advanceTime(5);
@@ -138,6 +193,7 @@ describe('keeping the host’s reminders in step', () => {
     await hook.rerender({ ...props, ready: false, items: [], enabled: false });
     await advanceTime(5);
     expect(sent.at(-1)).to.deep.equal([]);
+    expect(badges).to.deep.equal([1, 0]);
     await hook.unmount();
   });
 });

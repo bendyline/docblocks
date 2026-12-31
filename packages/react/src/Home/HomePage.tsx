@@ -3,6 +3,7 @@ import { findJournalEntry, kindFoldersOf } from '@bendyline/docblocks/folders';
 import { daysBetween, dueDate } from '@bendyline/docblocks/properties';
 import { JobStarters } from '../components/JobStarters.js';
 import { SearchIcon } from '../icons.js';
+import { ReminderControls, ReminderPermissionOffer } from '../Settings/ReminderSettings.js';
 import { useSearchText } from '../WorkspaceSearch/search-text-store.js';
 import { sectionTasks, type TaskItem } from '../Tasks/task-model.js';
 import { loadLaunchView, saveLaunchView } from '../preferences/launch-view.js';
@@ -101,49 +102,6 @@ function HomeSearch({
             Search options
           </button>
         </div>
-      )}
-    </div>
-  );
-}
-
-function RemindersControl({
-  reminders,
-}: {
-  reminders: NonNullable<ShellPageContext['reminders']>;
-}) {
-  const [problem, setProblem] = useState<string | null>(null);
-  const { preferences, change } = reminders;
-  return (
-    <div className="db-home-reminders">
-      <label className="db-home-launch">
-        <input
-          type="checkbox"
-          checked={preferences.enabled}
-          onChange={(event) => {
-            setProblem(null);
-            void change({ ...preferences, enabled: event.target.checked }).then(setProblem);
-          }}
-        />
-        Remind me when tasks are due
-      </label>
-      {preferences.enabled && (
-        <label className="db-home-launch">
-          For tasks due on a day, remind me at
-          <input
-            type="time"
-            className="db-properties-input"
-            value={preferences.allDayTime}
-            onChange={(event) => {
-              if (event.target.value)
-                void change({ ...preferences, allDayTime: event.target.value });
-            }}
-          />
-        </label>
-      )}
-      {problem && (
-        <p className="db-properties-problem" role="alert">
-          {problem}
-        </p>
       )}
     </div>
   );
@@ -313,6 +271,9 @@ export function HomePage({ context }: { context: ShellPageContext }) {
         </>
       )}
       {context.phoneInbox && <PhoneInboxOffer offer={context.phoneInbox} />}
+      {context.reminders?.waitingForPermission && (
+        <ReminderPermissionOffer reminders={context.reminders} />
+      )}
 
       {/* Shown only when something is due: an empty Today is noise on Home. */}
       {dueNow.length > 0 && (
@@ -539,7 +500,15 @@ export function HomePage({ context }: { context: ShellPageContext }) {
         />
         Show Home when DocBlocks opens
       </label>
-      {context.reminders && <RemindersControl reminders={context.reminders} />}
+      {context.reminders?.delivers === 'notifications' && (
+        <div className="db-home-reminders">
+          <ReminderControls
+            reminders={context.reminders}
+            labelClassName="db-home-launch"
+            hintClassName="db-page-empty"
+          />
+        </div>
+      )}
       {importToUnfiled && (
         <p className="db-page-empty">
           Drop files here, or paste with nothing selected, to keep them in Unfiled.

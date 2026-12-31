@@ -21,6 +21,7 @@ import {
   type WriteCanvasPreferences,
 } from '../preferences/write-canvas.js';
 import { DEFAULT_PROOFING_PREFERENCES, type ProofingPreferences } from '../preferences/proofing.js';
+import type { ReminderSwitch } from '../Settings/ReminderSettings.js';
 import { AppSettingsDialog, type AppSettingsSection } from '../Settings/AppSettingsDialog.js';
 import type { SemanticSearchSettingsControlsProps } from '../Settings/SemanticSearchSettings.js';
 import type { SearchIndexSettingsControlsProps } from '../Settings/SearchIndexSettings.js';
@@ -116,6 +117,8 @@ export interface AppMenuProps {
    * Narration sections for the engines it has; when omitted both are hidden.
    */
   speech?: DocBlocksHostSpeechAPI;
+  /** Reminders of what is due, for Settings; null or omitted hides them there. */
+  reminders?: ReminderSwitch | null;
   /**
    * The host's menu API, when it offers the opt-in tray / menu bar icon
    * (`hostSupports('trayIcon')`). When omitted the setting is hidden.
@@ -170,6 +173,7 @@ export function AppMenu({
   appBuildDate,
   ai,
   speech,
+  reminders,
   tray,
   settingsRequest = 0,
   settingsRequestSection,
@@ -407,6 +411,7 @@ export function AppMenu({
           quickJot={quickJot}
           ai={ai}
           speech={speech}
+          reminders={reminders}
           tray={tray}
           getStorageEstimate={getStorageEstimate}
           storagePersistent={storagePersistent}

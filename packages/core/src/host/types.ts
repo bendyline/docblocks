@@ -244,6 +244,8 @@ export interface DocBlocksHostMenuAPI {
 /**
  * OS open-file / deep-link event resolved by the host.
  * - 'workspace-file': a file inside an already-registered workspace.
+ * - 'workspace-home': Home, for a notification about several documents. It
+ *   shows every workspace; the one named is opened when none is.
  * - 'external-file': a loose markdown file outside any workspace — opened in a
  *   transient workspace and saved through an opaque resource grant.
  * - 'external-bundle': a `.dbk`/zip bundle — unpacked into a transient
@@ -256,6 +258,7 @@ export type OpenRequest =
       /** Slash-prefixed path relative to the workspace root. */
       path: string;
     }
+  | { kind: 'workspace-home'; workspaceId: string }
   | { kind: 'external-file'; resourceId: string; name: string }
   | { kind: 'external-bundle'; resourceId: string; name: string };
 

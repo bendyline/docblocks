@@ -3,6 +3,7 @@ import UIKit
 import Capacitor
 import WebKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 @objc(DocBlocksMobilePlugin)
 public class DocBlocksMobilePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
@@ -16,6 +17,7 @@ public class DocBlocksMobilePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPicke
         CAPPluginMethod(name: "exportFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "printPage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setKeepAwake", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeOpenRequests", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickFolder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "forgetFolder", returnType: CAPPluginReturnPromise)
@@ -73,6 +75,13 @@ public class DocBlocksMobilePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPicke
     @objc func setKeepAwake(_ call: CAPPluginCall) {
         guard Set(call.options.keys) == ["on"], let on = call.getBool("on") else { call.reject("Invalid wake lock request."); return }
         DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = on; call.resolve() }
+    }
+    /// The number on the app icon (notifications.ts). iOS shows it once the person allows notifications; asking is the page's to do.
+    @objc func setBadge(_ call: CAPPluginCall) {
+        guard Set(call.options.keys) == ["count"], let count = call.getInt("count"), (0...9999).contains(count) else { call.reject("Invalid badge request."); return }
+        UNUserNotificationCenter.current().setBadgeCount(count) { error in
+            if error == nil { call.resolve() } else { call.reject("The app icon count could not be set.") }
+        }
     }
     /// In the background the page has released its locks; a page that stopped responding must not keep the screen on when the app returns.
     @objc private func letScreenSleep() { UIApplication.shared.isIdleTimerDisabled = false }

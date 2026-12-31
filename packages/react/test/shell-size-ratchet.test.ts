@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const react = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const BOUNDS: readonly { file: string; maxLines: number }[] = [
-  { file: 'src/DocBlocksShell/DocBlocksShell.tsx', maxLines: 10_010 },
+  { file: 'src/DocBlocksShell/DocBlocksShell.tsx', maxLines: 9_987 },
   // Raised from 14,558: adopting Gezel's app kit (9b3da9c4, written before this
   // ratchet) gave the AI settings, knowledge and Ask rules the kit's `gk-*`
   // selectors beside DocBlocks' own, one per line. Moving the AI panels' rules

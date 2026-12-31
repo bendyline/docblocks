@@ -507,12 +507,7 @@ import {
 } from '../Home/shell-routes.js';
 import { useToday } from '../Home/useToday.js';
 import { loadLaunchView } from '../preferences/launch-view.js';
-import {
-  loadReminderPreferences,
-  saveReminderPreferences,
-  type ReminderPreferences,
-} from '../preferences/reminders.js';
-import { useReminderSync } from '../Home/useReminderSync.js';
+import { useReminders } from '../Home/useReminders.js';
 import { taskFacts } from '../Ai/task-context.js';
 import { useWorkspaceTasks } from '../Home/useWorkspaceTasks.js';
 import { parseHomeDigest, projectHomeDigest, recentDocuments } from '../Home/home-digest.js';
@@ -5948,6 +5943,17 @@ export function DocBlocksShell({
   );
 
   /**
+   * Home, for a notification about several documents. Home shows what is due
+   * in every workspace, so the open one's will do. The one named is opened
+   * when none is, or when what is open has no Home (a loose file).
+   */
+  const showHomeRef = useRef<(workspaceId: string) => Promise<void>>(async () => undefined);
+  showHomeRef.current = async (workspaceId) => {
+    if (shellPagesAvailable) await showShellRoute({ kind: 'home' });
+    else await openWorkspaceHome(workspaceId);
+  };
+
+  /**
    * Another workspace read again for Home, from a click: a browser folder
    * whose access lapsed is asked for here, which a background read never may.
    */
@@ -6187,23 +6193,19 @@ export function DocBlocksShell({
     setPhoneInbox([]);
   }, [phoneInbox]);
 
-  // Reminders: every workspace's open tasks, from the open one's index and the
-  // others' digests, handed to the host whenever they change.
-  const notificationsHost = maybeGetDocBlocksHost()?.notifications ?? null;
-  const [reminderPreferences, setReminderPreferences] = useState(loadReminderPreferences);
-  const { reminderItems, reminderWorkspaceNames } = useMemo(() => {
-    const names = new Map<string, string>();
-    if (activeWorkspaceId) names.set(activeWorkspaceId, activeWorkspaceDescriptor?.name ?? '');
-    const items: TaskItem[] = [...workspaceTasks.items];
-    for (const summary of otherWorkspaces) {
-      names.set(summary.workspaceId, summary.name);
-      if (summary.digest) items.push(...summary.digest.items);
-    }
-    return { reminderItems: items, reminderWorkspaceNames: names };
-  }, [workspaceTasks.items, otherWorkspaces, activeWorkspaceId, activeWorkspaceDescriptor?.name]);
-  // Ask is limited to the active workspace, even when reminders span several.
+  const { workspaceNames: reminderWorkspaceNames, reminders } = useReminders({
+    workspaceId: activeWorkspaceId,
+    workspaceName: activeWorkspaceDescriptor?.name,
+    items: workspaceTasks.items,
+    otherWorkspaces,
+    today,
+    ready:
+      shellPagesAvailable &&
+      workspaceIndex.status.phase === 'ready' &&
+      !workspaceIndex.status.upgrading,
+  });
+  // Ask works in the open workspace only, even when reminders span several.
   const askFactsRef = useRef<() => string | null>(() => null);
-  // Ask always works in the open workspace, its tasks included.
   askFactsRef.current = () => taskFacts(workspaceTasks.items, today, reminderWorkspaceNames);
   const askFacts = useCallback(() => askFactsRef.current(), []);
   // What Ask suggests after an answer is carried out through the page actions,
@@ -6221,40 +6223,6 @@ export function DocBlocksShell({
   const askChangeTarget = useMemo(
     () => askChangeTargetFor(pageActions, activeWorkspaceId),
     [pageActions, activeWorkspaceId],
-  );
-  useReminderSync({
-    notifications: notificationsHost,
-    // Only turning reminders off cancels them. A loose file opened from the
-    // OS, or no workspace yet, leaves the tasks unknown: the kept set stands.
-    enabled: reminderPreferences.enabled,
-    allDayTime: reminderPreferences.allDayTime,
-    items: reminderItems,
-    workspaceNames: reminderWorkspaceNames,
-    today,
-    ready:
-      shellPagesAvailable &&
-      workspaceIndex.status.phase === 'ready' &&
-      !workspaceIndex.status.upgrading,
-  });
-  const changeReminderPreferences = useCallback(
-    async (next: ReminderPreferences): Promise<string | null> => {
-      if (next.enabled && !reminderPreferences.enabled && notificationsHost) {
-        let permission;
-        try {
-          permission = await notificationsHost.requestPermission();
-        } catch {
-          permission = 'unavailable' as const;
-        }
-        if (permission === 'denied') {
-          return 'Notifications are turned off for DocBlocks. Turn them on in your system settings, then try again.';
-        }
-        if (permission === 'unavailable') return 'This device cannot show reminders.';
-      }
-      setReminderPreferences(next);
-      saveReminderPreferences(next);
-      return null;
-    },
-    [reminderPreferences.enabled, notificationsHost],
   );
 
   /**
@@ -6430,9 +6398,7 @@ export function DocBlocksShell({
             },
           }
         : {}),
-      reminders: notificationsHost
-        ? { preferences: reminderPreferences, change: changeReminderPreferences }
-        : null,
+      reminders,
       featureOffers,
       ...(voiceNotesContext ? { voiceNotes: voiceNotesContext } : {}),
       ...(actions && provider
@@ -6460,9 +6426,7 @@ export function DocBlocksShell({
     unfiledHere,
     filePhoneInbox,
     declinePhoneInbox,
-    notificationsHost,
-    reminderPreferences,
-    changeReminderPreferences,
+    reminders,
     featureOffers,
     voiceNotesContext,
     provider,
@@ -8342,6 +8306,18 @@ export function DocBlocksShell({
       // file read or bundle decoding. A slower older request can no longer
       // finish after and replace a newer document.
       const requestId = ++navigationRequestRef.current;
+      if (req.kind === 'workspace-home') {
+        // Reports its own failure, so there is nothing to catch but a stale one.
+        void workspaceAuthorityBarrier
+          .wait()
+          .then(() =>
+            requestId === navigationRequestRef.current
+              ? showHomeRef.current(req.workspaceId)
+              : undefined,
+          )
+          .catch(() => undefined);
+        return;
+      }
       void (
         req.kind === 'workspace-file'
           ? workspaceAuthorityBarrier.wait().then(async () => {
@@ -9176,6 +9152,7 @@ export function DocBlocksShell({
                 appBuildDate={appBuildDate}
                 ai={ai}
                 speech={speech}
+                reminders={reminders}
                 tray={trayMenu}
                 settingsRequest={settingsRequest.count}
                 settingsRequestSection={settingsRequest.section}

@@ -1,18 +1,22 @@
 /**
- * Whether DocBlocks reminds the person when tasks come due, and when in the
- * day an all-day task's reminder goes off. Stored per device, like the other
- * app preferences: reminders are this device's notifications.
+ * Whether DocBlocks tells the person what is due, and when in the day its
+ * summary of that day goes off. On until the person turns it off. Stored per
+ * device, like the other app preferences: reminders are this device's
+ * notifications.
  */
 
 export interface ReminderPreferences {
   readonly enabled: boolean;
-  /** `HH:mm` on the person's clock, for tasks due on a day rather than at a time. */
+  /**
+   * `HH:mm` on the person's clock, for each day's summary. Tasks due on a day
+   * rather than at a time are announced only by it.
+   */
   readonly allDayTime: string;
 }
 
 const STORAGE_KEY = 'docblocks:reminders';
 export const DEFAULT_REMINDER_PREFERENCES: ReminderPreferences = Object.freeze({
-  enabled: false,
+  enabled: true,
   allDayTime: '09:00',
 });
 
@@ -24,7 +28,8 @@ export function loadReminderPreferences(): ReminderPreferences {
     if (typeof raw !== 'object' || raw === null) return DEFAULT_REMINDER_PREFERENCES;
     const record = raw as Record<string, unknown>;
     return {
-      enabled: record.enabled === true,
+      enabled:
+        typeof record.enabled === 'boolean' ? record.enabled : DEFAULT_REMINDER_PREFERENCES.enabled,
       allDayTime:
         typeof record.allDayTime === 'string' && TIME.test(record.allDayTime)
           ? record.allDayTime

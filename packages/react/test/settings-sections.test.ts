@@ -13,6 +13,7 @@ import {
   AppSettingsDialog,
   type AppSettingsDialogProps,
 } from '../src/Settings/AppSettingsDialog.js';
+import { DEFAULT_REMINDER_PREFERENCES } from '../src/preferences/reminders.js';
 import { SettingsDialog, type SettingsSection } from '../src/Settings/Settings.js';
 import { DEFAULT_PROOFING_PREFERENCES } from '../src/preferences/proofing.js';
 import { DEFAULT_WRITE_CANVAS_PREFERENCES } from '../src/preferences/write-canvas.js';
@@ -327,6 +328,14 @@ describe('App Settings sections', () => {
       ai: fakeAi(),
       speech: fakeSpeech(),
       tray: fakeTray,
+      reminders: {
+        delivers: 'notifications',
+        preferences: DEFAULT_REMINDER_PREFERENCES,
+        permission: 'available',
+        waitingForPermission: false,
+        change: () => undefined,
+        allow: () => undefined,
+      },
       onVersioningPreferenceChange: () => undefined,
     });
     expect(tabs().map((tab) => tab.textContent)).to.deep.equal([
@@ -334,6 +343,7 @@ describe('App Settings sections', () => {
       'AI',
       'Dictation',
       'Narration',
+      'Notifications',
       'Device integration',
     ]);
     expect(legends(visiblePanels()[0])).to.deep.equal([

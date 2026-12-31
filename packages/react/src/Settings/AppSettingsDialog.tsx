@@ -1,7 +1,8 @@
 /**
  * The app Settings dialog, in sections: Appearance, Search, AI, Dictation,
- * Narration and Device integration. A section appears only when the host offers what it
- * configures, so the browser build shows fewer than the desktop app.
+ * Narration, Notifications and Device integration. A section appears only when
+ * the host offers what it configures, so the browser build shows fewer than the
+ * desktop app.
  */
 
 import { Suspense, lazy, useEffect, useState } from 'react';
@@ -30,6 +31,7 @@ import {
   type SettingsSection,
 } from './Settings.js';
 import { DictationSettingsControls, NarrationSettingsControls } from './SpeechSettings.js';
+import { ReminderSettingsControls, type ReminderSwitch } from './ReminderSettings.js';
 import { TraySettingsControls } from './TraySettings.js';
 import {
   SemanticSearchSettingsControls,
@@ -54,6 +56,7 @@ export type AppSettingsSection =
   | 'ai'
   | 'dictation'
   | 'narration'
+  | 'notifications'
   | 'device';
 
 export interface AppSettingsDialogProps {
@@ -75,6 +78,8 @@ export interface AppSettingsDialogProps {
   quickJot?: { readonly visible: boolean; readonly onChange: (visible: boolean) => void };
   ai?: DocBlocksHostAiAPI;
   speech?: DocBlocksHostSpeechAPI;
+  /** Reminders of what is due; omitted or null hides Notifications. */
+  reminders?: ReminderSwitch | null;
   tray?: DocBlocksHostMenuAPI;
   /** Origin storage usage/quota, fetched each time the dialog opens; omitted hides Storage. */
   getStorageEstimate?: () => Promise<{ usage: number; quota: number } | null>;
@@ -121,6 +126,7 @@ export function AppSettingsDialog({
   quickJot,
   ai,
   speech,
+  reminders,
   tray,
   getStorageEstimate,
   storagePersistent,
@@ -227,6 +233,14 @@ export function AppSettingsDialog({
       id: 'narration',
       label: 'Narration',
       content: <NarrationSettingsControls session={speechSession} />,
+    });
+  }
+
+  if (reminders) {
+    sections.push({
+      id: 'notifications',
+      label: 'Notifications',
+      content: <ReminderSettingsControls reminders={reminders} />,
     });
   }
 

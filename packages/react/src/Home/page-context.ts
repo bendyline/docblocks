@@ -1,7 +1,7 @@
 import type { LocalDate } from '@bendyline/docblocks/properties';
 import type { WorkspaceIndex } from '@bendyline/docblocks/workspace-index';
 import type { FolderChoice, WorkspaceFolderSource } from '../FolderPicker/folder-tree.js';
-import type { ReminderPreferences } from '../preferences/reminders.js';
+import type { ReminderSwitch } from '../Settings/ReminderSettings.js';
 import type { TaskItem } from '../Tasks/task-model.js';
 import type { SaveVoiceNote } from '../VoiceNotes/voice-note-session.js';
 import type { SearchTextStore } from '../WorkspaceSearch/search-text-store.js';
@@ -113,10 +113,6 @@ export interface ShellPageContext {
   readonly featureOffers?: FeatureOffers;
   /** Voice notes; absent where this workspace or device cannot record them. */
   readonly voiceNotes?: VoiceNotesContext;
-  /** Reminders when tasks come due; null where this device cannot show them. */
-  readonly reminders: {
-    readonly preferences: ReminderPreferences;
-    /** Resolves a plain-language problem when the change could not be made, else null. */
-    readonly change: (next: ReminderPreferences) => Promise<string | null>;
-  } | null;
+  /** Reminders when tasks come due; null where this device has none to offer. */
+  readonly reminders: ReminderSwitch | null;
 }
