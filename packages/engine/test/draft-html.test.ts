@@ -30,7 +30,6 @@ const IPAD_MARKDOWN = [
   'Naval warships are large, powerful vessels designed for combat and defense at sea.',
   '',
   '- **Destroyers** escort fleets.',
-  '',
   '- Submarines & carriers',
 ].join('\n');
 

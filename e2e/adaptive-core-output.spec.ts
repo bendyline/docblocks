@@ -27,7 +27,9 @@ test('a handout can open the print controls or present from its PDF preview', as
   test.skip(info.project.name.startsWith('ipad'), 'phone profiles');
   await page.goto('/');
   await page.getByRole('button', { name: 'Make a handout' }).click();
-  await expect(page.locator('.ProseMirror').first()).toContainText('Question 2');
+  await expect(page.locator('.ProseMirror').first()).toContainText('Question 2', {
+    timeout: 15000,
+  });
   await page.getByRole('button', { name: 'Preview PDF', exact: true }).click();
   await expect(page.getByText('Page 1 of 1')).toBeVisible({ timeout: 20000 });
   await page.getByRole('button', { name: 'Open print view' }).click();

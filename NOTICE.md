@@ -8,14 +8,14 @@ This file is the distribution-level entry point for third-party software used by
 
 | Distribution                            | Notice shipped with the artifact                                                             | Inventory basis       |
 | --------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------- |
-| DocBlocks Capacitor distribution        | [packages/mobile/THIRD_PARTY_NOTICES.txt](packages/mobile/THIRD_PARTY_NOTICES.txt)           | 223 locked components |
-| @bendyline/docblocks npm package        | [packages/core/THIRD_PARTY_NOTICES.txt](packages/core/THIRD_PARTY_NOTICES.txt)               | 114 locked components |
-| @bendyline/docblocks-engine npm package | [packages/engine/THIRD_PARTY_NOTICES.txt](packages/engine/THIRD_PARTY_NOTICES.txt)           | 146 locked components |
+| DocBlocks Capacitor distribution        | [packages/mobile/THIRD_PARTY_NOTICES.txt](packages/mobile/THIRD_PARTY_NOTICES.txt)           | 224 locked components |
+| @bendyline/docblocks npm package        | [packages/core/THIRD_PARTY_NOTICES.txt](packages/core/THIRD_PARTY_NOTICES.txt)               | 109 locked components |
+| @bendyline/docblocks-engine npm package | [packages/engine/THIRD_PARTY_NOTICES.txt](packages/engine/THIRD_PARTY_NOTICES.txt)           | 141 locked components |
 | @bendyline/docblocks-react npm package  | [packages/react/THIRD_PARTY_NOTICES.txt](packages/react/THIRD_PARTY_NOTICES.txt)             | 393 locked components |
 | @bendyline/docblocks-cli npm package    | [packages/cli/THIRD_PARTY_NOTICES.txt](packages/cli/THIRD_PARTY_NOTICES.txt)                 | 354 locked components |
-| DocBlocks site distribution             | [packages/site/public/THIRD_PARTY_NOTICES.txt](packages/site/public/THIRD_PARTY_NOTICES.txt) | 214 locked components |
-| DocBlocks VS Code extension (VSIX)      | [packages/vscode/THIRD_PARTY_NOTICES.txt](packages/vscode/THIRD_PARTY_NOTICES.txt)           | 207 locked components |
-| DocBlocks desktop distribution          | [packages/desktop/THIRD_PARTY_NOTICES.txt](packages/desktop/THIRD_PARTY_NOTICES.txt)         | 268 locked components |
+| DocBlocks site distribution             | [packages/site/public/THIRD_PARTY_NOTICES.txt](packages/site/public/THIRD_PARTY_NOTICES.txt) | 215 locked components |
+| DocBlocks VS Code extension (VSIX)      | [packages/vscode/THIRD_PARTY_NOTICES.txt](packages/vscode/THIRD_PARTY_NOTICES.txt)           | 208 locked components |
+| DocBlocks desktop distribution          | [packages/desktop/THIRD_PARTY_NOTICES.txt](packages/desktop/THIRD_PARTY_NOTICES.txt)         | 269 locked components |
 
 The public npm package notices are explicitly included by each package's `files` allowlist. The VSIX content check requires its notice. The site precaches its notice and component manifest. Electron Builder copies the desktop notice, Electron license, and Chromium notices into every desktop distribution, and the packaged-desktop smoke test verifies them.
 
@@ -27,9 +27,10 @@ The public npm package notices are explicitly included by each package's `files`
 
 ## Major runtime components
 
-- Squisq packages: @bendyline/squisq-calc@2.11.3, @bendyline/squisq-cli@2.9.50, @bendyline/squisq-editor-react@2.15.1, @bendyline/squisq-formats@2.9.1, @bendyline/squisq-graph@2.13.2, @bendyline/squisq-grid-react@2.11.62, @bendyline/squisq-react@2.13.1, @bendyline/squisq-video-react@2.5.49, @bendyline/squisq-video@2.4.39, @bendyline/squisq@2.15.1.
+- Squisq packages: @bendyline/squisq-calc@2.11.4, @bendyline/squisq-cli@2.9.54, @bendyline/squisq-editor-react@2.15.5, @bendyline/squisq-formats@2.9.5, @bendyline/squisq-graph@2.13.3, @bendyline/squisq-grid-react@2.11.66, @bendyline/squisq-react@2.13.5, @bendyline/squisq-video-react@2.5.53, @bendyline/squisq-video@2.4.43, @bendyline/squisq@2.15.5.
 - MCP SDK: @modelcontextprotocol/sdk@1.32.1.
 - Monaco Editor: monaco-editor@0.50.0.
+- Diagram layout: elkjs@0.12.2, a Mermaid dependency offered under EPL-2.0 or GPL-3.0-or-later. DocBlocks distributes it under EPL-2.0. Its source code is available at https://github.com/kieler/elkjs.
 - Archive and PDF tooling: jszip@3.10.1, pdf-lib@1.17.1, pdfjs-dist@4.10.38, and @pdf-lib/upng@1.0.1.
 
 ## Distribution review flags
@@ -38,11 +39,9 @@ The following upstream npm archives declare a license identifier but omit a pack
 
 - @pdf-lib/fontkit@1.1.1 (MIT); affected artifact: @bendyline/docblocks-cli npm package, @bendyline/docblocks-engine npm package, @bendyline/docblocks-react npm package, DocBlocks Capacitor distribution, DocBlocks VS Code extension (VSIX), DocBlocks desktop distribution, DocBlocks site distribution; source: https://github.com/Hopding/fontkit.
 - @sqlite.org/sqlite-wasm@3.53.4-build2 (Apache-2.0); affected artifact: @bendyline/docblocks-react npm package; source: https://github.com/sqlite/sqlite-wasm.
-- fastdom@1.0.12 (MIT); affected artifact: @bendyline/docblocks-cli npm package, @bendyline/docblocks-react npm package, DocBlocks Capacitor distribution, DocBlocks VS Code extension (VSIX), DocBlocks desktop distribution, DocBlocks site distribution; source: https://github.com/wilsonpage/fastdom.
 - lazy-val@1.0.5 (MIT); affected artifact: DocBlocks desktop distribution; source: https://github.com/develar/lazy-val.
 - onnxruntime-common@1.30.0 (MIT); affected artifact: DocBlocks desktop distribution; source: https://github.com/Microsoft/onnxruntime.
 - onnxruntime-node@1.30.0 (MIT); affected artifact: DocBlocks desktop distribution; source: https://www.npmjs.com/package/onnxruntime-node.
-- strictdom@1.0.1 (MIT); affected artifact: @bendyline/docblocks-cli npm package, @bendyline/docblocks-react npm package; source: https://github.com/wilsonpage/strictdom.
 
 ## Development-only repository inputs
 

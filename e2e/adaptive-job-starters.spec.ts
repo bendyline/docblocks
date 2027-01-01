@@ -19,9 +19,13 @@ for (const [name, sample] of [
     expect(await welcome.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     if (name === 'Plan a job') await page.screenshot({ path: info.outputPath('welcome.png') });
     await welcome.getByRole('button', { name, exact: true }).click();
-    await expect(welcome).toHaveCount(0);
+    // Wait for the document first. The welcome screen stays up until the new
+    // file is written, behind the welcome editor's own mount and the first
+    // index reads: under a second on a quiet machine, past the default 5 s on
+    // a starved one. Both change in one commit, so then it is already gone.
     const editor = page.locator('.ProseMirror[contenteditable="true"]').first();
     await expect(editor).toContainText(sample, { timeout: 15000 });
+    await expect(welcome).toHaveCount(0);
     await expect(page.locator('.db-shell')).not.toHaveAttribute('data-db-drawer', 'open');
     await page.screenshot({
       path: info.outputPath('example.png'),

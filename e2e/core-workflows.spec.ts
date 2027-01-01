@@ -43,7 +43,7 @@ test('first visit from a shared link is read-only until a durable copy is saved'
 test('a Quick Jot survives reload and creates a first task only once', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Plan a job' }).click();
-  await expect(page.locator('.ProseMirror').first()).toContainText('Maya');
+  await expect(page.locator('.ProseMirror').first()).toContainText('Maya', { timeout: 15000 });
   const jot = page.getByLabel('Jot something down');
   await jot.fill('Buy vases tomorrow');
   await page.reload();
@@ -83,7 +83,7 @@ test('renaming a populated note can update its matching heading', async ({ page 
   await page.goto('/');
   await page.getByRole('button', { name: 'Plan a job' }).click();
   const title = documentTitleField(page);
-  await expect(title).toHaveValue('Garden Club flower order');
+  await expect(title).toHaveValue('Garden Club flower order', { timeout: 15000 });
   await title.fill('December order');
   await title.press('Enter');
   await page.getByRole('button', { name: 'Update heading' }).click();
@@ -103,7 +103,7 @@ test('an unchecked line can become a linked task', async ({ page }) => {
 test('a browser file can be restored from Recently deleted after reload', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Plan a job' }).click();
-  await expect(page.locator('.ProseMirror').first()).toContainText('Maya');
+  await expect(page.locator('.ProseMirror').first()).toContainText('Maya', { timeout: 15000 });
   const row = page.locator('.db-tree-row', { hasText: 'Garden Club' });
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Delete/ }).click();

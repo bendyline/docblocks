@@ -147,7 +147,7 @@
   },
   "dependencies": {
     "@bendyline/gezel-app-kit": "1.0.1",
-    "@bendyline/squisq": "2.15.1",
+    "@bendyline/squisq": "2.15.5",
     "zod": "4.6.7"
   }
 }

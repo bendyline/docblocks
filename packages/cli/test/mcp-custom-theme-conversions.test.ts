@@ -61,9 +61,9 @@ squisq-custom-themes: ${writeCustomThemesToFrontmatter([BRAND])}
 
 Body copy rendered with the document-scoped brand.
 
-:::notice
-This directive intentionally exercises fidelity diagnostics.
-:::
+The directive below has no words to keep, so it exercises fidelity diagnostics.
+
+::notice
 `;
 
 const TARGETS = [
@@ -346,7 +346,7 @@ function expectedFidelityDiagnostics(format: (typeof TARGETS)[number]['format'])
   if (format === 'html') return [];
   return [
     warningDiagnostic(
-      `${format.toUpperCase()} export omitted 1 unsupported Markdown node(s): containerDirective (1).`,
+      `${format.toUpperCase()} export omitted 1 unsupported Markdown node(s): leafDirective (1).`,
       format,
       'convert',
     ),

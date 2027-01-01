@@ -732,6 +732,7 @@ function renderRootNotice(
     `- Squisq packages: ${uniqueSquisq.join(', ')}.`,
     `- MCP SDK: @modelcontextprotocol/sdk@${lockedVersion('@modelcontextprotocol/sdk')}.`,
     `- Monaco Editor: monaco-editor@${lockedVersion('monaco-editor')}.`,
+    `- Diagram layout: elkjs@${lockedVersion('elkjs')}, a Mermaid dependency offered under EPL-2.0 or GPL-3.0-or-later. DocBlocks distributes it under EPL-2.0. Its source code is available at https://github.com/kieler/elkjs.`,
     `- Archive and PDF tooling: jszip@${lockedVersion('jszip')}, pdf-lib@${lockedVersion('pdf-lib')}, pdfjs-dist@${lockedVersion('pdfjs-dist')}, and @pdf-lib/upng@${lockedVersion('@pdf-lib/upng')}.`,
     '',
     '## Distribution review flags',
