@@ -35,6 +35,7 @@ export const WORKSPACE_NODE_BASELINE = baselineMatch[1];
 
 export const PUBLISHED_NODE_ENGINE_MANIFESTS = [
   'packages/core/package.json',
+  'packages/engine/package.json',
   'packages/react/package.json',
   'packages/cli/package.json',
 ] as const;

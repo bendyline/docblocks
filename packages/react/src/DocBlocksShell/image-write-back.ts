@@ -6,8 +6,8 @@
 
 import {
   FsError,
-  getFileSystemProviderV2,
   parseWorkspacePath,
+  requireFileSystemProviderV2,
   type FileSystemProvider,
 } from '@bendyline/docblocks/filesystem';
 
@@ -61,12 +61,9 @@ async function writeImageBytes(
   path: string,
   data: ArrayBuffer,
 ): Promise<void> {
-  const v2 = getFileSystemProviderV2(provider);
-  if (v2) {
-    await v2.writeFile(parseWorkspacePath(path), data, { mode: 'upsert' });
-    return;
-  }
-  await provider.writeBinary(path, data);
+  await requireFileSystemProviderV2(provider).writeFile(parseWorkspacePath(path), data, {
+    mode: 'upsert',
+  });
 }
 
 /** Plain words for a failed write. Never a raw storage message. */

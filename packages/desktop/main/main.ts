@@ -22,19 +22,24 @@ import {
   shell,
   systemPreferences,
 } from 'electron';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
 import windowStateKeeper from 'electron-window-state';
-import { isTrustedRendererUrl, parseExternalHttpUrl } from '@bendyline/docblocks/host';
+import {
+  isTrustedRendererUrl,
+  noteSwallowed,
+  parseExternalHttpUrl,
+  rendererEntryUrl,
+} from '@bendyline/docblocks/host';
 
-import { registerFsIpc } from './ipc-fs.js';
 import { registerFsV2Ipc } from './ipc-fs-v2.js';
 import { FileSystemV2IpcService } from './filesystem-v2-ipc-service.js';
 import { createCloudConflicts } from './cloud-conflicts.js';
 import { registerExternalIpc } from './ipc-external.js';
 import { ensureDevelopmentWorkspace, registerWorkspaceIpc } from './ipc-workspaces.js';
 import { registerShellIpc } from './ipc-shell.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { registerClipboardIpc } from './ipc-clipboard.js';
 import { registerExportIpc } from './ipc-export.js';
 import { registerFfmpegIpc } from './ipc-ffmpeg.js';
@@ -104,8 +109,8 @@ import {
   embeddingsAvailabilityArguments,
 } from '../shared/host-environment.js';
 import type { AiImageService } from './ai/ai-image-service.js';
-import type { AiService } from './ai/ai-service.js';
-import { createAiImageService, createAiService, registerAiIpc } from './ipc-ai.js';
+import type { DocBlocksAiHost } from './ai/ai-host.js';
+import { createAiHost, createAiImageService, registerAiIpc } from './ipc-ai.js';
 import type { SpeechService } from './speech/speech-service.js';
 import { createSpeechService, registerSpeechIpc } from './ipc-speech.js';
 import {
@@ -113,6 +118,14 @@ import {
   registerEmbeddingsIpc,
   type EmbeddingService,
 } from './ipc-embeddings.js';
+import {
+  askRendererRecovery,
+  installMainDiagnostics,
+  registerDiagnosticsIpc,
+} from './diagnostics.js';
+import { attachRendererRecovery } from './renderer-recovery.js';
+import { APP } from './app-identity.js';
+import { LIFECYCLE_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 const DEV_SERVER_URL = DESKTOP_DEVELOPMENT_SERVER_URL;
 const TITLE_BAR_HEIGHT = 42;
@@ -156,6 +169,13 @@ if (isDev && !app.commandLine.hasSwitch('user-data-dir')) {
     throwawayProfile?.userData ?? developmentUserDataPath(app.getPath('appData')),
   );
 }
+// macOS keeps logs in ~/Library/Logs/<app> by default, outside any profile. A
+// source or automated run keeps its log beside its own profile instead, so it
+// never writes into an installed DocBlocks' log (Windows and Linux already
+// keep logs inside userData).
+if (isDev || isAutomation) {
+  app.setAppLogsPath(path.join(app.getPath('userData'), 'logs'));
+}
 
 // Some headless/virtualized Windows environments cannot start Chromium's GPU
 // subprocess (0xC0000135). This must run before app.ready; E2E sets the flag so
@@ -173,7 +193,7 @@ const mainWindow = new MainWindowSlot<BrowserWindow>(reopenWindow, (error: unkno
     error instanceof Error ? (error.stack ?? error.message) : String(error),
   );
 });
-let aiService: AiService | null = null;
+let aiService: DocBlocksAiHost | null = null;
 let aiImageService: AiImageService | null = null;
 let speechService: SpeechService | null = null;
 let embeddingService: EmbeddingService | null = null;
@@ -248,12 +268,12 @@ app.on('open-url', (event, url) => {
 if (!isAutomation) {
   if (process.defaultApp) {
     if (process.argv.length >= 2) {
-      app.setAsDefaultProtocolClient('docblocks', process.execPath, [
+      app.setAsDefaultProtocolClient(APP.deepLinkScheme, process.execPath, [
         path.resolve(process.argv[1]),
       ]);
     }
   } else {
-    app.setAsDefaultProtocolClient('docblocks');
+    app.setAsDefaultProtocolClient(APP.deepLinkScheme);
   }
 }
 
@@ -267,6 +287,11 @@ protocol.registerSchemesAsPrivileged([
       supportFetchAPI: true,
       corsEnabled: true,
       stream: true,
+      // Compiled scripts and WebAssembly are kept between launches (in the
+      // profile's Code Cache), as for http(s) pages: from the third launch the
+      // renderer reached an editable document 70 ms sooner. Chromium caches
+      // only custom schemes that ask, and only standard ones.
+      codeCache: true,
     },
   },
 ]);
@@ -363,7 +388,7 @@ async function createWindow(startupWorkspaceId?: string): Promise<BrowserWindow>
     minWidth: 640,
     minHeight: 480,
     show: false,
-    title: 'DocBlocks',
+    title: APP.productName,
     ...(linuxIconPath ? { icon: linuxIconPath } : {}),
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
@@ -410,6 +435,14 @@ async function createWindow(startupWorkspaceId?: string): Promise<BrowserWindow>
   winState.manage(win);
   attachWindowCloseGuard(win);
   attachEditorContextMenu(win);
+  // A renderer that dies is loaded again (its unsaved typing comes back from
+  // the recovery journal); one that hangs is offered a reload.
+  attachRendererRecovery({
+    contents: win.webContents,
+    ask: (question, signal) => askRendererRecovery(win, question, signal),
+    quit: () => app.quit(),
+    promptWhenUnresponsive: !isDev && !isAutomation,
+  });
 
   if (isAutomation) {
     win.webContents.on('render-process-gone', (_event, details) => {
@@ -429,7 +462,7 @@ async function createWindow(startupWorkspaceId?: string): Promise<BrowserWindow>
         const candidate = new URL(url);
         if (
           candidate.protocol === 'app:' &&
-          candidate.hostname === 'docblocks' &&
+          candidate.hostname === APP.rendererHost &&
           candidate.port === '' &&
           candidate.username === '' &&
           candidate.password === '' &&
@@ -484,7 +517,7 @@ async function createWindow(startupWorkspaceId?: string): Promise<BrowserWindow>
     await win.loadURL(developmentUrl.toString());
     win.webContents.openDevTools({ mode: 'detach' });
   } else {
-    await win.loadURL('app://docblocks/index.html');
+    await win.loadURL(rendererEntryUrl(APP));
   }
 
   return win;
@@ -499,9 +532,10 @@ async function prepareApplicationExit(reason: 'app-quit' | 'update-install'): Pr
   // need to reach disk before Electron tears down the process.
   try {
     await flushSettings();
-  } catch {
+  } catch (error: unknown) {
     // Best effort: a settings failure must not strand a document that was
     // already durably committed and acknowledged by every renderer.
+    noteSwallowed('settings.flush', error);
   }
 
   killAllGitChildren();
@@ -585,6 +619,8 @@ function reportFatalStartupFailure(error: unknown): void {
 }
 
 async function bootstrap(): Promise<void> {
+  // First, so everything after it that fails and carries on leaves a record.
+  installMainDiagnostics();
   configureDesktopPermissionPolicy({
     session: session.defaultSession,
     getOwner: () => mainWindow.current()?.webContents ?? null,
@@ -688,7 +724,6 @@ async function bootstrap(): Promise<void> {
     roots.register(info.id, info.rootPath);
   }
 
-  registerFsIpc();
   // macOS only: versions iCloud set aside when two devices saved a document are
   // collected into its sidecar. Null on other platforms and unstaged checkouts.
   const cloudConflicts = createCloudConflicts({
@@ -698,7 +733,10 @@ async function bootstrap(): Promise<void> {
     appPath: app.getAppPath(),
     systemVersion: process.getSystemVersion(),
   });
-  registerFsV2Ipc(new FileSystemV2IpcService(undefined, cloudConflicts?.observer));
+  registerFsV2Ipc(
+    new FileSystemV2IpcService(undefined, cloudConflicts?.observer),
+    handleTrustedChannel,
+  );
   // A computer that slept, or sat locked, missed whatever a sync client did
   // meanwhile, and a watcher does not replay it. Tell every window to look
   // again at what it shows, as a phone does when its app returns.
@@ -708,7 +746,7 @@ async function bootstrap(): Promise<void> {
     // from the renderer could leave them out.
     notificationService?.scheduler.wake();
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('lifecycle:resume');
+      if (!win.isDestroyed()) win.webContents.send(LIFECYCLE_EVENTS.resume.name);
     }
   };
   powerMonitor.on('resume', announceResume);
@@ -724,6 +762,7 @@ async function bootstrap(): Promise<void> {
       cloudConflicts.dispose();
     });
   }
+  registerDiagnosticsIpc();
   registerExternalIpc();
   registerWorkspaceIpc();
   registerShellIpc();
@@ -733,7 +772,7 @@ async function bootstrap(): Promise<void> {
   registerGitIpc();
   registerWindowLifecycleIpc();
   registerUpdaterIpc(() => prepareApplicationExit('update-install'));
-  aiService = createAiService();
+  aiService = createAiHost();
   aiImageService = createAiImageService(aiService);
   registerAiIpc(aiService, aiImageService);
   // Reads preferences and starts AI only after opt-in, without prompting.
@@ -788,7 +827,7 @@ async function bootstrap(): Promise<void> {
   if (!isDev && !isStoreBuild()) {
     if (isFinalIntelMacBuild()) {
       void showIntelMacFinalNoticeOnce(win).catch((error: unknown) => {
-        console.warn('[updater] Intel Mac notice failed:', error);
+        noteSwallowed('updater.intel-notice', error);
       });
     } else {
       initAutoUpdater();
@@ -850,6 +889,3 @@ async function reopenWindow(): Promise<void> {
 }
 
 app.on('activate', () => mainWindow.ensure());
-
-// Silence unused import warning for fileURLToPath — kept for future use.
-void fileURLToPath;

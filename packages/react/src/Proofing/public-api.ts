@@ -18,6 +18,7 @@
 
 import { createHarperProofingProvider } from '@bendyline/squisq-editor-react/proofing';
 import type { ProofingProvider } from '@bendyline/squisq-editor-react';
+import { createIdleReleasingProofingProvider } from './idle-proofing-provider.js';
 import type { ProofingDictionaryStore } from './proofing-dictionary.js';
 import { DOCBLOCKS_PROOFING_WORDS } from './proofing-dictionary.js';
 
@@ -52,18 +53,25 @@ export interface DocBlocksProofingOptions {
  * shell remounts the editor on every document switch, and a host-owned
  * instance keeps the warm engine (a cold WASM setup costs seconds) alive
  * across those remounts; a provider the editor owns would be disposed and
- * rebuilt each time.
+ * rebuilt each time. The engine is not kept forever, though: see
+ * `idle-proofing-provider.ts`.
  */
 export function createDocBlocksProofingProvider(
   options: DocBlocksProofingOptions,
 ): ProofingProvider {
   const { wasmUrl, dictionary } = options;
-  return createHarperProofingProvider({
-    wasmUrl,
-    // Sentence case is an intentional house style, not a grammar error.
-    // Keep every other spelling, grammar, and spacing rule at its default.
-    lintConfig: { UseTitleCase: false },
-    initialWords: [...DOCBLOCKS_PROOFING_WORDS, ...(dictionary?.read() ?? [])],
-    onDictionaryWord: dictionary ? (word) => dictionary.append(word) : undefined,
+  // The engine is released after a stretch without proofing and built again
+  // on the next call, so each build reads the dictionary as it then stands.
+  return createIdleReleasingProofingProvider({
+    hasAppDictionary: dictionary != null,
+    create: () =>
+      createHarperProofingProvider({
+        wasmUrl,
+        // Sentence case is an intentional house style, not a grammar error.
+        // Keep every other spelling, grammar, and spacing rule at its default.
+        lintConfig: { UseTitleCase: false },
+        initialWords: [...DOCBLOCKS_PROOFING_WORDS, ...(dictionary?.read() ?? [])],
+        onDictionaryWord: dictionary ? (word) => dictionary.append(word) : undefined,
+      }),
   });
 }

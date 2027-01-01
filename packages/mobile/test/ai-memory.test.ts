@@ -8,6 +8,13 @@ function nativeError(code: string, message: string) {
 }
 
 describe('mobile AI memory handling', () => {
+  it('keeps native generation errors out of the message shown to the person', () => {
+    const error = aiError(new Error('FoundationModels.GenerationError code 42'));
+    assert.match(error.message, /shorter request/u);
+    assert.doesNotMatch(error.message, /FoundationModels|42/u);
+    assert.equal(error.detail, 'FoundationModels.GenerationError code 42');
+  });
+
   it('explains a reply the runtime stopped for memory, keeping its words as detail', () => {
     for (const message of [
       'The device ran low on memory, so the reply stopped early. Try again, or choose a smaller model if this keeps happening.',

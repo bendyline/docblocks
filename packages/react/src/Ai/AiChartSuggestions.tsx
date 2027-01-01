@@ -15,8 +15,13 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from 're
 import type { ContentContainer } from '@bendyline/squisq/storage';
 import type { MarkdownSourceEdit } from '@bendyline/squisq/markdown';
 import { normalizeSourceEdits } from '@bendyline/squisq-editor-react';
-import type { ChatApi } from './chat-once.js';
-import { chartAnchor, compileChart, pinSectionEdit, type CompiledChart } from './chart-compile.js';
+import type { ChatApi } from '@bendyline/docblocks-engine/ai/chat-once';
+import {
+  chartAnchor,
+  compileChart,
+  pinSectionEdit,
+  type CompiledChart,
+} from '@bendyline/docblocks-engine/ai/chart-compile';
 import {
   chartCandidates,
   chartMenu,
@@ -25,9 +30,18 @@ import {
   fallbackCharts,
   planCharts,
   type PlannedChart,
-} from './chart-plan.js';
-import { findDataSources, loadFileSource, type DataSource } from './chart-sources.js';
-import { documentTitle, planInsertions, type PendingInsertion } from './illustrate-passages.js';
+} from '@bendyline/docblocks-engine/ai/chart-plan';
+import {
+  findDataSources,
+  loadFileSource,
+  type DataSource,
+} from '@bendyline/docblocks-engine/ai/chart-sources';
+import {
+  documentTitle,
+  planInsertions,
+  type PendingInsertion,
+} from '@bendyline/docblocks-engine/ai/illustrate-passages';
+import { squisqSourceEditing } from './source-editing.js';
 
 /** Charts each source's menu offers. */
 const MENU_SIZE = 8;
@@ -246,7 +260,7 @@ export function AiChartSuggestions({
       setError('The data these charts were drawn from has changed. Suggest charts again.');
       return;
     }
-    const plan = planInsertions(source, pending);
+    const plan = planInsertions(source, pending, squisqSourceEditing);
     const edits = normalizeSourceEdits(source, [...pins, ...plan.edits]);
     if (!edits || edits.length === 0 || !applySourceEdits(edits, { baseSource: source })) {
       setError('Switch to Write or Source view, in the Document layout, to insert charts.');

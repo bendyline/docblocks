@@ -212,6 +212,29 @@ describe('QuickJot', () => {
     expect(field().value).to.equal('');
   });
 
+  it('discards the jot, files and all, from an X in the box once it has text', async () => {
+    await render(actions());
+    const discard = () => button('Discard jot');
+    const clearable = () =>
+      container
+        .querySelector('.db-quick-jot-field')!
+        .classList.contains('db-quick-jot-field--clearable');
+    expect(discard()).to.equal(null);
+    await act(async () => field().dispatchEvent(pasteEvent({}, [png()])));
+    // Files alone keep their own remove buttons; the X is for the text.
+    expect(discard()).to.equal(null);
+    await act(async () => typeInto(field(), 'Venue ideas'));
+    expect(clearable()).to.equal(true);
+    await act(async () => discard()!.click());
+    expect(field().value).to.equal('');
+    expect(chips()).to.deep.equal([]);
+    expect(discard()).to.equal(null);
+    expect(clearable()).to.equal(false);
+    expect(document.activeElement).to.equal(field());
+    // The old notice under the box is gone with it.
+    expect(container.textContent).to.not.include('Draft saved');
+  });
+
   it('makes a document with Cmd or Ctrl+Enter, and Enter alone starts a new line', async () => {
     await render(actions());
     await act(async () => typeInto(field(), 'Line one'));

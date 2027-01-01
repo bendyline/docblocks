@@ -498,6 +498,10 @@ describe('imageGraphicsDriverBlock', () => {
     expect(imageGraphicsDriverBlock('win32', 'x64', {}, () => true)).to.equal(null);
     expect(imageGraphicsDriverBlock('darwin', 'arm64', {}, () => false)).to.equal(null);
     expect(imageGraphicsDriverBlock('win32', 'arm64', {}, () => false)).to.equal(null);
+    // Linux bundles its Vulkan loader and falls back to the processor, so no
+    // missing system library may ever block it.
+    expect(imageGraphicsDriverBlock('linux', 'x64', {}, () => false)).to.equal(null);
+    expect(imageGraphicsDriverBlock('linux', 'arm64', {}, () => false)).to.equal(null);
     expect(imageGraphicsDriverBlock('win32', 'x64', {}, () => false)).to.include({
       reason: 'graphics-driver',
     });

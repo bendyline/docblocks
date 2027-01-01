@@ -30,7 +30,7 @@ import {
   signatureMatches,
   type DataSource,
   type PlannedChart,
-} from '@bendyline/docblocks-react/ai';
+} from '@bendyline/docblocks-engine/ai';
 import type { BenchCaseInfo, BenchJudgeSpec } from '../contract.js';
 import { caseId, fixturePath, readFixture, readFixtureJson } from '../fixtures.js';
 import { check, observeChat, shareCheck, type BenchTask, type TaskCaseResult } from './types.js';

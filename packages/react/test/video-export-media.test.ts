@@ -122,6 +122,9 @@ describe('Video export media', () => {
           createElement(ExportToolbarControls, {
             selectedFile: '/draft.md',
             mediaProvider,
+            // Node has no WebCodecs, and the export checks for an encoder it can
+            // run before it reads any media. The core is never loaded here.
+            ffmpegWasm: { coreURL: '/ffmpeg-core/ffmpeg-core.js' },
           }),
         ),
       );

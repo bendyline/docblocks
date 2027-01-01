@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import {
   evaluateAudit,
   normalizeAuditReport,
+  npmAuditFailure,
   parseExceptions,
 } from '../../../scripts/check-dependency-audit.js';
 
@@ -86,6 +87,20 @@ describe('dependency audit policy', () => {
     const evaluation = evaluateAudit(noFindings, { 'GHSA-AAAA-BBBB-CCCC': 'Waiting on a fix.' });
     expect(evaluation.failures).to.deep.equal([]);
     expect(evaluation.notices.join('\n')).to.include('can be deleted');
+  });
+
+  it('recognizes npm registry failures as errors, not reports', () => {
+    const failure = {
+      message:
+        'request to https://registry.npmjs.org/-/npm/v1/security/advisories/bulk failed, reason: ',
+      error: { summary: '', detail: '' },
+    };
+    expect(npmAuditFailure(failure)).to.equal(
+      'request to https://registry.npmjs.org/-/npm/v1/security/advisories/bulk failed, reason:',
+    );
+    expect(npmAuditFailure({ error: { summary: '', detail: '' } })).to.include('without a message');
+    expect(npmAuditFailure(auditReport('high'))).to.equal(undefined);
+    expect(npmAuditFailure(noFindings)).to.equal(undefined);
   });
 
   it('requires every exception to give a reason', () => {

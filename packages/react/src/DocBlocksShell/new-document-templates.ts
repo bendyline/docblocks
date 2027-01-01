@@ -12,7 +12,12 @@
  * where the automatic choice would not pick the best slide.
  */
 
-import type { FileSystemProvider } from '@bendyline/docblocks/filesystem';
+import {
+  isMarkdownFileName,
+  parseWorkspacePath,
+  type FileSystemProvider,
+} from '@bendyline/docblocks/filesystem';
+import { titleFieldName } from '../FileExplorer/file-names.js';
 import { newFileName, type NewFileFormat } from '../FileExplorer/new-file-formats.js';
 import { resolveOutsideInLayout } from './outside-in-contract.js';
 import { providerEntryExists } from './provider-io.js';
@@ -42,6 +47,8 @@ export interface NewDocumentTemplate {
    * templates are not.
    */
   spreadsheet: boolean;
+  /** Ready to use under its own title, without the initial rename prompt. */
+  example?: boolean;
 }
 
 const lines = (...text: string[]): string => `${text.join('\n')}\n`;
@@ -329,9 +336,39 @@ export const NEW_FILE_FORMAT_CHOICES: ReadonlyArray<{
 const MAX_NAME_ATTEMPTS = 100;
 
 /**
+ * The first free path under `prefix` (a folder path ending in `/`) for a
+ * document called `name`: `name`, then `name (2)`, and so on, each made a
+ * file name by `fileNameFor`. A rendered format also needs its hidden
+ * companion folder to be free. `own`, a document's current path, counts as
+ * free: that document is the one taking the name.
+ */
+async function firstFreePath(
+  provider: FileSystemProvider,
+  prefix: string,
+  name: string,
+  fileNameFor: (stem: string) => string | null,
+  own?: string,
+): Promise<{ path: string; stem: string }> {
+  for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
+    const stem = attempt === 1 ? name : `${name} (${attempt})`;
+    const fileName = fileNameFor(stem);
+    if (!fileName) break;
+    const path = `${prefix}${fileName}`;
+    if (own !== undefined && parseWorkspacePath(path) === parseWorkspacePath(own)) {
+      return { path, stem };
+    }
+    if (await providerEntryExists(provider, path)) continue;
+    const companion = isMarkdownFileName(path) ? null : resolveOutsideInLayout(path);
+    if (companion && (await providerEntryExists(provider, companion.companionDirectory))) continue;
+    return { path, stem };
+  }
+  throw new Error(`Too many documents are already named like “${name}”.`);
+}
+
+/**
  * The first free path for a new document called `name` in `folder` (`''`
  * for the workspace root): `Untitled.md`, then `Untitled (2).md`, and so
- * on. A rendered format also needs its hidden companion folder to be free.
+ * on.
  */
 export async function firstFreeDocumentPath(
   provider: FileSystemProvider,
@@ -340,15 +377,22 @@ export async function firstFreeDocumentPath(
   format: NewFileFormat,
 ): Promise<{ path: string; stem: string }> {
   const prefix = folder ? `/${folder.replace(/^\/+|\/+$/g, '')}/` : '/';
-  for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
-    const stem = attempt === 1 ? name : `${name} (${attempt})`;
-    const fileName = newFileName(stem, format);
-    if (!fileName) break;
-    const path = `${prefix}${fileName}`;
-    if (await providerEntryExists(provider, path)) continue;
-    const companion = format === 'markdown' ? null : resolveOutsideInLayout(path);
-    if (companion && (await providerEntryExists(provider, companion.companionDirectory))) continue;
-    return { path, stem };
-  }
-  throw new Error(`Too many documents are already named like “${name}”.`);
+  return firstFreePath(provider, prefix, name, (stem) => newFileName(stem, format));
+}
+
+/**
+ * Where the document at `path` goes to be called `name`: beside itself, its
+ * extension kept, numbered past any other document already called that.
+ * Its own path when it already has the name.
+ */
+export async function firstFreeRenamePath(
+  provider: FileSystemProvider,
+  path: string,
+  name: string,
+): Promise<{ path: string; stem: string }> {
+  const slash = path.lastIndexOf('/');
+  const prefix = path.slice(0, slash + 1);
+  const fileName = path.slice(slash + 1);
+  const extension = fileName.slice(titleFieldName(fileName).length);
+  return firstFreePath(provider, prefix, name, (stem) => `${stem}${extension}`, path);
 }

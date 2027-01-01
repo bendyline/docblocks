@@ -7,9 +7,12 @@ import type {
   DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
 
-import { readStudyAidProvenance, studySourceDigest } from '../src/Ai/study-aids.js';
-import { generateStudyAid, type StudyStage } from '../src/Ai/study-pipeline.js';
-import { studyBudget } from '../src/Ai/study-sections.js';
+import {
+  readStudyAidProvenance,
+  studySourceDigest,
+} from '@bendyline/docblocks-engine/ai/study-aids';
+import { generateStudyAid, type StudyStage } from '@bendyline/docblocks-engine/ai/study-pipeline';
+import { studyBudget } from '@bendyline/docblocks-engine/ai/study-sections';
 
 const DOCUMENT = [
   '# Plants',

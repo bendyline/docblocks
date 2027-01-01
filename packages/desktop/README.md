@@ -23,8 +23,10 @@ renderer/   Vite + React app — mounts <DocBlocksShell>; runs in a browser cont
 
 Key main-process modules:
 
-- `ipc-fs.ts` / `ipc-workspaces.ts` / `ipc-shell.ts` — IPC handlers behind the host API
-- `workspace-roots.ts` — whitelist enforcement: the renderer can only read/write inside folders the user has explicitly granted. **New `ipc-fs` operations must respect it.**
+- `ipc-fs-v2.ts` → `filesystem-v2-ipc-service.ts` → `node-workspace-filesystem-v2.ts` — the one storage bridge (`host.fsV2`); there is no text `fs` bridge
+- `ipc-workspaces.ts` / `ipc-shell.ts` — other IPC handlers behind the host API
+- `workspace-roots.ts` — whitelist enforcement: the renderer can only read/write inside folders the user has explicitly granted. **New filesystem operations must respect it.**
+- `diagnostics.ts` / `rotating-log.ts` — `main.log` in the OS logs folder (Help › Show Log Files); `renderer-recovery.ts` reloads a renderer that died and offers a reload for one that hangs
 - `menu.ts` / `tray.ts` — native menu and tray integration
 - `updater.ts` — auto-update via electron-updater (checks this repo's GitHub Releases)
 - `settings.ts`, `open-requests.ts`, `icloud-detect.ts` — persisted app settings, open-file handling, iCloud Drive detection
@@ -43,8 +45,10 @@ version edit.
 The text AI connector uses `connectDesktopEmbedding` from the App SDK host
 entry point. Gezel owns stored-grant adoption, consent gating, private fallback,
 model preparation, Apple model readiness, download observation, evidence
-serialization, native verification, and host-environment restoration. DocBlocks
-retains its provider-neutral `AiService`, renderer ownership, wire limits,
+serialization, native verification, and host-environment restoration. The
+state machine, renderer ownership, wire limits and IPC bridge are Gezel's app
+kit (`@bendyline/gezel-app-kit`, bundled into main and the preload); DocBlocks
+retains its error wording and model policy (`main/ai/ai-host.ts`),
 preferences, owner-only token file (`main/ai/ai-credentials.ts` explains why not the keychain), editor prompts/transactions, and MAS seal
 verification. `knowledgeContext` receives the host's prompt/message limits and
 the request's knowledge query; drafts ask for numbered citations, which
@@ -60,11 +64,15 @@ agent orchestration, MCP server or complete community catalog. `afterPack`
 checks that the full service did not return and that runtime assets remain.
 
 The desktop pins published releases exactly: `@bendyline/gezel-inference`
-`1.1.7` and `@bendyline/gezel-app-sdk` `1.2.7` at runtime, plus Gezel core
-`1.3.7` as a dev dependency that tsup bundles into main. The inference package
-brings its matching client, catalog and knowledge packages. Inference `1.1.7`
-selects native release `0.1.65`. Mobile runs the same core and App SDK, which
-its published Capacitor plugin pins exactly.
+`1.1.13` and `@bendyline/gezel-app-sdk` `1.2.14` at runtime, plus Gezel core
+`1.3.13` and the app kit `1.0.1` as dev dependencies that tsup bundles into main
+(the kit into the preload as well). The inference package brings its matching
+client, catalog and knowledge packages. Inference `1.1.13` selects native
+release `0.1.69`. The app kit names the App SDK as an exact peer, so the two
+move together; `@bendyline/docblocks-react` depends on the same kit release.
+Mobile runs the same core and App SDK, which its published Capacitor plugin
+pins exactly. Tool turns (`runTurn`, `POST /v1/turns`), which Ask uses to read
+notes and propose changes, need App SDK `1.2.9` or later.
 
 Kokoro narration uses Gezel core's `planKokoroSpeech` export
 from `@bendyline/gezel/kokoro`, which preserves word/source ranges for the
@@ -131,9 +139,15 @@ insertion or replacement; continuing and then applying is still one editor
 undo step.
 Writing also omits `reasoning_effort` so Gezel can use the selected model's
 defaults. It can take longer to produce the first visible text, but reasoning
-remains separate from the draft. Chat, review, and diagram
-requests retain `none` until those tasks have their own quality and budget
-comparisons. The connector's real-SDK tests pin both policies.
+remains separate from the draft. A review on a local engine (MLX, llama.cpp,
+Ollama, DS4) omits it too: in docbench's comparison (Qwen 3.8 27B and Gemma 4
+E4B, December 2026) thinking raised review scores by about 7 points on both
+models, and Gezel's MLX and llama.cpp engines keep a capped request's thinking
+outside its cap, so the review's 8,192 tokens stay for findings. A review on a
+remote model keeps `none`; it was not measured, and OpenAI counts reasoning
+inside the cap. Chat, diagram, chart, study, and narration requests keep `none`:
+thinking did not help them and made each 3 to 10 times slower. The connector's
+real-SDK tests pin these policies.
 
 Draft dialogs request `stream_options.include_progress` alongside usage. Gezel's
 opt-in `gezel_progress` chunks carry request-local loading, queue, prefill,
@@ -220,7 +234,7 @@ installed app, and a check that lives inside that same app could not add to
 it. Packaging is where hashes and signatures are verified. A failed check tells
 the person to reinstall DocBlocks; a source build says to restage instead.
 
-The inference pin `1.1.7` selects notarized native release `0.1.65`.
+The inference pin `1.1.13` selects native release `0.1.69`.
 Signed MAS build and runtime qualification remain separate release gates.
 See [the native release handoff](../../docs/desktop-ai-native-release.md).
 

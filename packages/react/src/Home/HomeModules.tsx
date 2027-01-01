@@ -16,6 +16,7 @@ import {
   QuickJotIcon,
   TasksIcon,
   UnfiledIcon,
+  VoiceNoteIcon,
 } from '../icons.js';
 import { loadHomeModulesCollapsed, saveHomeModulesCollapsed } from '../preferences/home-modules.js';
 
@@ -25,7 +26,8 @@ export type HomeModuleId =
   | 'ai'
   | 'dictation'
   | 'narration'
-  | 'quick-jot';
+  | 'quick-jot'
+  | 'voice-notes';
 
 export interface HomeModule {
   readonly id: HomeModuleId;
@@ -79,6 +81,12 @@ const MODULE_CARDS: Record<
     action: 'Show Quick Jot',
     icon: QuickJotIcon,
   },
+  'voice-notes': {
+    title: 'Voice notes',
+    text: 'Talk instead of typing. Each recording becomes a note in Unfiled that you can transcribe, tidy and play back from any word.',
+    action: 'Record a voice note',
+    icon: VoiceNoteIcon,
+  },
 };
 
 const MODULE_ORDER: readonly HomeModuleId[] = [
@@ -89,6 +97,7 @@ const MODULE_ORDER: readonly HomeModuleId[] = [
   'dictation',
   'narration',
   'quick-jot',
+  'voice-notes',
 ];
 
 export function HomeModules({ modules }: { modules: readonly HomeModule[] }) {

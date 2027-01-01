@@ -9,7 +9,7 @@ import type {
   DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
 import { NarrationRewriteAction } from '../src/Speech/NarrationRewriteAction.js';
-import { narrationRewriteRequest } from '../src/Speech/narration-text.js';
+import { narrationRewriteRequest } from '@bendyline/docblocks-engine/ai/narration-text';
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 

@@ -14,6 +14,7 @@ import {
 } from '../src/components/NewDocumentGallery.js';
 import {
   firstFreeDocumentPath,
+  firstFreeRenamePath,
   NEW_DOCUMENT_TEMPLATES,
   newDocumentMarkdown,
   templatesForFormat,
@@ -226,6 +227,33 @@ describe('firstFreeDocumentPath', () => {
     // A Markdown document of the same name is a different file.
     expect((await firstFreeDocumentPath(provider, '', 'Report', 'markdown')).path).to.equal(
       '/Report.md',
+    );
+  });
+
+  it('finds a rename beside the document, keeping its extension', async () => {
+    const write = (name: string) =>
+      provider.v2.writeFile(parseWorkspacePath(name), new TextEncoder().encode('# x\n'), {
+        mode: 'create',
+        createParents: true,
+      });
+    await write('Notes/Untitled.md');
+    await write('Notes/Trip notes.md');
+    // Its own path counts as free: it is the document taking the name.
+    expect(await firstFreeRenamePath(provider, '/Notes/Untitled.md', 'Untitled')).to.deep.equal({
+      path: '/Notes/Untitled.md',
+      stem: 'Untitled',
+    });
+    expect((await firstFreeRenamePath(provider, '/Notes/Untitled.md', 'Trip notes')).path).to.equal(
+      '/Notes/Trip notes (2).md',
+    );
+    await write('Notes/Trip notes (2).md');
+    // Already numbered past the other one: it keeps its name.
+    expect(
+      (await firstFreeRenamePath(provider, '/Notes/Trip notes (2).md', 'Trip notes')).path,
+    ).to.equal('/Notes/Trip notes (2).md');
+    await createNewOutsideInDocument(provider, '/Report.docx');
+    expect((await firstFreeRenamePath(provider, '/Report.docx', 'Q3 report')).path).to.equal(
+      '/Q3 report.docx',
     );
   });
 

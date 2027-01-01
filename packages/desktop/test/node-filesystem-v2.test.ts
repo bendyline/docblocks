@@ -333,6 +333,8 @@ describe('NodeWorkspaceFileSystemV2 native boundary', () => {
     roots.register(id, rootPath);
     const hashed: string[] = [];
     const provider = new NodeWorkspaceFileSystemV2(id, 'Digest reuse', rootPath, roots, {
+      // Every listing happens well after the writes, so their digests settle.
+      now: () => Date.now() + 60_000,
       openReadableFile: async (absolutePath) => {
         const handle = await fs.open(absolutePath, 'r');
         return {
@@ -358,10 +360,62 @@ describe('NodeWorkspaceFileSystemV2 native boundary', () => {
       expect([...hashed].sort()).to.deep.equal(['edited.md', 'stable.md']);
 
       await fs.writeFile(path.join(rootPath, 'edited.md'), 'two');
+      // A write this soon can keep the old timestamps (see the next test);
+      // give the edit a modified time of its own.
+      const edited = new Date('2021-03-04T05:06:07.000Z');
+      await fs.utimes(path.join(rootPath, 'edited.md'), edited, edited);
       const second = await provider.readDirectory(root);
       expect([...hashed].sort()).to.deep.equal(['edited.md', 'edited.md', 'stable.md']);
       expect(versionOf(second, 'stable.md')).to.equal(versionOf(first, 'stable.md'));
       expect(versionOf(second, 'edited.md')).not.to.equal(versionOf(first, 'edited.md'));
+    } finally {
+      await provider.dispose();
+      roots.unregister(id);
+      await fs.rm(rootPath, { recursive: true, force: true });
+    }
+  });
+
+  it('rehashes a file until its times are a second old', async () => {
+    // Windows stamps writes from a clock that trails the real one, so a
+    // same-size write just after a hash can leave size, mtime and ctime as
+    // they were. A digest taken that soon is not one to trust.
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'docblocks-node-v2-settle-'));
+    const id = `node-v2-settle-${++providerSequence}`;
+    await fs.writeFile(path.join(rootPath, 'note.md'), 'one');
+    const written = await fs.stat(path.join(rootPath, 'note.md'), { bigint: true });
+    const writtenMs = Number(
+      (written.ctimeNs > written.mtimeNs ? written.ctimeNs : written.mtimeNs) / 1_000_000n,
+    );
+    roots.register(id, rootPath);
+    let clock = writtenMs + 10;
+    let hashes = 0;
+    const provider = new NodeWorkspaceFileSystemV2(id, 'Settling', rootPath, roots, {
+      now: () => clock,
+      openReadableFile: async (absolutePath) => {
+        const handle = await fs.open(absolutePath, 'r');
+        return {
+          stat: () => handle.stat({ bigint: true }),
+          readFile: () => handle.readFile(),
+          hashFile: async () => {
+            hashes += 1;
+            const data = await handle.readFile();
+            return { digest: createHash('sha256').update(data).digest('hex'), byteLength: 3 };
+          },
+          close: () => handle.close(),
+        };
+      },
+    });
+    try {
+      await provider.initialize();
+      const note = parseWorkspacePath('/note.md');
+      await provider.stat(note);
+      await provider.stat(note);
+      expect(hashes, 'still settling: hashed each time').to.equal(2);
+
+      clock = writtenMs + 1_500;
+      await provider.stat(note);
+      await provider.stat(note);
+      expect(hashes, 'settled: hashed once more, then remembered').to.equal(3);
     } finally {
       await provider.dispose();
       roots.unregister(id);

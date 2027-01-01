@@ -19,7 +19,7 @@ import { parseAiChatRequest } from '@bendyline/docblocks/host';
 import { markdownToDoc } from '@bendyline/squisq/doc';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { studySectionsOf, type GeneratedStudyCard } from '@bendyline/squisq/study';
-import { generateStudyCards, studyModelLimits } from '../src/Study/study-ai.js';
+import { generateStudyCards, studyModelLimits } from '@bendyline/docblocks-engine/ai/study-ai';
 import { createStudyAssistant } from '../src/Study/study-assistant.js';
 
 const DOC = [

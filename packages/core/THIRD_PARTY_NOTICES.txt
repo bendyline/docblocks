@@ -6,7 +6,7 @@ Run `npm run generate:notices` from the repository root.
 Resolved runtime and optional dependency closure declared by packages/core/package.json.
 
 Inventory source: package-lock.json.
-Components: 113.
+Components: 109.
 
 This notice is included in the published npm tarball. Transitive packages installed by npm also retain their package-local license files.
 
@@ -14,11 +14,11 @@ This notice is included in the published npm tarball. Transitive packages instal
 
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
-| @bendyline/squisq | 2.14.7 | MIT | https://github.com/bendyline/squisq |
-| @bendyline/squisq-graph | 2.13.1 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/gezel-app-kit | 1.0.1 | MIT | https://github.com/bendyline/gezel |
+| @bendyline/squisq | 2.15.5 | MIT | https://github.com/bendyline/squisq |
+| @bendyline/squisq-graph | 2.13.3 | MIT | https://github.com/bendyline/squisq |
 | @types/debug | 4.1.12 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
-| @types/hast | 3.0.4 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
-| @types/katex | 0.16.8 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| @types/hast | 3.0.5 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/mdast | 4.0.4 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/ms | 2.1.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/unist | 2.0.11 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
@@ -30,28 +30,26 @@ This notice is included in the published npm tarball. Transitive packages instal
 | character-entities-legacy | 3.0.0 | MIT | https://github.com/wooorm/character-entities-legacy |
 | character-reference-invalid | 2.0.1 | MIT | https://github.com/wooorm/character-reference-invalid |
 | comma-separated-tokens | 2.0.3 | MIT | https://github.com/wooorm/comma-separated-tokens |
-| commander | 8.3.0 | MIT | https://github.com/tj/commander.js |
 | debug | 4.4.3 | MIT | https://github.com/debug-js/debug |
 | decode-named-character-reference | 1.3.0 | MIT | https://github.com/wooorm/decode-named-character-reference |
 | dequal | 2.0.3 | MIT | https://github.com/lukeed/dequal |
 | devlop | 1.1.0 | MIT | https://github.com/wooorm/devlop |
-| entities | 6.0.1 | BSD-2-Clause | https://github.com/fb55/entities |
+| entities | 9.0.0 | BSD-2-Clause | https://github.com/fb55/entities |
 | escape-string-regexp | 5.0.0 | MIT | https://github.com/sindresorhus/escape-string-regexp |
 | extend | 3.0.2 | MIT | https://github.com/justmoon/node-extend |
 | fault | 2.0.1 | MIT | https://github.com/wooorm/fault |
 | format | 0.2.2 | MIT | https://github.com/samsonjs/format |
 | genson-js | 0.0.8 | Apache-2.0 | git+ssh://git@github.com/aspecto-io/genson-js |
-| hast-util-from-html | 2.0.3 | MIT | https://github.com/syntax-tree/hast-util-from-html |
-| hast-util-from-parse5 | 8.0.3 | MIT | https://github.com/syntax-tree/hast-util-from-parse5 |
+| hast-util-from-html | 2.1.0 | MIT | https://github.com/syntax-tree/hast-util-from-html |
+| hast-util-from-parse5 | 8.0.4 | MIT | https://github.com/syntax-tree/hast-util-from-parse5 |
 | hast-util-parse-selector | 4.0.0 | MIT | https://github.com/syntax-tree/hast-util-parse-selector |
-| hastscript | 9.0.1 | MIT | https://github.com/syntax-tree/hastscript |
+| hastscript | 9.0.3 | MIT | https://github.com/syntax-tree/hastscript |
 | immediate | 3.0.6 | MIT | https://github.com/calvinmetcalf/immediate |
 | is-alphabetical | 2.0.1 | MIT | https://github.com/wooorm/is-alphabetical |
 | is-alphanumerical | 2.0.1 | MIT | https://github.com/wooorm/is-alphanumerical |
 | is-decimal | 2.0.1 | MIT | https://github.com/wooorm/is-decimal |
 | is-hexadecimal | 2.0.1 | MIT | https://github.com/wooorm/is-hexadecimal |
 | is-plain-obj | 4.1.0 | MIT | https://github.com/sindresorhus/is-plain-obj |
-| katex | 0.16.47 | MIT | https://github.com/KaTeX/KaTeX |
 | lie | 3.1.1 | MIT | https://github.com/calvinmetcalf/lie |
 | localforage | 1.10.0 | Apache-2.0 | https://github.com/localForage/localForage |
 | longest-streak | 3.1.0 | MIT | https://github.com/wooorm/longest-streak |
@@ -81,7 +79,6 @@ This notice is included in the published npm tarball. Transitive packages instal
 | micromark-extension-gfm-table | 2.1.1 | MIT | https://github.com/micromark/micromark-extension-gfm-table |
 | micromark-extension-gfm-tagfilter | 2.0.0 | MIT | https://github.com/micromark/micromark-extension-gfm-tagfilter |
 | micromark-extension-gfm-task-list-item | 2.1.0 | MIT | https://github.com/micromark/micromark-extension-gfm-task-list-item |
-| micromark-extension-math | 3.1.0 | MIT | https://github.com/micromark/micromark-extension-math |
 | micromark-factory-destination | 2.0.1 | MIT | https://github.com/micromark/micromark/tree/main/packages/micromark-factory-destination |
 | micromark-factory-label | 2.0.1 | MIT | https://github.com/micromark/micromark/tree/main/packages/micromark-factory-label |
 | micromark-factory-space | 2.0.1 | MIT | https://github.com/micromark/micromark/tree/main/packages/micromark-factory-space |
@@ -104,12 +101,11 @@ This notice is included in the published npm tarball. Transitive packages instal
 | ms | 2.1.3 | MIT | https://github.com/vercel/ms |
 | ngeohash | 0.6.4 | MIT | https://github.com/sunng87/node-geohash |
 | parse-entities | 4.0.2 | MIT | https://github.com/wooorm/parse-entities |
-| parse5 | 7.3.0 | MIT | https://github.com/inikulin/parse5 |
-| property-information | 7.1.0 | MIT | https://github.com/wooorm/property-information |
+| parse5 | 8.1.1 | MIT | https://github.com/inikulin/parse5 |
+| property-information | 7.2.0 | MIT | https://github.com/wooorm/property-information |
 | remark-directive | 3.0.1 | MIT | https://github.com/remarkjs/remark-directive |
 | remark-frontmatter | 5.0.0 | MIT | https://github.com/remarkjs/remark-frontmatter |
 | remark-gfm | 4.0.1 | MIT | https://github.com/remarkjs/remark-gfm |
-| remark-math | 6.0.0 | MIT | https://github.com/remarkjs/remark-math/tree/main/packages/remark-math |
 | remark-parse | 11.0.0 | MIT | https://github.com/remarkjs/remark/tree/main/packages/remark-parse |
 | remark-stringify | 11.0.0 | MIT | https://github.com/remarkjs/remark/tree/main/packages/remark-stringify |
 | space-separated-tokens | 2.0.2 | MIT | https://github.com/wooorm/space-separated-tokens |
@@ -122,10 +118,10 @@ This notice is included in the published npm tarball. Transitive packages instal
 | unist-util-visit | 5.1.0 | MIT | https://github.com/syntax-tree/unist-util-visit |
 | unist-util-visit-parents | 6.0.2 | MIT | https://github.com/syntax-tree/unist-util-visit-parents |
 | vfile | 6.0.3 | MIT | https://github.com/vfile/vfile |
-| vfile-location | 5.0.3 | MIT | https://github.com/vfile/vfile-location |
+| vfile-location | 5.0.4 | MIT | https://github.com/vfile/vfile-location |
 | vfile-message | 4.0.3 | MIT | https://github.com/vfile/vfile-message |
 | web-namespaces | 2.0.1 | MIT | https://github.com/wooorm/web-namespaces |
-| zod | 3.25.76 | MIT | https://github.com/colinhacks/zod |
+| zod | 4.6.7 | MIT | https://github.com/colinhacks/zod |
 | zwitch | 2.0.4 | MIT | https://github.com/wooorm/zwitch |
 
 ## License and notice texts
@@ -133,7 +129,33 @@ This notice is included in the published npm tarball. Transitive packages instal
 Package-local license, copying, and notice files are reproduced below. Where a published package omits its repository license, the reviewed aggregate or README identified in `Source files` supplies the retained material.
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1, @bendyline/squisq@2.14.7
+Components: @bendyline/gezel-app-kit@1.0.1
+Source files: node_modules/@bendyline/gezel-app-kit/LICENSE
+==============================================================================
+MIT License
+
+Copyright (c) 2026 Bendyline
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+Components: @bendyline/squisq-graph@2.13.3, @bendyline/squisq@2.15.5
 Source files: node_modules/@bendyline/squisq-graph/LICENSE, node_modules/@bendyline/squisq/LICENSE
 ==============================================================================
 MIT License
@@ -159,7 +181,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.3
 Source files: node_modules/@bendyline/squisq-graph/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq-graph
@@ -177,7 +199,7 @@ This package has no third-party runtime dependencies. The layout engine and its
 worker entry are Squisq-authored (MIT).
 
 ==============================================================================
-Components: @bendyline/squisq-graph@2.13.1
+Components: @bendyline/squisq-graph@2.13.3
 Source files: node_modules/@bendyline/squisq-graph/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq-graph
@@ -189,7 +211,7 @@ repository license, the pinned upstream copy is vendored and identified below.
 COMPONENTS
 
 ==============================================================================
-Components: @bendyline/squisq@2.14.7
+Components: @bendyline/squisq@2.15.5
 Source files: node_modules/@bendyline/squisq/NOTICE.md
 ==============================================================================
 # Third-Party Notices for @bendyline/squisq
@@ -203,13 +225,13 @@ Third-party components remain under their respective license terms.
 | Package                                   | Version | License                       | Repository                                                             |
 | ----------------------------------------- | ------- | ----------------------------- | ---------------------------------------------------------------------- |
 | genson-js                                 | 0.0.8   | Apache-2.0                    | https://github.com/aspecto-io/genson-js                                |
-| hast-util-from-html                       | 2.0.3   | MIT                           | https://github.com/syntax-tree/hast-util-from-html                     |
+| hast-util-from-html                       | 2.1.0   | MIT                           | https://github.com/syntax-tree/hast-util-from-html                     |
 | localforage                               | 1.10.0  | Apache-2.0                    | https://github.com/localForage/localForage                             |
+| mdast-util-math                           | 3.0.0   | MIT                           | https://github.com/syntax-tree/mdast-util-math                         |
 | ngeohash                                  | 0.6.4   | MIT                           | https://github.com/sunng87/node-geohash                                |
 | remark-directive                          | 3.0.1   | MIT                           | https://github.com/remarkjs/remark-directive                           |
 | remark-frontmatter                        | 5.0.0   | MIT                           | https://github.com/remarkjs/remark-frontmatter                         |
 | remark-gfm                                | 4.0.1   | MIT                           | https://github.com/remarkjs/remark-gfm                                 |
-| remark-math                               | 6.0.0   | MIT                           | https://github.com/remarkjs/remark-math                                |
 | remark-parse                              | 11.0.0  | MIT                           | https://github.com/remarkjs/remark/tree/main/packages/remark-parse     |
 | remark-stringify                          | 11.0.0  | MIT                           | https://github.com/remarkjs/remark/tree/main/packages/remark-stringify |
 | unified                                   | 11.0.5  | MIT                           | https://unifiedjs.com                                                  |
@@ -220,7 +242,7 @@ third-party license texts for bundled code and data are shipped in
 THIRD_PARTY_LICENSES.txt.
 
 ==============================================================================
-Components: @bendyline/squisq@2.14.7
+Components: @bendyline/squisq@2.15.5
 Source files: node_modules/@bendyline/squisq/THIRD_PARTY_LICENSES.txt
 ==============================================================================
 THIRD-PARTY LICENSES FOR @bendyline/squisq
@@ -231,6 +253,9 @@ repository license, the pinned upstream copy is vendored and identified below.
 
 COMPONENTS
 - @fortawesome/fontawesome-free@7.3.1 ((CC-BY-4.0 AND OFL-1.1 AND MIT)); files: LICENSE.txt
+- micromark-extension-math@3.1.0 (MIT); files: license
+- micromark-factory-space@2.0.1 (MIT); files: license
+- micromark-util-character@2.1.1 (MIT); files: license
 
 ==============================================================================
 @fortawesome/fontawesome-free@7.3.1 - LICENSE.txt
@@ -402,8 +427,86 @@ Awesome, nor vice versa. **Please do not use brand logos for any purpose except
 to represent the company, product, or service to which they refer.**
 
 ==============================================================================
-Components: @types/debug@4.1.12, @types/hast@3.0.4, @types/katex@0.16.8, @types/mdast@4.0.4, @types/ms@2.1.0, @types/unist@2.0.11, @types/unist@3.0.3
-Source files: node_modules/@types/debug/LICENSE, node_modules/@types/hast/LICENSE, node_modules/@types/katex/LICENSE, node_modules/@types/mdast/LICENSE, node_modules/@types/ms/LICENSE, node_modules/@types/unist/LICENSE, node_modules/parse-entities/node_modules/@types/unist/LICENSE
+micromark-extension-math@3.1.0 - license
+==============================================================================
+(The MIT License)
+
+Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+micromark-factory-space@2.0.1 - license
+==============================================================================
+(The MIT License)
+
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+micromark-util-character@2.1.1 - license
+==============================================================================
+(The MIT License)
+
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+Components: @types/debug@4.1.12, @types/hast@3.0.5, @types/mdast@4.0.4, @types/ms@2.1.0, @types/unist@2.0.11, @types/unist@3.0.3
+Source files: node_modules/@types/debug/LICENSE, node_modules/@types/hast/LICENSE, node_modules/@types/mdast/LICENSE, node_modules/@types/ms/LICENSE, node_modules/@types/unist/LICENSE, node_modules/parse-entities/node_modules/@types/unist/LICENSE
 ==============================================================================
     MIT License
 
@@ -455,8 +558,8 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: comma-separated-tokens@2.0.3, hast-util-parse-selector@4.0.0, is-alphabetical@2.0.1, is-alphanumerical@2.0.1, is-decimal@2.0.1, is-hexadecimal@2.0.1, space-separated-tokens@2.0.2, unist-util-remove-position@5.0.0, unist-util-stringify-position@4.0.0, unist-util-visit-parents@6.0.2, vfile-location@5.0.3, web-namespaces@2.0.1, zwitch@2.0.4
-Source files: node_modules/comma-separated-tokens/license, node_modules/hast-util-parse-selector/license, node_modules/is-alphabetical/license, node_modules/is-alphanumerical/license, node_modules/is-decimal/license, node_modules/is-hexadecimal/license, node_modules/space-separated-tokens/license, node_modules/unist-util-remove-position/license, node_modules/unist-util-stringify-position/license, node_modules/unist-util-visit-parents/license, node_modules/vfile-location/license, node_modules/web-namespaces/license, node_modules/zwitch/license
+Components: comma-separated-tokens@2.0.3, hast-util-parse-selector@4.0.0, is-alphabetical@2.0.1, is-alphanumerical@2.0.1, is-decimal@2.0.1, is-hexadecimal@2.0.1, space-separated-tokens@2.0.2, unist-util-remove-position@5.0.0, unist-util-stringify-position@4.0.0, unist-util-visit-parents@6.0.2, web-namespaces@2.0.1, zwitch@2.0.4
+Source files: node_modules/comma-separated-tokens/license, node_modules/hast-util-parse-selector/license, node_modules/is-alphabetical/license, node_modules/is-alphanumerical/license, node_modules/is-decimal/license, node_modules/is-hexadecimal/license, node_modules/space-separated-tokens/license, node_modules/unist-util-remove-position/license, node_modules/unist-util-stringify-position/license, node_modules/unist-util-visit-parents/license, node_modules/web-namespaces/license, node_modules/zwitch/license
 ==============================================================================
 (The MIT License)
 
@@ -506,8 +609,8 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: decode-named-character-reference@1.3.0, hast-util-from-parse5@8.0.3, hastscript@9.0.1, markdown-table@3.0.4, mdast-util-directive@3.1.0, mdast-util-find-and-replace@3.0.2, mdast-util-from-markdown@2.0.3, mdast-util-gfm-footnote@2.1.0, mdast-util-gfm@3.1.0, mdast-util-to-markdown@2.1.2, micromark-core-commonmark@2.0.3, micromark-extension-gfm-table@2.1.1, micromark-factory-destination@2.0.1, micromark-factory-label@2.0.1, micromark-factory-space@2.0.1, micromark-factory-title@2.0.1, micromark-factory-whitespace@2.0.1, micromark-util-character@2.1.1, micromark-util-chunked@2.0.1, micromark-util-classify-character@2.0.1, micromark-util-combine-extensions@2.0.1, micromark-util-decode-numeric-character-reference@2.0.2, micromark-util-decode-string@2.0.1, micromark-util-encode@2.0.1, micromark-util-html-tag-name@2.0.1, micromark-util-normalize-identifier@2.0.1, micromark-util-resolve-all@2.0.1, micromark-util-sanitize-uri@2.0.1, micromark-util-subtokenize@2.1.0, micromark-util-symbol@2.0.1, micromark-util-types@2.0.2, micromark@4.0.2, remark-directive@3.0.1, remark-gfm@4.0.1, vfile-message@4.0.3
-Source files: node_modules/decode-named-character-reference/license, node_modules/hast-util-from-parse5/license, node_modules/hastscript/license, node_modules/markdown-table/license, node_modules/mdast-util-directive/license, node_modules/mdast-util-find-and-replace/license, node_modules/mdast-util-from-markdown/license, node_modules/mdast-util-gfm-footnote/license, node_modules/mdast-util-gfm/license, node_modules/mdast-util-to-markdown/license, node_modules/micromark-core-commonmark/license, node_modules/micromark-extension-gfm-table/license, node_modules/micromark-factory-destination/license, node_modules/micromark-factory-label/license, node_modules/micromark-factory-space/license, node_modules/micromark-factory-title/license, node_modules/micromark-factory-whitespace/license, node_modules/micromark-util-character/license, node_modules/micromark-util-chunked/license, node_modules/micromark-util-classify-character/license, node_modules/micromark-util-combine-extensions/license, node_modules/micromark-util-decode-numeric-character-reference/license, node_modules/micromark-util-decode-string/license, node_modules/micromark-util-encode/license, node_modules/micromark-util-html-tag-name/license, node_modules/micromark-util-normalize-identifier/license, node_modules/micromark-util-resolve-all/license, node_modules/micromark-util-sanitize-uri/license, node_modules/micromark-util-subtokenize/license, node_modules/micromark-util-symbol/license, node_modules/micromark-util-types/license, node_modules/micromark/license, node_modules/remark-directive/license, node_modules/remark-gfm/license, node_modules/vfile-message/license
+Components: decode-named-character-reference@1.3.0, hast-util-from-html@2.1.0, hast-util-from-parse5@8.0.4, hastscript@9.0.3, markdown-table@3.0.4, mdast-util-directive@3.1.0, mdast-util-find-and-replace@3.0.2, mdast-util-from-markdown@2.0.3, mdast-util-gfm-footnote@2.1.0, mdast-util-gfm@3.1.0, mdast-util-to-markdown@2.1.2, micromark-core-commonmark@2.0.3, micromark-extension-gfm-table@2.1.1, micromark-factory-destination@2.0.1, micromark-factory-label@2.0.1, micromark-factory-space@2.0.1, micromark-factory-title@2.0.1, micromark-factory-whitespace@2.0.1, micromark-util-character@2.1.1, micromark-util-chunked@2.0.1, micromark-util-classify-character@2.0.1, micromark-util-combine-extensions@2.0.1, micromark-util-decode-numeric-character-reference@2.0.2, micromark-util-decode-string@2.0.1, micromark-util-encode@2.0.1, micromark-util-html-tag-name@2.0.1, micromark-util-normalize-identifier@2.0.1, micromark-util-resolve-all@2.0.1, micromark-util-sanitize-uri@2.0.1, micromark-util-subtokenize@2.1.0, micromark-util-symbol@2.0.1, micromark-util-types@2.0.2, micromark@4.0.2, remark-directive@3.0.1, remark-gfm@4.0.1, vfile-location@5.0.4, vfile-message@4.0.3
+Source files: node_modules/decode-named-character-reference/license, node_modules/hast-util-from-html/license, node_modules/hast-util-from-parse5/license, node_modules/hastscript/license, node_modules/markdown-table/license, node_modules/mdast-util-directive/license, node_modules/mdast-util-find-and-replace/license, node_modules/mdast-util-from-markdown/license, node_modules/mdast-util-gfm-footnote/license, node_modules/mdast-util-gfm/license, node_modules/mdast-util-to-markdown/license, node_modules/micromark-core-commonmark/license, node_modules/micromark-extension-gfm-table/license, node_modules/micromark-factory-destination/license, node_modules/micromark-factory-label/license, node_modules/micromark-factory-space/license, node_modules/micromark-factory-title/license, node_modules/micromark-factory-whitespace/license, node_modules/micromark-util-character/license, node_modules/micromark-util-chunked/license, node_modules/micromark-util-classify-character/license, node_modules/micromark-util-combine-extensions/license, node_modules/micromark-util-decode-numeric-character-reference/license, node_modules/micromark-util-decode-string/license, node_modules/micromark-util-encode/license, node_modules/micromark-util-html-tag-name/license, node_modules/micromark-util-normalize-identifier/license, node_modules/micromark-util-resolve-all/license, node_modules/micromark-util-sanitize-uri/license, node_modules/micromark-util-subtokenize/license, node_modules/micromark-util-symbol/license, node_modules/micromark-util-types/license, node_modules/micromark/license, node_modules/remark-directive/license, node_modules/remark-gfm/license, node_modules/vfile-location/license, node_modules/vfile-message/license
 ==============================================================================
 (The MIT License)
 
@@ -586,7 +689,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: entities@6.0.1
+Components: entities@9.0.0
 Source files: node_modules/entities/LICENSE
 ==============================================================================
 Copyright (c) Felix Böhm
@@ -885,33 +988,6 @@ Source files: node_modules/genson-js/LICENSE
    limitations under the License.
 
 ==============================================================================
-Components: hast-util-from-html@2.0.3
-Source files: node_modules/hast-util-from-html/license
-==============================================================================
-(The MIT License)
-
-Copyright (c) 2022 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 Components: immediate@3.0.6
 Source files: node_modules/immediate/LICENSE.txt
 ==============================================================================
@@ -949,59 +1025,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-Components: katex@0.16.47
-Source files: node_modules/katex/LICENSE
-==============================================================================
-The MIT License (MIT)
-
-Copyright (c) 2013-2020 Khan Academy and other contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
-Components: commander@8.3.0
-Source files: node_modules/katex/node_modules/commander/LICENSE
-==============================================================================
-(The MIT License)
-
-Copyright (c) 2011 TJ Holowaychuk <tj@vision-media.ca>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 Components: lie@3.1.1
@@ -1249,8 +1272,8 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: mdast-util-frontmatter@2.0.1, mdast-util-gfm-autolink-literal@2.0.1, mdast-util-gfm-strikethrough@2.0.0, mdast-util-gfm-table@2.0.0, mdast-util-gfm-task-list-item@2.0.0, mdast-util-math@3.0.0, micromark-extension-directive@3.0.2, micromark-extension-frontmatter@2.0.0, micromark-extension-gfm-autolink-literal@2.1.0, micromark-extension-gfm-strikethrough@2.1.0, micromark-extension-gfm-tagfilter@2.0.0, micromark-extension-gfm-task-list-item@2.1.0, micromark-extension-gfm@3.0.0, micromark-extension-math@3.1.0
-Source files: node_modules/mdast-util-frontmatter/license, node_modules/mdast-util-gfm-autolink-literal/license, node_modules/mdast-util-gfm-strikethrough/license, node_modules/mdast-util-gfm-table/license, node_modules/mdast-util-gfm-task-list-item/license, node_modules/mdast-util-math/license, node_modules/micromark-extension-directive/license, node_modules/micromark-extension-frontmatter/license, node_modules/micromark-extension-gfm-autolink-literal/license, node_modules/micromark-extension-gfm-strikethrough/license, node_modules/micromark-extension-gfm-tagfilter/license, node_modules/micromark-extension-gfm-task-list-item/license, node_modules/micromark-extension-gfm/license, node_modules/micromark-extension-math/license
+Components: mdast-util-frontmatter@2.0.1, mdast-util-gfm-autolink-literal@2.0.1, mdast-util-gfm-strikethrough@2.0.0, mdast-util-gfm-table@2.0.0, mdast-util-gfm-task-list-item@2.0.0, mdast-util-math@3.0.0, micromark-extension-directive@3.0.2, micromark-extension-frontmatter@2.0.0, micromark-extension-gfm-autolink-literal@2.1.0, micromark-extension-gfm-strikethrough@2.1.0, micromark-extension-gfm-tagfilter@2.0.0, micromark-extension-gfm-task-list-item@2.1.0, micromark-extension-gfm@3.0.0
+Source files: node_modules/mdast-util-frontmatter/license, node_modules/mdast-util-gfm-autolink-literal/license, node_modules/mdast-util-gfm-strikethrough/license, node_modules/mdast-util-gfm-table/license, node_modules/mdast-util-gfm-task-list-item/license, node_modules/mdast-util-math/license, node_modules/micromark-extension-directive/license, node_modules/micromark-extension-frontmatter/license, node_modules/micromark-extension-gfm-autolink-literal/license, node_modules/micromark-extension-gfm-strikethrough/license, node_modules/micromark-extension-gfm-tagfilter/license, node_modules/micromark-extension-gfm-task-list-item/license, node_modules/micromark-extension-gfm/license
 ==============================================================================
 (The MIT License)
 
@@ -1381,7 +1404,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Components: parse-entities@4.0.2, property-information@7.1.0
+Components: parse-entities@4.0.2, property-information@7.2.0
 Source files: node_modules/parse-entities/license, node_modules/property-information/license
 ==============================================================================
 (The MIT License)
@@ -1408,7 +1431,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: parse5@7.3.0
+Components: parse5@8.1.1
 Source files: node_modules/parse5/LICENSE
 ==============================================================================
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
@@ -1457,358 +1480,6 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-Components: remark-math@6.0.0
-Source files: node_modules/remark-math/readme.md
-==============================================================================
-# remark-math
-
-[![Build][build-badge]][build]
-[![Coverage][coverage-badge]][coverage]
-[![Downloads][downloads-badge]][downloads]
-[![Size][size-badge]][size]
-[![Sponsors][sponsors-badge]][collective]
-[![Backers][backers-badge]][collective]
-[![Chat][chat-badge]][chat]
-
-**[remark][]** plugin to support math (`$C_L$`).
-
-## Contents
-
-*   [What is this?](#what-is-this)
-*   [When should I use this?](#when-should-i-use-this)
-*   [Install](#install)
-*   [Use](#use)
-*   [API](#api)
-    *   [`unified().use(remarkMath[, options])`](#unifieduseremarkmath-options)
-    *   [`Options`](#options)
-*   [Authoring](#authoring)
-*   [HTML](#html)
-*   [CSS](#css)
-*   [Syntax](#syntax)
-*   [Syntax tree](#syntax-tree)
-*   [Types](#types)
-*   [Compatibility](#compatibility)
-*   [Security](#security)
-*   [Related](#related)
-*   [Contribute](#contribute)
-*   [License](#license)
-
-## What is this?
-
-This package is a [unified][] ([remark][]) plugin to add support for math
-syntax.
-You can use this to add support for parsing and serializing this syntax
-extension.
-
-As there is no spec for math in markdown, this extension follows how code
-(fenced and text) works in Commonmark, but uses dollars (`$`).
-
-## When should I use this?
-
-This project is useful when you want to support math in markdown.
-Extending markdown with a syntax extension makes the markdown less portable.
-LaTeX equations are also quite hard.
-But this mechanism works well when you want authors, that have some LaTeX
-experience, to be able to embed rich diagrams of math in scientific text.
-
-If you *just* want to turn markdown into HTML (with maybe a few extensions such
-as math), we recommend [`micromark`][micromark] with
-[`micromark-extension-math`][micromark-extension-math] instead.
-If you don’t use plugins and want to access the syntax tree, you can use
-[`mdast-util-from-markdown`][mdast-util-from-markdown] with
-[`mdast-util-math`][mdast-util-math].
-
-This plugins adds [fields on nodes][mdast-util-to-hast-fields] so that the
-plugin responsible for turning markdown (mdast) into HTML (hast),
-[`remark-rehype`][remark-rehype], will turn text math (inline) into
-`<code class="language-math math-inline">…</code>` and flow math (block)
-into `<pre><code class="language-math math-display">…</code></pre>`.
-
-## Install
-
-This package is [ESM only][esm].
-In Node.js (version 16+), install with [npm][]:
-
-```sh
-npm install remark-math
-```
-
-In Deno with [`esm.sh`][esmsh]:
-
-```js
-import remarkMath from 'https://esm.sh/remark-math@6'
-```
-
-In browsers with [`esm.sh`][esmsh]:
-
-```html
-<script type="module">
-  import remarkMath from 'https://esm.sh/remark-math@6?bundle'
-</script>
-```
-
-## Use
-
-Say our document `example.md` contains:
-
-```markdown
-Lift($$L$$) can be determined by Lift Coefficient ($$C_L$$) like the following
-equation.
-
-$$
-L = \frac{1}{2} \rho v^2 S C_L
-$$
-```
-
-…and our module `example.js` contains:
-
-```js
-import rehypeKatex from 'rehype-katex'
-import rehypeStringify from 'rehype-stringify'
-import remarkMath from 'remark-math'
-import remarkParse from 'remark-parse'
-import remarkRehype from 'remark-rehype'
-import {read} from 'to-vfile'
-import {unified} from 'unified'
-
-const file = await unified()
-  .use(remarkParse)
-  .use(remarkMath)
-  .use(remarkRehype)
-  .use(rehypeKatex)
-  .use(rehypeStringify)
-  .process(await read('example.md'))
-
-console.log(String(file))
-```
-
-…then running `node example.js` yields:
-
-```html
-<p>Lift(<code class="language-math math-inline"><span class="katex">…</span></code>) like the following
-equation.</p>
-<pre><code class="language-math math-display"><span class="katex-display"><span class="katex">…</span></span></code></pre>
-```
-
-## API
-
-This package exports no identifiers.
-The default export is [`remarkMath`][api-remark-math].
-
-### `unified().use(remarkMath[, options])`
-
-Add support for math.
-
-###### Parameters
-
-*   `options` ([`Options`][api-options], optional)
-    — configuration
-
-###### Returns
-
-Nothing (`undefined`).
-
-### `Options`
-
-Configuration (TypeScript type).
-
-###### Fields
-
-*   `singleDollarTextMath` (`boolean`, default: `true`)
-    — whether to support text math (inline) with a single dollar.
-    Single dollars work in Pandoc and many other places, but often interfere
-    with “normal” dollars in text.
-    If you turn this off, you can still use two or more dollars for text math.
-
-## Authoring
-
-When authoring markdown with math, keep in mind that math doesn’t work in most
-places.
-Notably, GitHub currently has a really weird crappy client-side regex-based
-thing.
-But on your own (math-heavy?) site it can be great!
-
-Instead of a syntax extension to markdown, you can also use fenced code with an
-info string of `math`:
-
-````markdown
-```math
-L = \frac{1}{2} \rho v^2 S C_L
-```
-````
-
-## HTML
-
-This plugin integrates with [`remark-rehype`][remark-rehype].
-When markdown (mdast) is turned into HTML (hast) the math nodes are turned
-into `<code class="language-math math-inline">…</code>` and
-`<pre><code class="language-math math-display">…</code></pre>` elements.
-
-## CSS
-
-This package does not relate to CSS.
-You can choose to render the math with KaTeX, MathJax, or something else, which
-might need CSS.
-
-## Syntax
-
-See [*Syntax* in
-`micromark-extension-math`](https://github.com/micromark/micromark-extension-math#syntax).
-
-## Syntax tree
-
-See [*Syntax tree* in
-`mdast-util-math`](https://github.com/syntax-tree/mdast-util-math#syntax-tree).
-
-## Types
-
-This package is fully typed with [TypeScript][].
-It exports the additional type [`Options`][api-options].
-
-If you’re working with the syntax tree, you can register the new node types
-with `@types/mdast` by adding a reference:
-
-```js
-// Register math nodes in mdast:
-/// <reference types="mdast-util-math" />
-
-import {visit} from 'unist-util-visit'
-
-function myRemarkPlugin() {
-  /**
-   * @param {import('mdast').Root} tree
-   *   Tree.
-   * @returns {undefined}
-   *   Nothing.
-   */
-  return function (tree) {
-    visit(tree, function (node) {
-      console.log(node) // `node` can now be one of the math nodes.
-    })
-  }
-}
-```
-
-## Compatibility
-
-Projects maintained by the unified collective are compatible with maintained
-versions of Node.js.
-
-When we cut a new major release, we drop support for unmaintained versions of
-Node.
-This means we try to keep the current release line, `remark-math@^6`,
-compatible with Node.js 16.
-
-This plugin works with unified version 6+ and remark version 14+.
-The previous major (version 4) worked with remark 13.
-
-## Security
-
-Use of `remark-math` does not involve **[rehype][]** ([hast][]) or user
-content so there are no openings for [cross-site scripting (XSS)][wiki-xss]
-attacks.
-
-## Related
-
-*   [`remark-gfm`](https://github.com/remarkjs/remark-gfm)
-    — support GFM (autolink literals, footnotes, strikethrough, tables,
-    tasklists)
-*   [`remark-frontmatter`](https://github.com/remarkjs/remark-frontmatter)
-    — support frontmatter (YAML, TOML, and more)
-*   [`remark-directive`](https://github.com/remarkjs/remark-directive)
-    — support directives
-*   [`remark-mdx`](https://github.com/mdx-js/mdx/tree/main/packages/remark-mdx)
-    — support MDX (ESM, JSX, expressions)
-
-## Contribute
-
-See [`contributing.md`][contributing] in [`remarkjs/.github`][health] for ways
-to get started.
-See [`support.md`][support] for ways to get help.
-
-This project has a [code of conduct][coc].
-By interacting with this repository, organization, or community you agree to
-abide by its terms.
-
-## License
-
-[MIT][license] © [Junyoung Choi][author]
-
-<!-- Definitions -->
-
-[build-badge]: https://github.com/remarkjs/remark-math/workflows/main/badge.svg
-
-[build]: https://github.com/remarkjs/remark-math/actions
-
-[coverage-badge]: https://img.shields.io/codecov/c/github/remarkjs/remark-math.svg
-
-[coverage]: https://codecov.io/github/remarkjs/remark-math
-
-[downloads-badge]: https://img.shields.io/npm/dm/remark-math.svg
-
-[downloads]: https://www.npmjs.com/package/remark-math
-
-[size-badge]: https://img.shields.io/bundlejs/size/remark-math
-
-[size]: https://bundlejs.com/?q=remark-math
-
-[sponsors-badge]: https://opencollective.com/unified/sponsors/badge.svg
-
-[backers-badge]: https://opencollective.com/unified/backers/badge.svg
-
-[collective]: https://opencollective.com/unified
-
-[chat-badge]: https://img.shields.io/badge/chat-discussions-success.svg
-
-[chat]: https://github.com/remarkjs/remark/discussions
-
-[npm]: https://docs.npmjs.com/cli/install
-
-[esm]: https://gist.github.com/sindresorhus/a39789f98801d908bbc7ff3ecc99d99c
-
-[esmsh]: https://esm.sh
-
-[health]: https://github.com/remarkjs/.github
-
-[contributing]: https://github.com/remarkjs/.github/blob/main/contributing.md
-
-[support]: https://github.com/remarkjs/.github/blob/main/support.md
-
-[coc]: https://github.com/remarkjs/.github/blob/main/code-of-conduct.md
-
-[license]: https://github.com/remarkjs/remark-math/blob/main/license
-
-[author]: https://rokt33r.github.io
-
-[hast]: https://github.com/syntax-tree/hast
-
-[mdast-util-from-markdown]: https://github.com/syntax-tree/mdast-util-from-markdown
-
-[mdast-util-math]: https://github.com/syntax-tree/mdast-util-math
-
-[mdast-util-to-hast-fields]: https://github.com/syntax-tree/mdast-util-to-hast#fields-on-nodes
-
-[micromark]: https://github.com/micromark/micromark
-
-[micromark-extension-math]: https://github.com/micromark/micromark-extension-math
-
-[rehype]: https://github.com/rehypejs/rehype
-
-[remark]: https://github.com/remarkjs/remark
-
-[remark-rehype]: https://github.com/remarkjs/remark-rehype
-
-[typescript]: https://www.typescriptlang.org
-
-[unified]: https://github.com/unifiedjs/unified
-
-[wiki-xss]: https://en.wikipedia.org/wiki/Cross-site_scripting
-
-[api-options]: #options
-
-[api-remark-math]: #unifieduseremarkmath-options
 
 ==============================================================================
 Components: remark-parse@11.0.0, remark-stringify@11.0.0
@@ -1916,7 +1587,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Components: zod@3.25.76
+Components: zod@4.6.7
 Source files: node_modules/zod/LICENSE
 ==============================================================================
 MIT License

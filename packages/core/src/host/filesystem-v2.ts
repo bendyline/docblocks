@@ -144,10 +144,16 @@ export interface DocBlocksHostFsV2API {
     instanceId: string,
     path: WorkspacePath,
   ): Promise<HostFileSystemV2Result<FileSystemEntrySnapshot | null>>;
+  /**
+   * One call per read. A file that fits one message comes back whole. A larger
+   * one comes back as a read transfer the host has already begun: continue it
+   * with `readChunk` and release it with `closeTransfer`. The host decides,
+   * because only it can see the size without another round trip.
+   */
   readFile(
     instanceId: string,
     path: WorkspacePath,
-  ): Promise<HostFileSystemV2Result<FileSystemFileRead | null>>;
+  ): Promise<HostFileSystemV2Result<FileSystemFileRead | HostFileSystemReadTransfer | null>>;
   readDirectory(
     instanceId: string,
     path: WorkspacePath,

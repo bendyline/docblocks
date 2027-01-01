@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DocBlocksHostAiAPI } from '@bendyline/docblocks/host';
 import { unavailableSentence, useAiStatus } from '../Ai/ai-status.js';
-import { rewriteNarration } from './narration-rewrite.js';
+import { rewriteNarration } from '@bendyline/docblocks-engine/ai/narration-rewrite';
 
 export function NarrationRewriteAction({
   ai,

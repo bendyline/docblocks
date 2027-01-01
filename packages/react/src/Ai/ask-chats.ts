@@ -40,8 +40,9 @@ import {
   type AiChatKnowledgeSource,
 } from '@bendyline/docblocks/host';
 import type { TaskGateway } from '../Tasks/task-operations.js';
-import { citationsToFootnotes } from './knowledge-citations.js';
-import { noteTitleFor, type AskTurn } from './workspace-ask.js';
+import type { StagedChange } from '@bendyline/docblocks-engine/ai/ask-changes';
+import { citationsToFootnotes, noteLink } from '@bendyline/docblocks-engine/ai/knowledge-citations';
+import { noteTitleFor, type AskTurn } from '@bendyline/docblocks-engine/ai/workspace-ask';
 import { workspaceCatalogId } from './workspace-grounding.js';
 
 export type ChatStorage = Pick<
@@ -149,6 +150,47 @@ export async function saveChatTurn(
     }
   }
   return createChat(store, turn);
+}
+
+const titleOf = (path: string) =>
+  (path.split('/').pop() ?? path).replace(/\.(?:md|markdown|mdown)$/iu, '');
+
+/**
+ * What the chat file says about a change the person accepted, linking the
+ * note it touched from the chat at `chatPath`.
+ */
+export function acceptedChangeLine(change: StagedChange, chatPath: string): string {
+  const landed = change.resultPath ?? null;
+  const link = (title: string) => (landed ? noteLink(title, landed, chatPath) : `“${title}”`);
+  switch (change.kind) {
+    case 'edit':
+      return `Accepted: changed ${link(change.title)}.`;
+    case 'create-note':
+      return `Accepted: created ${link(landed ? titleOf(landed) : change.title)}.`;
+    case 'move':
+      return `Accepted: moved ${link(change.title)} to ${change.toFolder}.`;
+    case 'task':
+      return `Accepted: added the task ${link(landed ? titleOf(landed) : change.title)}.`;
+    case 'journal':
+      return 'Accepted: added a line to today’s journal.';
+  }
+}
+
+/**
+ * Note an accepted change at the end of the chat file at `path`, so the saved
+ * conversation says what was done and not only what was proposed. Nothing is
+ * written when the chat file has gone.
+ */
+export async function recordAcceptedChange(
+  store: ChatStore,
+  path: string,
+  change: StagedChange,
+): Promise<void> {
+  const target = parseWorkspacePath(path);
+  if (!(await store.gateway.exists(target))) return;
+  await store.gateway.rewrite(target, async (source) =>
+    appendChatSection(source, `${acceptedChangeLine(change, target)}\n`),
+  );
 }
 
 /** `href` (a relative Markdown link) from the folder holding `from`, as a workspace path. */

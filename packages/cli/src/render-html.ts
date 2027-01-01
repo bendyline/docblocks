@@ -1,7 +1,8 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { markdownToDoc } from '@bendyline/squisq/doc';
-import { parseMarkdown, readFrontmatterThemeId } from '@bendyline/squisq/markdown';
+import { parseMarkdown } from '@bendyline/squisq/markdown';
+import { documentThemeId, exporterThemeId } from '@bendyline/docblocks-engine/export';
 import { collectImagePaths, docToHtml } from '@bendyline/squisq-formats/html';
 import { PLAYER_BUNDLE } from '@bendyline/squisq-react/standalone-source';
 import { readContainedFile } from './contained-file.js';
@@ -47,13 +48,18 @@ export async function renderMarkdownHtml(
   const warn = options.onWarning ?? ((message: string) => console.warn(message));
   const markdownDoc = parseMarkdown(markdown);
   const doc = markdownToDoc(markdownDoc);
-  // Every Squisq exporter lets an explicit theme beat frontmatter, so a
-  // fallback is passed only when the document names no theme of its own.
+  // The engine's theme rule, which the app's Export dialog and `convert`
+  // follow too: an explicit theme beats frontmatter, and the fallback applies
+  // only when the document names no theme of its own.
+  const ownTheme = documentThemeId(markdownDoc);
   const themeId =
     options.themeId ??
-    (readFrontmatterThemeId(markdownDoc.frontmatter)
-      ? undefined
-      : await usableFallbackThemeId(options.fallbackThemeId, warn));
+    exporterThemeId({
+      documentThemeId: ownTheme,
+      workspaceThemeId: ownTheme
+        ? undefined
+        : await usableFallbackThemeId(options.fallbackThemeId, warn),
+    });
   const images =
     options.sourcePath && options.assetRoot
       ? await readReferencedImages(

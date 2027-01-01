@@ -6,16 +6,25 @@
  *   $env:LIVE_UX_BASE_URL='https://docblocks.com'
  *   npx tsx e2e/site-ship-review.ts reports/site-review
  *
- * Optional SHIP_REVIEW_PHASES=pages,app,sharing,video,mobile,browsers,fidelity,firstvisit,firsttask;
- * defaults to all nine. `fidelity` reads exports back and times typing in a long
+ * Optional SHIP_REVIEW_PHASES=pages,app,sharing,video,mobile,browsers,fidelity,firstvisit,firsttask,regressions;
+ * defaults to all ten. `fidelity` reads exports back and times typing in a long
  * document; `firstvisit` measures what a fresh profile downloads before it works offline;
- * `firsttask` creates a document from the welcome screen at a person's pace in both themes.
+ * `firsttask` creates a document from the welcome screen at a person's pace in both themes;
+ * `regressions` rechecks bugs that earlier teardowns found by eye, one step each, and fails
+ * while a bug is present.
  * Run the existing ux:crawl as well for the wider shell screenshot inventory. This is an audit,
  * not a release gate: inspect results.json, including failed steps and axe's
  * incomplete checks, and review the screenshots before reaching a verdict.
  */
 import { createDocument as createNamedDocument } from './helpers/new-document.js';
-import { openDocumentAction, showSourceView, showWriteView } from './helpers/toolbar.js';
+import {
+  closeViewMenu,
+  openDocumentAction,
+  openViewMenu,
+  selectUseMode,
+  showSourceView,
+  showWriteView,
+} from './helpers/toolbar.js';
 import { chromium, firefox, webkit, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { docxToMarkdownDoc } from '@bendyline/squisq-formats/docx';
@@ -36,12 +45,15 @@ const supportedPhases = [
   'fidelity',
   'firstvisit',
   'firsttask',
+  'regressions',
 ];
 /**
  * How long `firsttask` waits between actions. A person does not type in the
  * same frame a dialog closes, and keys sent that fast hit the previous caret.
  */
 const PERSON_PAUSE_MS = 600;
+/** The end-of-document key: Control+End does nothing in a Mac browser. */
+const DOCUMENT_END_KEY = process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End';
 /**
  * A deployed origin precaches ~36 MB compressed before the service worker
  * claims the page: 81 s and 175 s in two runs on 2026-10-16. The former 30 s
@@ -204,7 +216,7 @@ async function createDocument(
   text: string,
   mobile = false,
 ): Promise<void> {
-  if (mobile) await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+  if (mobile) await page.getByRole('button', { name: 'More templates', exact: true }).click();
   const editor = await createNamedDocument(page, name, { openGallery: mobile });
   await page.keyboard.insertText(text);
   await expect(editor).toContainText(text);
@@ -622,7 +634,7 @@ try {
           return canvas.toDataURL('image/png');
         });
         await page.locator('.ProseMirror').click();
-        await page.keyboard.press('Control+End');
+        await page.keyboard.press(DOCUMENT_END_KEY);
         await page.keyboard.press('Enter');
         await page
           .locator('.squisq-toolbar input[type="file"]')
@@ -1005,7 +1017,7 @@ try {
         await step(`first-task-${theme}`, page, async () => {
           await page.goto(base);
           await ready(page);
-          await page.getByRole('button', { name: 'Create a document', exact: true }).click();
+          await page.getByRole('button', { name: 'More templates', exact: true }).click();
           await createNamedDocument(page, 'First task', { openGallery: true });
           const editor = page.locator('.ProseMirror');
           await expect(editor.locator('h1')).toHaveText('First task');
@@ -1050,6 +1062,203 @@ try {
         await context.close();
       }
     }
+  }
+  if (phases.includes('regressions')) {
+    // Bugs the 2026-12-24 teardown found by eye. Each step gets a fresh
+    // profile, so one failure cannot change what the next one sees.
+    const CHECKLIST =
+      '# Kitchen remodel\n\nWe start on Monday.\n\n- [x] Pick tile\n- [ ] Call plumber\n';
+    const desktop = { viewport: { width: 1440, height: 900 } };
+    const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+    const check = async (
+      name: string,
+      options: Parameters<typeof browser.newContext>[0],
+      action: (page: Page) => Promise<unknown>,
+    ): Promise<void> => {
+      const context = await browser.newContext({ serviceWorkers: 'block', ...options });
+      const page = await context.newPage();
+      watch(page);
+      try {
+        await step(name, page, async () => {
+          await page.goto(base);
+          await ready(page);
+          return action(page);
+        });
+      } finally {
+        await context.close();
+      }
+    };
+    const pasteDocument = async (page: Page, markdown: string): Promise<void> => {
+      await page.getByRole('button', { name: /^Paste (or drop something|text)$/ }).click();
+      const dialog = page.getByRole('dialog').last();
+      await dialog.locator('textarea').first().fill(markdown);
+      await dialog
+        .getByRole('button', { name: /^(Make|Create|Add|Open)/ })
+        .last()
+        .click();
+      await dialog.waitFor({ state: 'hidden', timeout: 20_000 });
+      await page.locator('.ProseMirror h1').waitFor();
+      await page.waitForTimeout(PERSON_PAUSE_MS);
+    };
+    const openWelcomeDocument = async (page: Page): Promise<void> => {
+      await page.getByRole('button', { name: 'Tour the welcome document', exact: true }).click();
+      await page.locator('.ProseMirror h1').waitFor();
+      await page.waitForTimeout(PERSON_PAUSE_MS);
+    };
+
+    // Insert puts the table below the list. It used to land inside the bullet,
+    // and saving then ran its cells together into the bullet's text.
+    await check('table-in-list-is-saved', desktop, async (page) => {
+      await pasteDocument(page, '# Trip\n\n- Budget\n');
+      await page.locator('.ProseMirror li').last().click();
+      await page.keyboard.press('End');
+      await page.getByRole('button', { name: 'Insert', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Table', exact: true }).click();
+      await expect(page.locator('.ProseMirror table')).toHaveCount(1);
+      await page.keyboard.type('Cost');
+      await page.waitForTimeout(PERSON_PAUSE_MS);
+      const markdown = await readSource(page);
+      await showWriteView(page);
+      await capture(page, 'table-in-list', false);
+      expect(markdown, 'the table in Source').toMatch(/\|\s*-{3}/);
+      return { markdown };
+    });
+
+    // A reader has to be able to tell done from not done wherever it is shown.
+    await check('checklist-keeps-checkboxes', desktop, async (page) => {
+      await pasteDocument(page, CHECKLIST);
+      const marks: Record<string, number> = {};
+      // Count what is on screen in every frame: Document renders in an iframe,
+      // and the editor keeps its own hidden copy of the list behind it.
+      const countMarks = async (scope: Page): Promise<number> => {
+        let count = -1;
+        await expect(async () => {
+          const frames = await Promise.all(
+            scope.frames().map((frame) =>
+              frame.evaluate(() => {
+                const text = document.body.innerText;
+                const boxes = Array.from(
+                  document.querySelectorAll<HTMLElement>(
+                    'input[type="checkbox"], [role="checkbox"]',
+                  ),
+                ).filter((element) => element.checkVisibility());
+                return {
+                  shown: text.includes('Call plumber'),
+                  marks: boxes.length + (text.match(/[\u2610\u2611\u2612]/g) ?? []).length,
+                };
+              }),
+            ),
+          );
+          expect(frames.some((frame) => frame.shown)).toBe(true);
+          count = frames.reduce((total, frame) => total + frame.marks, 0);
+        }).toPass({ timeout: 12_000 });
+        return count;
+      };
+      // The control: Write shows both, so the count itself is known to work.
+      marks.Write = await countMarks(page);
+      for (const mode of ['Document', 'Page'] as const) {
+        await selectUseMode(page, mode);
+        await page.waitForTimeout(PERSON_PAUSE_MS);
+        await capture(page, `checklist-${mode.toLowerCase()}`, false);
+        marks[mode] = await countMarks(page);
+      }
+      const html = await readFile(await saveExport(page, 'HTML', 'checklist.html'), 'utf8');
+      const exported = await page.context().newPage();
+      await exported.setContent(html);
+      marks['HTML export'] = await countMarks(exported);
+      await exported.close();
+      expect(marks, 'checkboxes shown for two items').toEqual({
+        Write: 2,
+        Document: 2,
+        Page: 2,
+        'HTML export': 2,
+      });
+      return { marks };
+    });
+
+    await check('phone-share-link-shows-document', desktop, async (page) => {
+      await pasteDocument(page, CHECKLIST);
+      await page.getByRole('button', { name: 'Export and share' }).click();
+      await page.getByRole('menuitem', { name: 'Share link with content embedded...' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Share document' });
+      const url = dialog.locator('textarea, input').first();
+      await expect(url).toHaveValue(/^https?:/);
+      const recipientContext = await browser.newContext({ serviceWorkers: 'block', ...phone });
+      const recipient = await recipientContext.newPage();
+      watch(recipient);
+      try {
+        await recipient.goto(await url.inputValue());
+        await ready(recipient);
+        const title = recipient.getByText('Kitchen remodel').last();
+        await title.waitFor();
+        await recipient.waitForTimeout(PERSON_PAUSE_MS);
+        await capture(recipient, 'phone-share-link', false);
+        const covered = await recipient.evaluate(() => {
+          const top = document.elementFromPoint(innerWidth / 3, innerHeight / 2);
+          return top?.closest('.squisq-editor-shell') ? null : (top?.className ?? 'nothing');
+        });
+        expect(covered, 'what covers the shared document').toBeNull();
+      } finally {
+        await recipientContext.close();
+      }
+    });
+
+    await check('export-dialog-hides-markup', desktop, async (page) => {
+      await openWelcomeDocument(page);
+      await exportDialog(page);
+      const identity = await page
+        .getByRole('dialog', { name: 'Export Document' })
+        .locator('.db-export-identity')
+        .innerText();
+      await capture(page, 'export-dialog-heading', false);
+      expect(identity, 'the document heading').not.toContain('{[');
+      return { identity };
+    });
+
+    await check('phone-document-menu-on-screen', phone, async (page) => {
+      await openWelcomeDocument(page);
+      const menu = await openViewMenu(page);
+      await menu.getByText('Outline', { exact: true }).click();
+      await closeViewMenu(page);
+      await page.getByRole('button', { name: 'Document actions', exact: true }).click();
+      const actions = page.locator('.squisq-toolbar-document-menu').first();
+      await actions.waitFor();
+      const left = await actions.evaluate((element) => element.getBoundingClientRect().left);
+      await capture(page, 'phone-document-menu', false);
+      expect(left, 'left edge of the Document actions menu').toBeGreaterThanOrEqual(0);
+      return { left };
+    });
+
+    await check(
+      'home-continue-card-fits',
+      { viewport: { width: 1280, height: 720 } },
+      async (page) => {
+        await openWelcomeDocument(page);
+        await page.getByRole('button', { name: 'Home', exact: true }).click();
+        const card = page.locator('.db-home-resume');
+        await card.waitFor();
+        await capture(page, 'home-continue-card', false);
+        const { content, box } = await card.evaluate((element) => ({
+          content: element.scrollHeight,
+          box: element.clientHeight,
+        }));
+        expect(content, 'text height inside the Continue card').toBeLessThanOrEqual(box);
+        return { content, box };
+      },
+    );
+
+    await check('gallery-types-clear-cards', desktop, async (page) => {
+      await page.getByRole('button', { name: 'More templates', exact: true }).click();
+      const types = page.locator('.db-new-document-gallery-type');
+      await types.waitFor();
+      await capture(page, 'gallery-types', false);
+      const gap = await types.evaluate((element) => {
+        const cards = element.previousElementSibling?.getBoundingClientRect();
+        return cards ? Math.round(element.getBoundingClientRect().top - cards.bottom) : null;
+      });
+      expect(gap, 'space between the cards and the type buttons').toBeGreaterThanOrEqual(8);
+      return { gap };
+    });
   }
 } finally {
   await persist();

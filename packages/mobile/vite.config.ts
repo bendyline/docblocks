@@ -158,6 +158,7 @@ export default defineConfig({
         'workspace-settings',
         'properties',
         'folders',
+        'voice-notes',
         'host',
         'document',
       ].map((entry) => ({

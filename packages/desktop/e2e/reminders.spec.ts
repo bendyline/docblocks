@@ -36,6 +36,14 @@ test('keeps the reminders the renderer hands over, and refuses a malformed set',
         workspaceId: 'w1',
         path: 'Tasks/Active/Call Priya.md',
       },
+      {
+        id: 'day-e2e',
+        at: when,
+        title: '2 tasks due today',
+        body: 'Call Priya, Pay rent',
+        workspaceId: 'w1',
+        badge: 2,
+      },
     ]);
     await host.setBadge(2);
     let refused = false;
@@ -54,5 +62,8 @@ test('keeps the reminders the renderer hands over, and refuses a malformed set',
   const stored = JSON.parse(fs.readFileSync(path.join(userDataDir, 'reminders.json'), 'utf8')) as {
     reminders: Array<{ id: string; at: string }>;
   };
-  expect(stored.reminders).toEqual([expect.objectContaining({ id: 'r-e2e', at })]);
+  expect(stored.reminders).toEqual([
+    expect.objectContaining({ id: 'r-e2e', at }),
+    expect.objectContaining({ id: 'day-e2e', at, badge: 2 }),
+  ]);
 });

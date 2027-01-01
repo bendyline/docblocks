@@ -1,7 +1,9 @@
 import {
   providerModelDocbench,
   providerModelIsSystem,
+  providerModelLaunchWindow,
   providerModelRanking,
+  providerModelToolTurns,
   sortModelDownloads,
   type AiModelDownloadInfo,
   type AiModelFit,
@@ -43,6 +45,10 @@ export function modelChoices(
       ...(model.unavailable_reason ? { unavailableReason: model.unavailable_reason } : {}),
       ...docbenchOf(model),
       ...(providerModelIsSystem(model) ? { system: true } : {}),
+      // Gezel's phone runtime says which models can run a tool turn here: a
+      // llama.cpp model with a roomy window. Runtimes before turns say none.
+      ...providerModelToolTurns(model),
+      ...providerModelLaunchWindow(model),
     }));
 }
 

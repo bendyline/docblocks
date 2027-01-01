@@ -60,11 +60,11 @@ function App() {
 The canonical DocBlocks experience in one component — file explorer, workspace picker, app menu, the Squisq editor with its Editor / Markdown / Play views, and the export pipeline.
 
 ```tsx
-<DocBlocksShell theme="auto" logoUrl="/logo.png" />
+<DocBlocksShell theme="auto" logoUrl="/mark.svg" logoDarkUrl="/mark-dark.svg" />
 ```
 
 - `theme` — `'light' | 'dark' | 'auto'` (auto follows `prefers-color-scheme`)
-- `logoUrl` — brand mark for the app menu button
+- `logoUrl` / `logoDarkUrl` — square brand marks for the app menu button, drawn at 18px; the dark one shows in dark appearances (without it, the light mark shows in both)
 - `calcEngineFactory` — optional lazy calculation backend; use the calculation entry point above to enable IronCalc formulas
 - `ffmpegWasm` — optional same-origin ffmpeg core URLs; supplying them enables the built-in Animated GIF flow on cross-origin-isolated hosts. **No first-party surface supplies this.** The `@ffmpeg/core` WebAssembly build is GPL-2.0-or-later, which cannot be reconciled with Apple's App Store terms, so it was removed from every DocBlocks distribution. The prop remains for hosts that bring their own encoder
 - `showCodeCopyButton` — shows Copy controls on ordinary fenced code blocks (default: `true`; Mermaid fences remain diagrams)

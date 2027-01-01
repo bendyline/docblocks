@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { formatFriendlyLastModified } from '../FileExplorer/last-modified.js';
 import { DeleteIcon, NewChatIcon, RenameIcon } from '../icons.js';
-import type { ChatListing } from './chat-folders.js';
+import type { ChatListing } from '@bendyline/docblocks-engine/ai/chat-folders';
 
 /** Ask's saved chats in the open workspace, and what can be done with them. */
 export interface AskChats {

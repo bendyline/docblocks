@@ -4,6 +4,7 @@ import {
   SYNCED_AUTOSAVE_PACING,
   autoSavePacingFor,
   isLikelySyncedLocation,
+  syncServiceName,
 } from '../src/DocBlocksShell/synced-storage.js';
 
 describe('synced storage pacing', () => {
@@ -48,5 +49,38 @@ describe('synced storage pacing', () => {
     ).to.equal(SYNCED_AUTOSAVE_PACING);
     expect(SYNCED_AUTOSAVE_PACING.delayMs).to.be.greaterThan(LOCAL_AUTOSAVE_PACING.delayMs);
     expect(SYNCED_AUTOSAVE_PACING.maxWaitMs).to.be.greaterThan(SYNCED_AUTOSAVE_PACING.delayMs);
+  });
+});
+
+describe('syncServiceName', () => {
+  it('names the service from the folders in a location', () => {
+    const cases: Array<[string, string]> = [
+      ['/Users/mike/Library/CloudStorage/OneDrive-Personal/notes', 'OneDrive'],
+      ['C:\\Users\\Mike\\OneDrive - Bendyline\\Documents', 'OneDrive'],
+      ['/Users/mike/Library/Mobile Documents/com~apple~CloudDocs/Notes', 'iCloud Drive'],
+      ['C:\\Users\\Mike\\iCloudDrive\\Notes', 'iCloud Drive'],
+      ['/Users/mike/Library/CloudStorage/Dropbox/Notes', 'Dropbox'],
+      ['C:\\Users\\Mike\\Dropbox (Personal)\\Notes', 'Dropbox'],
+      [
+        '/Users/mike/Library/CloudStorage/GoogleDrive-someone@example.com/My Drive/Notes',
+        'Google Drive',
+      ],
+    ];
+    for (const [location, name] of cases) {
+      expect(syncServiceName(location), location).to.equal(name);
+    }
+  });
+
+  it('names nothing for ordinary folders and lookalikes', () => {
+    for (const location of [
+      '/Users/mike/DocBlocks',
+      '/Users/mike/Projects/dropbox-clone/docs',
+      '/Users/mike/OneDriveBackup/docs',
+      '',
+      null,
+      undefined,
+    ]) {
+      expect(syncServiceName(location), String(location)).to.equal(null);
+    }
   });
 });

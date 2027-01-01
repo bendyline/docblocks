@@ -63,6 +63,8 @@ export interface QuickJotDictationSource {
 }
 
 export interface QuickJotProps {
+  readonly workspaceId?: string;
+  readonly createsTasksFolder?: boolean;
   readonly actions: QuickJotActions;
   readonly today: LocalDate;
   readonly dictation?: QuickJotDictationSource | null;
@@ -112,20 +114,36 @@ function AttachmentPreview({ attachment }: { attachment: JotAttachment }) {
   );
 }
 
-export function QuickJot({ actions, today, dictation, onDictatingChange }: QuickJotProps) {
+import { jotDraftKey, readDraft } from './draft.js';
+
+export function QuickJot({
+  workspaceId,
+  createsTasksFolder,
+  actions,
+  today,
+  dictation,
+  onDictatingChange,
+}: QuickJotProps) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const makeGroup = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const pendingOverlay = useRef<HTMLDivElement>(null);
-  const [text, setTextState] = useState('');
-  const textRef = useRef('');
+  const draftKey = workspaceId ? jotDraftKey(workspaceId) : null;
+  const [text, setTextState] = useState(() => readDraft(draftKey));
+  const textRef = useRef(text);
+  const stored = useRef(text);
+  const [draftIssue, setDraftIssue] = useState('');
+  const inFlight = useRef(false);
   const [attachments, setAttachmentsState] = useState<readonly JotAttachment[]>([]);
   const attachmentsRef = useRef<readonly JotAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [dictating, setDictating] = useState(false);
   const [converting, setConverting] = useState(false);
-  /** A scrollbar's width, so the "still converting" dots wrap with the text. */
+  /**
+   * A scrollbar's width, so the "still converting" dots wrap with the text and
+   * the discard X stays clear of the scrollbar.
+   */
   const [gutter, setGutter] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -136,6 +154,20 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
   latestDictatingChange.current = onDictatingChange;
 
   const setText = (value: string) => {
+    if (draftKey) {
+      try {
+        if ((localStorage.getItem(draftKey) ?? '') !== stored.current) {
+          setDraftIssue('Another window changed this draft. Save your text as a document.');
+        } else {
+          if (value) localStorage.setItem(draftKey, value);
+          else localStorage.removeItem(draftKey);
+          stored.current = value;
+          setDraftIssue('');
+        }
+      } catch {
+        setDraftIssue('Draft storage unavailable. Save as a document before leaving.');
+      }
+    }
     textRef.current = value;
     setTextState(value);
   };
@@ -156,9 +188,9 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
     }
     pendingCaret.current = null;
     if (dictating) element.scrollTop = element.scrollHeight;
-    if (converting) {
-      setGutter(element.offsetWidth - element.clientWidth - 2 * element.clientLeft);
-      if (pendingOverlay.current) pendingOverlay.current.scrollTop = element.scrollTop;
+    setGutter(element.offsetWidth - element.clientWidth - 2 * element.clientLeft);
+    if (converting && pendingOverlay.current) {
+      pendingOverlay.current.scrollTop = element.scrollTop;
     }
   }, [text, dictating, converting]);
 
@@ -249,14 +281,15 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
   };
 
   const run = async (action: ((draft: JotDraft) => Promise<JotOutcome>) | undefined) => {
-    if (!action || busy || dictating) return;
+    if (!action || inFlight.current || dictating) return;
+    inFlight.current = true;
     const draft: JotDraft = { text: textRef.current, attachments: attachmentsRef.current };
     const returnFocus = makeButtonHasKeyboardFocus();
     setBusy(true);
     setNotice(null);
     try {
       const outcome = await action(draft);
-      if (outcome !== 'kept') setText('');
+      if (outcome !== 'kept' && textRef.current === draft.text) setText('');
       if (outcome === 'used') {
         setAttachments([]);
         // The make buttons leave with the jot. Unless what it became took focus
@@ -271,6 +304,7 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
     } catch {
       setNotice('Something went wrong. Try again.');
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -348,7 +382,10 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
         addFiles(Array.from(event.dataTransfer.files));
       }}
     >
-      <div className="db-quick-jot-field">
+      <div
+        className={`db-quick-jot-field${text ? ' db-quick-jot-field--clearable' : ''}`}
+        style={{ '--db-quick-jot-gutter': `${gutter}px` } as CSSProperties}
+      >
         <textarea
           ref={field}
           id={`${id}-text`}
@@ -374,12 +411,7 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
         />
         {converting && (
           // The text again, unseen, so the dots land just after its last word.
-          <div
-            ref={pendingOverlay}
-            className="db-quick-jot-pending"
-            aria-hidden="true"
-            style={{ '--db-quick-jot-gutter': `${gutter}px` } as CSSProperties}
-          >
+          <div ref={pendingOverlay} className="db-quick-jot-pending" aria-hidden="true">
             <span className="db-quick-jot-pending-text">
               {/* The space the next phrase joins with: the dots may wrap at it. */}
               {withDictatedPhrase(text, '\u2026').slice(0, -1)}
@@ -390,6 +422,24 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
               <span>.</span>
             </span>
           </div>
+        )}
+        {text && (
+          // A faint X in the box's corner throws the jot away, files and all.
+          <button
+            type="button"
+            className="db-quick-jot-clear"
+            aria-label="Discard jot"
+            title="Discard jot"
+            disabled={locked}
+            onClick={() => {
+              setText('');
+              setAttachments([]);
+              setNotice(null);
+              field.current?.focus();
+            }}
+          >
+            <CloseIcon />
+          </button>
         )}
       </div>
       {attachments.length > 0 && (
@@ -422,6 +472,13 @@ export function QuickJot({ actions, today, dictation, onDictatingChange }: Quick
       <p className="db-quick-jot-status" id={`${id}-status`} role="status" aria-live="polite">
         {status ?? ''}
       </p>
+      {draftIssue && <span className="db-quick-jot-status">{draftIssue}</span>}
+      {attachments.length > 0 && (
+        <span className="db-quick-jot-status">Save before leaving to keep attachments.</span>
+      )}
+      {createsTasksFolder && hasText && (
+        <span className="db-quick-jot-status">Task will set up a Tasks folder.</span>
+      )}
       <div ref={toolbar} className="db-quick-jot-toolbar">
         <div className="db-quick-jot-group" role="group" aria-label="Add to the jot">
           <button

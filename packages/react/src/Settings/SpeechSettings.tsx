@@ -188,7 +188,7 @@ function SpeechModelRow({
             </>
           )}
           {model.source === 'shared'
-            ? ' · Available from Gezel, no download needed'
+            ? ' · Available locally, no download needed'
             : model.sharedStorage
               ? ' · Shared speech storage'
               : ''}

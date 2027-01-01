@@ -24,6 +24,7 @@
  */
 
 import type { Frame, Page } from '@playwright/test';
+import { waitForCustomEditorRegistrations } from './default-editor.js';
 import { expect, test } from './test.js';
 import { showSource } from './view-tabs.js';
 
@@ -168,11 +169,14 @@ async function readSettledThemeLog(frame: Frame, expected: number): Promise<stri
  * theme re-renders the workbench: a click that lands during that re-render is
  * silently dropped, no editor opens, and the failure only surfaces much later
  * as "the shell never mounted". Retrying until a webview exists keeps that
- * race out of the assertions, without a sleep that would rot.
+ * race out of the assertions, without a sleep that would rot. The first click
+ * also waits for VS Code to register DocBlocks as the default Markdown editor,
+ * so it cannot open the text editor instead (see default-editor.ts).
  */
 async function openTestDoc(page: Page) {
   const testFile = page.locator('.explorer-folders-view').getByText('test-doc.md');
   await expect(testFile).toBeVisible({ timeout: 10_000 });
+  await waitForCustomEditorRegistrations(page);
   await expect(async () => {
     await testFile.click();
     await expect(page.locator('iframe.webview')).not.toHaveCount(0, { timeout: 5_000 });

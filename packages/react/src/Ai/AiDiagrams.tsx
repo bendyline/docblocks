@@ -29,13 +29,13 @@ import { useConfirmDialog } from '../components/useConfirmDialog.js';
 import { CloseIcon } from '../icons.js';
 import { AiChartSuggestions } from './AiChartSuggestions.js';
 import { AiReportButton } from './AiOutputReport.js';
-import { hasChartableData } from './chart-sources.js';
+import { hasChartableData } from '@bendyline/docblocks-engine/ai/chart-sources';
 import { AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
 import { useAiKnowledge } from './ai-knowledge.js';
 import { unavailableSentence, useAiStatus } from './ai-status.js';
-import type { CompiledDiagram, PictureKind } from './diagram-compile.js';
-import { clip } from './diagram-sanitize.js';
-import { DIAGRAM_KINDS, DIAGRAM_KIND_LABELS } from './diagram-spec.js';
+import type { CompiledDiagram, PictureKind } from '@bendyline/docblocks-engine/ai/diagram-compile';
+import { clip } from '@bendyline/docblocks-engine/ai/diagram-sanitize';
+import { DIAGRAM_KINDS, DIAGRAM_KIND_LABELS } from '@bendyline/docblocks-engine/ai/diagram-spec';
 import {
   documentTitle,
   idsIn,
@@ -44,7 +44,8 @@ import {
   segmentPassages,
   type Passage,
   type PendingInsertion,
-} from './illustrate-passages.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-passages';
+import { squisqSourceEditing } from './source-editing.js';
 import {
   chooseKind,
   drawIdea,
@@ -52,17 +53,25 @@ import {
   realizeDiagram,
   specSummaryForAvoid,
   usableDesignModel,
-} from './illustrate-pipeline.js';
-import { canDrawIllustrations, realizeIllustration, type PictureOutcome } from './illustration.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-pipeline';
+import {
+  canDrawIllustrations,
+  realizeIllustration,
+  type PictureOutcome,
+} from '@bendyline/docblocks-engine/ai/illustration';
 import { imageProgressText, useImageAccess } from './ai-image-access.js';
-import { saveGeneratedImage } from './insert-generated-image.js';
-import { PICTURE_MIN_SCORE, ratePicture, type PictureRatingOutcome } from './picture-rating.js';
+import { saveGeneratedImage } from '@bendyline/docblocks-engine/ai/insert-generated-image';
+import {
+  PICTURE_MIN_SCORE,
+  ratePicture,
+  type PictureRatingOutcome,
+} from '@bendyline/docblocks-engine/ai/picture-rating';
 import {
   AI_DIAGRAM_DESCRIPTION_CHARACTERS,
   inferKind,
   namedKind,
   promptBudget,
-} from './illustrate-prompts.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-prompts';
 
 /** Kinds whose links between boxes cannot be checked against the text. */
 const LINKED_KINDS: ReadonlySet<PictureKind> = new Set(['flow', 'sequence', 'hierarchy']);
@@ -1263,7 +1272,7 @@ export function AiIllustratePanel({ ai, onClose }: AiIllustratePanelProps) {
         }
       }
       const source = sourceRef.current;
-      const plan = planInsertions(source, pending);
+      const plan = planInsertions(source, pending, squisqSourceEditing);
       const stale = new Set(plan.stale);
       const unplaceable = new Set(plan.unplaceable);
       if (plan.edits.length > 0 && !applySourceEdits(plan.edits, { baseSource: source })) {

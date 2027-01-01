@@ -1,13 +1,13 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { AiAskPanel, type AiAskPanelProps } from '../Ai/AiAskPanel.js';
 import { AskChatList } from '../Ai/AskChatList.js';
-import { resetAskProposals } from '../Ai/ask-proposals.js';
-import { createWorkspaceAskSession } from '../Ai/workspace-ask.js';
+import { resetAskProposals } from '@bendyline/docblocks-engine/ai/ask-proposals';
+import { createWorkspaceAskSession } from '@bendyline/docblocks-engine/ai/workspace-ask';
 
 /**
  * Ask as a page of its own: the workspace's saved chats beside the same
  * conversation as the editor's side panel (the shell holds it), with room to
- * read, and the task list's facts behind every question. There is no
+ * read. Workspace access is chosen in the source selector. There is no
  * document here to insert an answer into; answers can still be saved as notes.
  * On a phone, or a page too narrow for both, the chats are behind a button.
  */

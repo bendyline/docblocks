@@ -24,10 +24,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AiResponseFormat } from '@bendyline/docblocks/host';
 import { csvDataReader } from '@bendyline/squisq-formats/data';
-import { extractJson } from '../packages/react/src/Ai/ai-json.js';
-import { chatOnce } from '../packages/react/src/Ai/chat-once.js';
-import { chartCandidates, chartMenu, describeRecipe } from '../packages/react/src/Ai/chart-plan.js';
-import { findDataSources, type DataSource } from '../packages/react/src/Ai/chart-sources.js';
+import { extractJson } from '../packages/engine/src/ai/ai-json.js';
+import { chatOnce } from '../packages/engine/src/ai/chat-once.js';
+import {
+  chartCandidates,
+  chartMenu,
+  describeRecipe,
+} from '../packages/engine/src/ai/chart-plan.js';
+import { findDataSources, type DataSource } from '../packages/engine/src/ai/chart-sources.js';
 import { endpointChat, type RecordedCall } from '../packages/bench/src/endpoint.js';
 
 const root = path.resolve(import.meta.dirname, '..');

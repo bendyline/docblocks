@@ -35,7 +35,7 @@ export function TasksPage({ context }: { context: ShellPageContext }) {
   }, [localItems, context.otherWorkspaces, workspaceId, context.workspaceName]);
   const sections = useMemo(() => sectionTasks(items, today), [items, today]);
   const several = workspaceNames.size > 1;
-  const [show, setShow] = useState<Show>('now');
+  const [show, setShow] = useState<Show>('open');
   const [groupBy, setGroupBy] = useState<GroupBy>('folder');
 
   const lists: Record<Show, readonly TaskItem[]> = {

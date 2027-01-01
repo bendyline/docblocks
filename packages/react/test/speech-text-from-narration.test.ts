@@ -11,8 +11,8 @@ import {
   cleanNarrationText,
   narrationAsMarkdown,
   narrationRewriteChunks,
-} from '../src/Speech/narration-text.js';
-import { rewriteNarration } from '../src/Speech/narration-rewrite.js';
+} from '@bendyline/docblocks-engine/ai/narration-text';
+import { rewriteNarration } from '@bendyline/docblocks-engine/ai/narration-rewrite';
 import { transcribeNarrationAudio } from '../src/Speech/narration-transcription.js';
 
 function audio(seconds: number): AudioBuffer {

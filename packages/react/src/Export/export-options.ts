@@ -3,8 +3,14 @@
  */
 
 import { getThemeSummaries } from '@bendyline/squisq/schemas';
+import {
+  EXPORT_FORMATS,
+  EXPORT_FORMAT_FILES,
+  type ExportFormat,
+} from '@bendyline/docblocks-engine/export/formats';
+import { exportDialogThemeId } from '@bendyline/docblocks-engine/export/theme';
 
-export type ExportFormat = 'docx' | 'pdf' | 'pptx' | 'epub' | 'md' | 'html';
+export type { ExportFormat };
 
 /** Visual style for HTML export. */
 export type HtmlStyle =
@@ -61,14 +67,10 @@ export const FORMAT_LABELS: Record<ExportFormat, string> = {
   html: 'HTML (.html)',
 };
 
-export const FORMAT_EXTENSIONS: Record<ExportFormat, string> = {
-  docx: '.docx',
-  pdf: '.pdf',
-  pptx: '.pptx',
-  epub: '.epub',
-  md: '.md',
-  html: '.html',
-};
+/** Each format's file extension, with its dot (the engine's table). */
+export const FORMAT_EXTENSIONS = Object.fromEntries(
+  EXPORT_FORMATS.map((format) => [format, EXPORT_FORMAT_FILES[format].extension]),
+) as Record<ExportFormat, string>;
 
 const STORAGE_KEY = 'docblocks-export-options';
 
@@ -125,7 +127,7 @@ export function resolveExportDialogInitial(
   const base = lastOptions ?? DEFAULT_OPTIONS;
   return {
     ...base,
-    themeId: docThemeId || workspaceThemeId || DEFAULT_OPTIONS.themeId,
+    themeId: exportDialogThemeId({ documentThemeId: docThemeId, workspaceThemeId }),
     transformStyle: docTransformStyle || DEFAULT_OPTIONS.transformStyle,
   };
 }

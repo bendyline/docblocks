@@ -66,7 +66,6 @@ function installHost(overrides: Partial<DocBlocksHostFsV2API> = {}): MockHostSta
   };
   const fsV2 = { ...defaults, ...overrides };
   (globalThis as unknown as { docBlocksHost: DocBlocksHostAPI }).docBlocksHost = {
-    fs: {} as DocBlocksHostAPI['fs'],
     fsV2,
   } as DocBlocksHostAPI;
   return {
@@ -233,8 +232,10 @@ describe('ElectronFileSystemProviderV2', () => {
         events.push(`close:${id}`);
         return { ok: true, value: null };
       },
-      stat: async () => ({ ok: true, value: file }),
-      beginRead: async () => ({ ok: true, value: { transferId: 'download', entry: file } }),
+      stat: async () => {
+        throw new Error('A read must not stat first');
+      },
+      readFile: async () => ({ ok: true, value: { transferId: 'download', entry: file } }),
       readChunk: async (_instance, _id, offset) => ({
         ok: true,
         value: saved.slice(offset, offset + FILE_SYSTEM_TRANSFER_LIMITS.chunkBytes).buffer,
@@ -294,8 +295,7 @@ describe('ElectronFileSystemProviderV2', () => {
       lastModified: new Date(0).toISOString(),
     };
     installHost({
-      stat: async () => ({ ok: true, value: file }),
-      beginRead: async () => ({ ok: true, value: { transferId: 'download', entry: file } }),
+      readFile: async () => ({ ok: true, value: { transferId: 'download', entry: file } }),
       readChunk: async () => ({ ok: true, value: new ArrayBuffer(0) }),
       closeTransfer: async () => {
         closed = true;
@@ -305,6 +305,57 @@ describe('ElectronFileSystemProviderV2', () => {
     const provider = new ElectronFileSystemProviderV2('workspace', 'Workspace', '/tmp/workspace');
     await expectRejected(provider.readFile(file.path), 'io');
     expect(closed).to.equal(true);
+    await provider.dispose();
+  });
+
+  it('reads a small file in exactly one host call', async () => {
+    const file = {
+      kind: 'file' as const,
+      path: parseWorkspacePath('note.md'),
+      name: 'note.md',
+      size: 7,
+      version: parseFileSystemVersion('small'),
+      lastModified: new Date(0).toISOString(),
+    };
+    const calls: string[] = [];
+    installHost({
+      stat: async () => {
+        calls.push('stat');
+        return { ok: true, value: file };
+      },
+      readFile: async () => {
+        calls.push('readFile');
+        return {
+          ok: true,
+          value: { entry: file, data: new TextEncoder().encode('# Small').buffer },
+        };
+      },
+      beginRead: async () => {
+        calls.push('beginRead');
+        throw new Error('Not expected');
+      },
+    });
+    const provider = new ElectronFileSystemProviderV2('workspace', 'Workspace', '/tmp/workspace');
+    const read = await provider.readFile(file.path);
+    expect(new TextDecoder().decode(read!.data)).to.equal('# Small');
+    expect(calls).to.deep.equal(['readFile']);
+    await provider.dispose();
+  });
+
+  it('rejects a read transfer from a host that cannot continue one', async () => {
+    const file = {
+      kind: 'file' as const,
+      path: parseWorkspacePath('clip.webm'),
+      name: 'clip.webm',
+      size: FILE_SYSTEM_TRANSFER_LIMITS.chunkBytes + 1,
+      version: parseFileSystemVersion('large'),
+      lastModified: new Date(0).toISOString(),
+    };
+    installHost({
+      readFile: async () => ({ ok: true, value: { transferId: 'download', entry: file } }),
+    });
+    const provider = new ElectronFileSystemProviderV2('workspace', 'Workspace', '/tmp/workspace');
+    await expectRejected(provider.readFile(file.path), 'not-supported');
     await provider.dispose();
   });
 

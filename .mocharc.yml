@@ -1,5 +1,6 @@
 spec: 'packages/*/test/**/*.test.ts'
 require:
+  - './scripts/mocha-import-only-packages.mjs'
   - 'tsx'
   - './packages/react/test/setup.ts'
 timeout: 10000

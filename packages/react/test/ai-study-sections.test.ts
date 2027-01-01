@@ -6,7 +6,7 @@ import {
   studyBudget,
   studyCharacters,
   type StudyBudget,
-} from '../src/Ai/study-sections.js';
+} from '@bendyline/docblocks-engine/ai/study-sections';
 
 const SOURCE = [
   '---',

@@ -18,10 +18,11 @@ import {
   type EmbeddingsTokenizer,
 } from '@bendyline/docblocks/host';
 import manifest from '../embedding-model.json';
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { EmbeddingEngine, type EmbeddingChannel } from './embeddings/embedding-engine.js';
 import type { EmbeddingUtilityReply } from './embeddings/embedding-runtime.js';
 import { onnxRuntimeBinding } from './speech/kokoro-frontend.js';
+import { EMBEDDINGS_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 export interface EmbeddingModelManifest {
   readonly profileId: string;
@@ -194,12 +195,12 @@ export function createEmbeddingService(env: NodeJS.ProcessEnv = process.env): Em
 }
 
 export function registerEmbeddingsIpc(service: EmbeddingService): void {
-  registerTrustedIpcHandler('embeddings:status', 0, () => service.status());
+  handleTrustedChannel(EMBEDDINGS_CHANNELS.status, () => service.status());
   if (!service.available) return;
-  registerTrustedIpcHandler('embeddings:embed', 1, (_event, value: unknown) => {
+  handleTrustedChannel(EMBEDDINGS_CHANNELS.embed, (_event, value: unknown) => {
     const request = parseEmbeddingsRequest(value);
     if (!request) throw new Error('Invalid embedding request');
     return service.embed(request.kind, request.texts);
   });
-  registerTrustedIpcHandler('embeddings:tokenizer', 0, () => service.tokenizer());
+  handleTrustedChannel(EMBEDDINGS_CHANNELS.tokenizer, () => service.tokenizer());
 }

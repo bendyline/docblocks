@@ -17,10 +17,14 @@ const LOSSY_MARKDOWN = `# Warning matrix
 Introductory prose is intentionally not tabular.
 
 :::notice[Important]
-Container directives are not represented by every document format.
+Document formats keep the content of a container directive.
 :::
 
 ::pagebreak[Break]
+
+::toc
+
+::spacer
 
 Inline :badge[value] directive.
 
@@ -93,9 +97,10 @@ describe('MCP canonical linked warning matrix', function () {
 
     const directiveWarning = requireWarning(docx.diagnostics, 'docx', 'unsupported-markdown-node');
     expect(directiveWarning.message).to.include('unsupported Markdown node(s)');
-    expect(directiveWarning.message).to.include('containerDirective (1)');
-    expect(directiveWarning.message).to.include('leafDirective (1)');
-    expect(directiveWarning.message).to.include('textDirective (1)');
+    expect(directiveWarning.message).to.include('leafDirective (3)');
+    // Squisq 2.15.3 on writes these two into the document, so they are no loss.
+    expect(directiveWarning.message).not.to.include('containerDirective');
+    expect(directiveWarning.message).not.to.include('textDirective');
 
     const csvWarning = requireWarning(csv.diagnostics, 'csv', 'csv-table-selection');
     expect(csvWarning.message).to.equal(

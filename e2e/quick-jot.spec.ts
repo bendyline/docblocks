@@ -61,8 +61,10 @@ test('a jot becomes a document in the Unfiled drawer, with a dropped picture bes
   const field = jot.getByLabel('Jot something down');
   await field.fill('Venue ideas\nThe barn by the river');
   await expect(makeInto).toBeVisible();
-  // With no tasks folder or journal yet, a jot can only become a document.
-  await expect(jot.getByRole('button', { name: 'New task from jot' })).toHaveCount(0);
+  // With no tasks folder yet, Task is still offered and sets one up on first
+  // use; a journal must be started first, so there is no Journal button.
+  await expect(jot.getByRole('button', { name: 'New task from jot' })).toBeVisible();
+  await expect(jot.getByText('Task will set up a Tasks folder.')).toBeVisible();
   await expect(jot.getByRole('button', { name: 'Add jot to journal' })).toHaveCount(0);
   await dropFiles(page, jot, [{ name: 'venue.png', type: 'image/png', base64: PNG_BASE64 }]);
   const attached = jot.getByRole('list', { name: 'Attached files' });

@@ -85,7 +85,7 @@ describe('CompactWelcomeScreen', () => {
         Array.from(container.querySelectorAll('button')).find(
           (candidate) => (candidate.getAttribute('aria-label') ?? candidate.textContent) === name,
         );
-      button('Create a document')?.click();
+      button('More templates')?.click();
       button('Tour the welcome document')?.click();
       button('Dismiss welcome')?.click();
       expect(calls).to.deep.equal(['create', 'tour', 'dismiss']);
@@ -151,7 +151,7 @@ describe('bringing something to the welcome screen', () => {
         wide.container.querySelectorAll('.db-welcome-gateway-actions button'),
       ).map((button) => button.textContent?.trim());
       expect(wideLabels).to.deep.equal([
-        'Create a document',
+        'More templates',
         WELCOME_BRING_CONTENT_LABEL,
         'Tour the welcome document',
       ]);

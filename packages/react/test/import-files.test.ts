@@ -517,32 +517,4 @@ describe('importDroppedFiles — .dbk bundles', () => {
     expect(await provider.readFile('bundle.md')).to.equal('another writer');
     expect(await provider.exists('bundle_files')).to.equal(false);
   });
-
-  it('cleans up bundle files on a legacy provider and allows the same import to retry', async () => {
-    const provider = makeProvider();
-    const legacy = new Proxy(provider, {
-      get(target, key) {
-        if (key === 'v2') return undefined;
-        const member = Reflect.get(target, key);
-        return typeof member === 'function' ? member.bind(target) : member;
-      },
-    });
-    const commit = provider.commitFile.bind(provider);
-    provider.commitFile = async () => {
-      throw new Error('write failed');
-    };
-    const file = await dbkFile(
-      'bundle.dbk',
-      { 'main.md': '# Main', 'notes/a.md': '# A' },
-      'main.md',
-    );
-    expect((await importDroppedFiles([file], legacy)).failed[0]?.message).to.include(
-      'write failed',
-    );
-    expect(await provider.exists('bundle.md')).to.equal(false);
-    expect(await provider.exists('bundle_files/notes/a.md')).to.equal(false);
-    provider.commitFile = commit;
-    expect((await importDroppedFiles([file], legacy)).failed).to.deep.equal([]);
-    expect(await provider.readFile('bundle_files/notes/a.md')).to.equal('# A');
-  });
 });

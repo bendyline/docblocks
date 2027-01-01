@@ -5,24 +5,27 @@
  * the computer sleeps, so none runs longer than a minute before the wall
  * clock is read again, and waking re-reads it at once. A relaunch re-arms the set,
  * and anything that came due while the app was closed is shown once (as one
- * summary when there are several), so a reminder is never lost and never
- * repeated.
+ * notice when there are several), so a reminder is never lost and never
+ * repeated. A reminder's words say "today", so one missed until a later day is
+ * reworded rather than shown as it was.
  *
- * Electron is kept out of this module: `show` and the timers are injected, so
- * the scheduling rules are tested in Node.
+ * Electron is kept out of this module: `show`, `setBadge` and the timers are
+ * injected, so the scheduling rules are tested in Node.
  */
 
 import {
   NOTIFICATION_LIMITS,
   parseHostReminders,
   type HostReminder,
+  type OpenRequest,
 } from '@bendyline/docblocks/host';
+import { localDateOf, type LocalDate } from '@bendyline/docblocks/properties';
 
 export interface ReminderNotice {
   readonly title: string;
   readonly body: string;
-  /** The reminder to open when the notice is chosen; null for a summary. */
-  readonly reminder: HostReminder | null;
+  /** What choosing the notice opens: a document, or Home for several. */
+  readonly open: Extract<OpenRequest, { kind: 'workspace-file' | 'workspace-home' }>;
 }
 
 export interface ReminderStore {
@@ -40,6 +43,8 @@ export interface StoredReminders {
 export interface ReminderSchedulerOptions {
   readonly store: ReminderStore;
   readonly show: (notice: ReminderNotice) => void;
+  /** Set the app icon's count: a day has turned, perhaps with no window open. */
+  readonly setBadge?: (count: number) => void;
   readonly now?: () => number;
   readonly setTimer?: (callback: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
@@ -52,6 +57,55 @@ export interface ReminderSchedulerOptions {
  * `wake()`).
  */
 const TICK_MS = 60_000;
+
+/** How many of the reminders gathered into one notice it names. */
+const GATHERED_NAMES = 3;
+
+function dayOf(reminder: HostReminder): LocalDate {
+  return localDateOf(new Date(reminder.at));
+}
+
+function openHome(reminder: HostReminder): ReminderNotice['open'] {
+  return { kind: 'workspace-home', workspaceId: reminder.workspaceId };
+}
+
+function opens(reminder: HostReminder): ReminderNotice['open'] {
+  if (reminder.path === undefined) return openHome(reminder);
+  return {
+    kind: 'workspace-file',
+    workspaceId: reminder.workspaceId,
+    path: `/${reminder.path}`,
+  };
+}
+
+/** Several reminders in one line: a task by its name, a day's summary by the names in it. */
+function namesOf(reminders: readonly HostReminder[]): string {
+  return reminders
+    .slice(0, GATHERED_NAMES)
+    .map((reminder) => (reminder.path === undefined ? reminder.body : reminder.title))
+    .join(', ')
+    .concat(reminders.length > GATHERED_NAMES ? ', …' : '');
+}
+
+/**
+ * Reminders missed together, soonest first, without the repeats: a day's
+ * summary already names everything due that day, and a task due at a time may
+ * be in the set twice, on its own and as that day's only task.
+ */
+function withoutRepeats(missed: readonly HostReminder[]): HostReminder[] {
+  const summarized = new Set(
+    missed.filter((reminder) => reminder.path === undefined).map((reminder) => dayOf(reminder)),
+  );
+  const seen = new Set<string>();
+  return missed.filter((reminder) => {
+    if (reminder.path === undefined) return true;
+    const day = dayOf(reminder);
+    const key = JSON.stringify([day, reminder.workspaceId, reminder.path]);
+    if (summarized.has(day) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 function parseStored(value: unknown): StoredReminders | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -97,24 +151,7 @@ export class ReminderScheduler {
       this.reminders = stored.reminders;
       for (const id of stored.fired) this.fired.add(id);
     }
-    const now = this.now();
-    const missed = this.reminders.filter(
-      (reminder) => Date.parse(reminder.at) <= now && !this.fired.has(reminder.id),
-    );
-    if (missed.length === 1) {
-      this.fire(missed[0]!);
-    } else if (missed.length > 1) {
-      for (const reminder of missed) this.fired.add(reminder.id);
-      this.options.show({
-        title: `${missed.length} tasks came due`,
-        body: missed
-          .slice(0, 3)
-          .map((reminder) => reminder.title)
-          .join(', ')
-          .concat(missed.length > 3 ? ', …' : ''),
-        reminder: null,
-      });
-    }
+    this.catchUp(true);
     this.arm();
     await this.persist();
   }
@@ -156,12 +193,48 @@ export class ReminderScheduler {
     this.timer = null;
   }
 
-  /** Show every reminder in the set whose time has come. */
-  private catchUp(): void {
+  /**
+   * Show every reminder in the set whose time has come. Those from an earlier
+   * day are gathered into one notice; at launch (`gather`) so are today's.
+   */
+  private catchUp(gather = false): void {
+    if (this.disposed) return;
     const now = this.now();
-    for (const reminder of this.reminders) {
-      if (Date.parse(reminder.at) <= now) this.fire(reminder);
+    const due = this.pending().filter((reminder) => Date.parse(reminder.at) <= now);
+    if (due.length === 0) return;
+    for (const reminder of due) this.fired.add(reminder.id);
+
+    const today = localDateOf(new Date(now));
+    const missed = withoutRepeats(due);
+    const late = missed.filter((reminder) => dayOf(reminder) !== today);
+    const current = missed.filter((reminder) => dayOf(reminder) === today);
+    if (late.length === 1 && late[0]!.path !== undefined) {
+      this.options.show({
+        title: late[0]!.title,
+        body: 'Came due while you were away',
+        open: opens(late[0]!),
+      });
+    } else if (late.length > 0) {
+      this.options.show({
+        title: 'Tasks came due while you were away',
+        body: namesOf(late),
+        open: openHome(late[0]!),
+      });
     }
+    if (gather && current.length > 1) {
+      this.options.show({
+        title: `${current.length} tasks came due`,
+        body: namesOf(current),
+        open: openHome(current[0]!),
+      });
+    } else {
+      for (const reminder of current) {
+        this.options.show({ title: reminder.title, body: reminder.body, open: opens(reminder) });
+      }
+    }
+
+    const badge = due.filter((reminder) => reminder.badge !== undefined).at(-1)?.badge;
+    if (badge !== undefined) this.options.setBadge?.(badge);
   }
 
   /** Show what is due, then set one timer for the next reminder (or the next tick). */
@@ -183,12 +256,6 @@ export class ReminderScheduler {
       },
       Math.max(0, Math.min(next - now, TICK_MS)),
     );
-  }
-
-  private fire(reminder: HostReminder): void {
-    if (this.disposed || this.fired.has(reminder.id)) return;
-    this.fired.add(reminder.id);
-    this.options.show({ title: reminder.title, body: reminder.body, reminder });
   }
 
   private persist(): Promise<void> {

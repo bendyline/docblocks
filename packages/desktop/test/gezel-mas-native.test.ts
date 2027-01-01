@@ -59,7 +59,7 @@ describe('MAS native provenance, layout and signing', () => {
     previous = process.env.GEZEL_NATIVE_BIN_DIR;
     for (const key of ['darwin-arm64', 'darwin-arm64-metal'])
       await mkdir(path.join(root, key), { recursive: true });
-    for (const file of ['gezel-apple-fm', 'uv', 'gezel-sd-server'])
+    for (const file of ['gezel-apple-fm', 'uv', 'gezel-sd-server', 'gezel-whisper-server'])
       await writeFile(path.join(root, 'darwin-arm64', file), macho(2), { mode: 0o755 });
     await writeFile(path.join(root, 'darwin-arm64-metal', 'gezel-llama-server'), macho(2), {
       mode: 0o755,
@@ -126,10 +126,11 @@ describe('MAS native provenance, layout and signing', () => {
   it('verifies source pins, relocates code and signs executable inheritance separately from .so libraries', async () => {
     const { original, operation, signed } = await prepare();
     const manifest = parseMasNativeManifest(await operation, release);
-    expect(signed).to.have.length(4);
-    expect(signed.find((entry) => entry.file.endsWith('/gezel-apple-fm'))?.entitlements).to.equal(
-      '/app-source/entitlements.mas.inherit.plist',
-    );
+    expect(signed).to.have.length(5);
+    for (const helper of ['/gezel-apple-fm', '/gezel-sd-server'])
+      expect(signed.find((entry) => entry.file.endsWith(helper))?.entitlements).to.equal(
+        '/app-source/entitlements.mas.inherit.plist',
+      );
     expect(signed.find((entry) => entry.file.endsWith('.so'))?.entitlements).to.equal(null);
     expect(manifest.files['darwin-arm64/gezel-apple-fm'].sha256).not.to.equal(
       original.platforms['darwin-arm64'].files['gezel-apple-fm'].sha256,
@@ -153,13 +154,23 @@ describe('MAS native provenance, layout and signing', () => {
     expect(await readFile(path.join(root, 'darwin-arm64', 'LICENSE.txt'), 'utf8')).to.equal(
       'license',
     );
+    // Image generation ships: sd.cpp links ggml statically, so it brings no libraries.
+    expect(manifest.files['darwin-arm64/gezel-sd-server']).to.include({
+      bundlePath: 'Contents/Helpers/gezel-sd-server',
+      kind: 'executable',
+    });
+    expect(await readlink(path.join(root, 'darwin-arm64', 'gezel-sd-server'))).to.equal(
+      '../../../Helpers/gezel-sd-server',
+    );
+    // The rest of darwin-arm64 stays out.
     expect(
       (
         (await rejected(
-          readFile(path.join(root, 'darwin-arm64', 'gezel-sd-server')),
+          readFile(path.join(root, 'darwin-arm64', 'gezel-whisper-server')),
         )) as NodeJS.ErrnoException
       ).code,
     ).to.equal('ENOENT');
+    expect(manifest.files).not.to.have.property('darwin-arm64/gezel-whisper-server');
     await verify(manifest);
     expect(process.env.GEZEL_NATIVE_BIN_DIR).to.equal(previous);
   });
@@ -181,6 +192,11 @@ describe('MAS native provenance, layout and signing', () => {
     );
     await rm(path.join(root, 'darwin-arm64', 'uv'));
     await nativeManifest(root, release);
+    const imageServer = path.join(root, 'darwin-arm64', 'gezel-sd-server');
+    const imageBytes = await readFile(imageServer);
+    await rm(imageServer);
+    expect((await rejected(nativeManifest(root, release))).message).to.contain('Publish and pin');
+    await writeFile(imageServer, imageBytes, { mode: 0o755 });
     await rm(path.join(root, 'darwin-arm64', 'gezel-apple-fm'));
     expect((await rejected(nativeManifest(root, release))).message).to.contain('Publish and pin');
   });
@@ -210,6 +226,10 @@ describe('MAS native provenance, layout and signing', () => {
     expect(() => parseMasNativeManifest(value, release)).to.throw();
     delete value.files['darwin-arm64/gezel-apple-fm'];
     expect(() => parseMasNativeManifest(value, release)).to.throw();
+    const withoutImages = structuredClone(valid);
+    delete withoutImages.files['darwin-arm64/gezel-sd-server'];
+    delete withoutImages.symlinks['darwin-arm64/gezel-sd-server'];
+    expect(() => parseMasNativeManifest(withoutImages, release)).to.throw('image inference');
   });
 
   it('rejects changed byte hashes, added executables and redirected native symlinks', async () => {

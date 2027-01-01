@@ -5,6 +5,7 @@ import path from 'node:path';
 import { buildLinkedGezel, gezelBuildPackages } from '../../../scripts/build-linked-gezel.js';
 import {
   GEZEL_PACKAGES,
+  installedGezelPath,
   linkGezel,
   linkedGezelRoot,
   repoRoot,
@@ -33,7 +34,7 @@ describe('local Gezel links', () => {
     );
   }
 
-  const installed = (name: string) => path.join(root, 'packages/desktop/node_modules', name);
+  const installed = (name: string) => installedGezelPath(root, name);
   const saved = (name: string) =>
     path.join(root, 'packages/desktop/node_modules/.docblocks-gezel', name);
 
@@ -86,6 +87,23 @@ describe('local Gezel links', () => {
     }
     expect(fs.readFileSync(lock, 'utf8')).to.equal('unchanged lockfile');
     expect(fs.readFileSync(rootSdk, 'utf8')).to.equal('other workspace SDK');
+  });
+
+  it('does not bring back a copy saved before npm hoisted the package out of the folder', () => {
+    // An earlier link saved these, then an install moved the packages to the
+    // root: nothing is installed here any more, and the saved copies are old.
+    for (const [, name] of GEZEL_PACKAGES) {
+      fs.mkdirSync(path.dirname(saved(name)), { recursive: true });
+      fs.renameSync(installed(name), saved(name));
+    }
+    linkGezel(root);
+    expect(linkedGezelRoot(root)).to.equal(source);
+    unlinkGezel(root);
+    for (const [, name] of GEZEL_PACKAGES) {
+      // Left empty, so the root's copy resolves, as it did before linking.
+      expect(fs.existsSync(installed(name))).to.equal(false);
+      expect(fs.existsSync(saved(name))).to.equal(false);
+    }
   });
 
   it('validates every source before replacing any installed package', () => {
@@ -204,6 +222,7 @@ describe('local Gezel links', () => {
       '@bendyline/gezel-client',
       '@bendyline/gezel-app-sdk',
       '@bendyline/gezel-inference',
+      '@bendyline/gezel-app-kit',
     ]);
   });
 

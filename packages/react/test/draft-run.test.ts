@@ -5,8 +5,8 @@ import type {
   AiResult,
   DocBlocksHostAiAPI,
 } from '@bendyline/docblocks/host';
-import { buildDraftRequest } from '../src/Ai/ai-assistant.js';
-import { runDraft, settleDraft } from '../src/Ai/draft-run.js';
+import { buildDraftRequest } from '@bendyline/docblocks-engine/ai/ai-assistant';
+import { runDraft, settleDraft } from '@bendyline/docblocks-engine/ai/draft-run';
 
 type Reply = { text: string; finishReason?: 'stop' | 'length' } | { error: string };
 

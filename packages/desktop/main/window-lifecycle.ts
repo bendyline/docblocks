@@ -6,6 +6,7 @@ import type {
   HostPrepareCloseResult,
 } from '@bendyline/docblocks/host';
 import { assertTrustedIpcSender } from './ipc-authority.js';
+import { LIFECYCLE_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 const DEFAULT_PREPARE_TIMEOUT_MS = 15_000;
 
@@ -33,7 +34,7 @@ let ipcRegistered = false;
 export function registerWindowLifecycleIpc(): void {
   if (ipcRegistered) return;
   ipcRegistered = true;
-  ipcMain.on('lifecycle:prepare-close-result', (event, payload: unknown) => {
+  ipcMain.on(LIFECYCLE_EVENTS.prepareCloseResult.name, (event, payload: unknown) => {
     try {
       assertTrustedIpcSender(event);
     } catch {
@@ -44,7 +45,7 @@ export function registerWindowLifecycleIpc(): void {
     if (!pending || pending.webContentsId !== event.sender.id) return;
     settlePending(pending, payload.result);
   });
-  ipcMain.on('lifecycle:request-window-close', (event) => {
+  ipcMain.on(LIFECYCLE_EVENTS.requestWindowClose.name, (event) => {
     try {
       assertTrustedIpcSender(event);
     } catch {
@@ -85,7 +86,7 @@ export function cancelPreparedWindow(win: BrowserWindow): void {
   if (!requestId) return;
   preparedRequestByWindow.delete(win);
   try {
-    win.webContents.send('lifecycle:cancel-close', requestId);
+    win.webContents.send(LIFECYCLE_EVENTS.cancelClose.name, requestId);
   } catch {
     // The renderer disappeared while cancellation was being delivered.
   }
@@ -171,6 +172,12 @@ export function prepareWindow(
   if (win.isDestroyed()) {
     return Promise.resolve({ status: 'ready', persistedRevision: 0 });
   }
+  // A dead renderer cannot answer, and has nothing left to save: its unsaved
+  // typing is already in the recovery journal on disk. Waiting for the
+  // handshake would only hold the close for the whole timeout.
+  if (win.webContents.isCrashed()) {
+    return Promise.resolve({ status: 'ready', persistedRevision: 0 });
+  }
   const existing = pendingByWindow.get(win);
   if (existing) return existing;
 
@@ -195,7 +202,7 @@ export function prepareWindow(
       if (!pending) return;
       if (!win.isDestroyed()) {
         try {
-          win.webContents.send('lifecycle:cancel-close', requestId);
+          win.webContents.send(LIFECYCLE_EVENTS.cancelClose.name, requestId);
         } catch {
           // The blocked result below is still delivered to the main flow.
         }
@@ -217,7 +224,7 @@ export function prepareWindow(
     pendingByRequest.set(requestId, pending);
     win.once('closed', onClosed);
     try {
-      win.webContents.send('lifecycle:prepare-close', request);
+      win.webContents.send(LIFECYCLE_EVENTS.prepareClose.name, request);
     } catch {
       settlePending(pending, {
         status: 'blocked',

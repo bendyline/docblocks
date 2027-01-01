@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { csvDataReader } from '@bendyline/squisq-formats/data';
-import { signatureMatches } from '../packages/react/src/Ai/chart-candidates.js';
+import { signatureMatches } from '../packages/engine/src/ai/chart-candidates.js';
 import {
   DEFAULT_CHART_PLAN,
   chartCandidates,
@@ -35,8 +35,8 @@ import {
   planCharts,
   type ChartPlanVariant,
   type PlannedChart,
-} from '../packages/react/src/Ai/chart-plan.js';
-import { findDataSources, type DataSource } from '../packages/react/src/Ai/chart-sources.js';
+} from '../packages/engine/src/ai/chart-plan.js';
+import { findDataSources, type DataSource } from '../packages/engine/src/ai/chart-sources.js';
 import { endpointChat, type RecordedCall } from '../packages/bench/src/endpoint.js';
 
 const root = path.resolve(import.meta.dirname, '..');

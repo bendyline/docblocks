@@ -9,6 +9,7 @@ import {
   parseNotificationPermission,
   type DocBlocksHostNotificationsAPI,
 } from '@bendyline/docblocks/host';
+import { NOTIFICATIONS_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 export interface NotificationsIpc {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
@@ -16,14 +17,15 @@ export interface NotificationsIpc {
 
 export function createNotificationsApi(ipc: NotificationsIpc): DocBlocksHostNotificationsAPI {
   return {
-    status: async () => parseNotificationPermission(await ipc.invoke('notifications:status')),
+    status: async () =>
+      parseNotificationPermission(await ipc.invoke(NOTIFICATIONS_CHANNELS.status.name)),
     requestPermission: async () =>
-      parseNotificationPermission(await ipc.invoke('notifications:requestPermission')),
+      parseNotificationPermission(await ipc.invoke(NOTIFICATIONS_CHANNELS.requestPermission.name)),
     syncReminders: async (reminders) => {
-      await ipc.invoke('notifications:syncReminders', parseHostReminders(reminders));
+      await ipc.invoke(NOTIFICATIONS_CHANNELS.syncReminders.name, parseHostReminders(reminders));
     },
     setBadge: async (count) => {
-      await ipc.invoke('notifications:setBadge', parseBadgeCount(count));
+      await ipc.invoke(NOTIFICATIONS_CHANNELS.setBadge.name, parseBadgeCount(count));
     },
   };
 }

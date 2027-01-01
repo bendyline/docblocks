@@ -32,7 +32,7 @@ export function createStudyAssistant(ai: DocBlocksHostAiAPI): StudyAssistant {
       const status = await ai.status();
       if (status.kind !== 'ready' || !status.model)
         throw new Error(unavailableSentence(status) || 'AI is not available.');
-      const { generateStudyCards } = await import('./study-ai.js');
+      const { generateStudyCards } = await import('@bendyline/docblocks-engine/ai/study-ai');
       await generateStudyCards(ai, request.sections, {
         model: status.model,
         kinds: request.kinds,

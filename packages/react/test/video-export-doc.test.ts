@@ -110,14 +110,20 @@ describe('video export document', () => {
     );
   });
   it('exports a section with a body as a content slide that keeps its table', async () => {
-    // The raw document is what the exporter used to receive: title only.
-    const raw = markdownToDoc(parseMarkdown(TALK));
+    // Squisq draws a section with one table itself; a second table leaves the
+    // raw document, which the exporter used to receive, with the title only.
+    const talk = `${TALK}
+| Runtime | Tokens per second |
+| --- | --- |
+| llama.cpp | 41 |
+`;
+    const raw = markdownToDoc(parseMarkdown(talk));
     const rawParameters = raw.blocks
       .flatMap((block) => [block, ...(block.children ?? [])])
       .find((block) => block.id === 'parameters');
     expect(rawParameters?.template).to.equal('sectionHeader');
 
-    const exported = await buildVideoExportDoc(TALK, { fileName: 'notes/perf.md' });
+    const exported = await buildVideoExportDoc(talk, { fileName: 'notes/perf.md' });
     const parameters = slide(exported, 'parameters');
     expect(parameters.template).to.equal('content');
     expect(parameters.title).to.equal('Parameters');

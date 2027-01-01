@@ -8,6 +8,7 @@ import {
   kindFoldersFromMarkers,
   sectionTasks,
   taskItemsFromDocuments,
+  taskWhere,
 } from '../src/Tasks/task-model.js';
 
 const p = parseWorkspacePath;
@@ -150,6 +151,11 @@ describe('task model', () => {
       ['Active', false],
       ['Done', false],
     ]);
+  });
+
+  it('says which folders a task is in, or that it is in none', () => {
+    expect(taskWhere({ path: p('Tasks/Active/Water plants.md') })).to.equal('Tasks › Active');
+    expect(taskWhere({ path: p('Water plants.md') })).to.equal('Top of the workspace');
   });
 
   it('labels due dates the way a person would say them', () => {

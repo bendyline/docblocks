@@ -18,6 +18,8 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const run = promisify(execFile);
 const commandOptions = { timeout: 60000, maxBuffer: 1024 * 1024 };
+/** What MAS keeps from `darwin-arm64`; main/ai/gezel-mas-native.ts lists the same. */
+const MAS_DARWIN_ARM64_EXECUTABLES = new Set(['gezel-apple-fm', 'gezel-sd-server']);
 
 async function nativeManifest(root, release) {
   const platforms = {};
@@ -55,11 +57,11 @@ async function nativeManifest(root, release) {
     platforms[key] = { files, symlinks };
   }
   if (
-    !platforms['darwin-arm64']?.files['gezel-apple-fm'] ||
+    [...MAS_DARWIN_ARM64_EXECUTABLES].some((file) => !platforms['darwin-arm64']?.files[file]) ||
     !platforms['darwin-arm64-metal']?.files['gezel-llama-server']
   ) {
     throw new Error(
-      'MAS requires a Gezel inference pin whose native release includes gezel-apple-fm and llama.cpp Metal. Publish and pin the new native release, then update the desktop Gezel inference dependency.',
+      'MAS requires a Gezel inference pin whose native release includes gezel-apple-fm, gezel-sd-server and llama.cpp Metal. Publish and pin the new native release, then update the desktop Gezel inference dependency.',
     );
   }
   return { schemaVersion: 2, release, platforms };
@@ -94,9 +96,12 @@ async function prepareMasNative({
   for (const [key, platform] of Object.entries(original.platforms)) {
     for (const file of Object.keys(platform.files).sort()) {
       const source = path.join(root, key, file);
-      // MAS text inference needs Apple and the Metal payload. UV only provisions
-      // Python for MLX, which store builds withhold, and installs code at runtime.
-      if (key === 'darwin-arm64' && file !== 'gezel-apple-fm') {
+      // MAS ships Apple's model, the Metal llama.cpp payload and sd.cpp's image
+      // server, which links ggml statically and embeds its Metal shaders, so it
+      // brings no libraries. Everything else in darwin-arm64 stays out. UV only
+      // provisions Python for MLX, which store builds withhold, and installs
+      // code at runtime.
+      if (key === 'darwin-arm64' && !MAS_DARWIN_ARM64_EXECUTABLES.has(file)) {
         await rm(source);
         continue;
       }

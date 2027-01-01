@@ -3,9 +3,7 @@ import type {
   AiImageModel,
   AiImageStyle,
   AiImagesAPI,
-  AiModelDownloadInfo,
   AiProgress,
-  DocBlocksHostAiAPI,
   DocBlocksHostSpeechAPI,
   SpeechModelInfo,
   SpeechProgress,
@@ -108,7 +106,6 @@ function sessionFor<Owner extends object, Item, Progress>(
   return session;
 }
 
-const text = new WeakMap<DocBlocksHostAiAPI, ModelDownload<AiModelDownloadInfo, AiProgress>>();
 const image = new WeakMap<
   AiImagesAPI,
   ModelDownload<
@@ -125,7 +122,6 @@ const speech = new WeakMap<
 >();
 const noSpeech = new ModelDownload<SpeechModelInfo, SpeechProgress>();
 
-export const textModelDownloads = (api: DocBlocksHostAiAPI) => sessionFor(text, api);
 export const imageModelDownloads = (api: AiImagesAPI) => sessionFor(image, api);
 export const speechModelDownloads = (api: DocBlocksHostSpeechAPI | undefined) =>
   api ? sessionFor(speech, api) : noSpeech;

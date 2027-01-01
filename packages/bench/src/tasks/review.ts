@@ -22,7 +22,7 @@ import {
   startReviewRun,
   type AiReviewFinding,
   type AiReviewStyle,
-} from '@bendyline/docblocks-react/ai';
+} from '@bendyline/docblocks-engine/ai';
 import type { BenchAnswerKeyItem, BenchCaseInfo, BenchJudgeSpec } from '../contract.js';
 import { caseId, readFixture, readFixtureJson } from '../fixtures.js';
 import { check, shareCheck, type BenchTask, type TaskCaseResult } from './types.js';

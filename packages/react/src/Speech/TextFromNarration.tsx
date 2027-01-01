@@ -10,7 +10,7 @@ import {
   cleanNarrationText,
   MAX_NARRATION_CHARACTERS,
   narrationAsMarkdown,
-} from './narration-text.js';
+} from '@bendyline/docblocks-engine/ai/narration-text';
 import { NarrationRewriteAction } from './NarrationRewriteAction.js';
 
 interface Props {

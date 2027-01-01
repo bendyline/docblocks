@@ -7,6 +7,7 @@ import {
   FILE_SYSTEM_TRANSFER_LIMITS as TRANSFER_LIMITS,
   type DocBlocksHostFsV2API,
   type HostFileSystemEnumerationStep,
+  type HostFileSystemReadTransfer,
   type HostFileSystemV2Result,
   type HostFileSystemV2WatchMessage,
 } from '../host/filesystem-v2.js';
@@ -139,15 +140,16 @@ export class HostFileSystemProviderV2 implements FileSystemProviderV2 {
       'read',
       async () => {
         const host = this.getTransport('read');
-        if (host.beginRead && host.readChunk && host.closeTransfer) {
-          const value = unwrap(await host.stat(this.instanceId, canonical), 'read');
-          const stat = value ? normalizeEntry(value) : null;
-          if (stat?.kind === 'file' && stat.size > this.limits.chunkBytes) {
-            return { ok: true, value: await this.readTransferredFile(host, canonical) };
-          }
-        }
         const value = unwrap(await host.readFile(this.instanceId, canonical), 'read');
         if (!value) return { ok: true, value: null };
+        // Untrusted until normalized: the type says what the host promised, not what it sent.
+        if (typeof value !== 'object') {
+          throw new TypeError('Filesystem transport returned an invalid file read.');
+        }
+        // A file larger than one message arrives as a transfer the host began.
+        if ('transferId' in value) {
+          return { ok: true, value: await this.readTransferredFile(host, canonical, value) };
+        }
         const entry = normalizeFile(value.entry);
         const data = copyWireBuffer(value.data);
         if (data.byteLength !== entry.size) {
@@ -270,22 +272,22 @@ export class HostFileSystemProviderV2 implements FileSystemProviderV2 {
     );
   }
 
+  /** Continue a read transfer the host began in answer to `readFile`, then release it. */
   private async readTransferredFile(
     host: DocBlocksHostFsV2API,
     path: WorkspacePath,
-  ): Promise<FileSystemFileRead | null> {
-    if (!host.beginRead || !host.readChunk || !host.closeTransfer) {
-      throw new FsError('not-supported', 'Large file transfers are unavailable.');
-    }
-    const transfer = unwrap(await host.beginRead(this.instanceId, path), 'read');
-    if (transfer === null) return null;
-    if (
-      !isRecord(transfer) ||
-      Object.keys(transfer).some((key) => key !== 'transferId' && key !== 'entry')
-    ) {
+    transfer: HostFileSystemReadTransfer,
+  ): Promise<FileSystemFileRead> {
+    if (Object.keys(transfer).some((key) => key !== 'transferId' && key !== 'entry')) {
       throw new TypeError('Filesystem returned an invalid transfer.');
     }
     const id = normalizeTransferId(transfer.transferId);
+    if (!host.readChunk || !host.closeTransfer) {
+      throw new FsError('not-supported', 'Large file transfers are unavailable.', {
+        operation: 'read',
+        path,
+      });
+    }
     try {
       const entry = normalizeFile(transfer.entry);
       if (entry.path !== path || entry.size > this.limits.fileBytes) {

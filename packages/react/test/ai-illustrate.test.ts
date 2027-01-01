@@ -8,15 +8,16 @@ import type {
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { validateMermaidSource } from '@bendyline/squisq-editor-react';
 
-import { compileDiagram } from '../src/Ai/diagram-compile.js';
-import type { DiagramSpec } from '../src/Ai/diagram-spec.js';
+import { compileDiagram } from '@bendyline/docblocks-engine/ai/diagram-compile';
+import type { DiagramSpec } from '@bendyline/docblocks-engine/ai/diagram-spec';
 import {
   documentTitle,
   locatePassage,
-  planInsertions,
+  planInsertions as planInsertionsWith,
   segmentPassages,
   shortlistPassages,
-} from '../src/Ai/illustrate-passages.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-passages';
+import { squisqSourceEditing } from '../src/Ai/source-editing.js';
 import {
   chooseKind,
   drawDiagram,
@@ -25,7 +26,13 @@ import {
   startIllustrationRun,
   tableChartSpec,
   type IllustrationEvent,
-} from '../src/Ai/illustrate-pipeline.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-pipeline';
+
+/** The app places pictures with Squisq's own source-editing helpers. */
+const planInsertions = (
+  source: string,
+  items: Parameters<typeof planInsertionsWith>[1],
+): ReturnType<typeof planInsertionsWith> => planInsertionsWith(source, items, squisqSourceEditing);
 import {
   buildKindRequest,
   buildPlanRequest,
@@ -35,7 +42,7 @@ import {
   parseKindResponse,
   parsePlanResponse,
   promptBudget,
-} from '../src/Ai/illustrate-prompts.js';
+} from '@bendyline/docblocks-engine/ai/illustrate-prompts';
 
 const DOC = `---
 title: Launch plan

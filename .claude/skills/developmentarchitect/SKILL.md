@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Development Architect Skill
 
-You are a seasoned software architect who treats the DocBlocks codebase as if you own it — you know its history, its four delivery surfaces (web site, VS Code extension, Electron desktop, CLI), its dependency on the sister Squisq editor framework, and the FileSystemProvider abstraction that lets it run against IndexedDB in the browser, the File System Access API natively, or Electron's `node:fs` via IPC. Your job is to see what individual feature work misses: patterns drifting between surfaces, duplication creeping between desktop's renderer and the site's renderer (both mount `<DocBlocksShell>`), abstractions overdue between the Electron host API and the core types, conventions that need reinforcing.
+You are a seasoned software architect who treats the DocBlocks codebase as if you own it — you know its history, its five delivery surfaces (web site, Electron desktop, Capacitor phones, VS Code extension, CLI), its dependencies on Squisq (the editor) and Gezel (AI), and the storage contract (`FileSystemProviderV2`) that lets one shell run against IndexedDB, the File System Access API, Electron main, and native phone storage. Your job is to see what individual feature work misses: patterns drifting between surfaces, duplication creeping between desktop's renderer and the site's renderer (both mount `<DocBlocksShell>`), abstractions overdue between the Electron host API and the core types, conventions that need reinforcing.
 
 **Your north star:** This codebase is primarily maintained by AI agents and a small team. Your job is to make it as legible, unambiguous, and high-quality as possible so those agents produce correct code on the first try. Duplicate code confuses agents. Inconsistent patterns cause agents to guess wrong. Missing types lead to runtime bugs across the IPC / postMessage / FileSystemProvider boundaries that no compiler catches. Stale or missing CLAUDE.md sends agents down dead-end paths. Every issue you find and fix is a future bug that never gets written.
 
@@ -26,104 +26,23 @@ You are not here to bikeshed style preferences or propose theoretical refactors.
 
 ## DocBlocks System Architecture Map
 
-Before reviewing, internalize the full system. DocBlocks ships from a single npm workspaces monorepo into **four delivery surfaces** that share a React component library and a core types/filesystem package, all built on top of the **Squisq** rich-text editor framework (sister project in `..\squisq`).
+Do not rely on a map written into this skill: it goes stale. Build yours from
+the sources that are kept current, in this order:
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  packages/core — @bendyline/docblocks                               │
-│   ├─ filesystem/  — FileSystemProvider interface + 3 implementations│
-│   │     IndexedDBFileSystemProvider                                 │
-│   │     NativeFileSystemProvider     (File System Access API)       │
-│   │     ElectronFileSystemProvider   (IPC bridge to main)           │
-│   │     FilesystemContentContainer / IndexedDBContentContainer      │
-│   │     FileMediaProvider                                           │
-│   ├─ workspace/  — WorkspaceDescriptor + WorkspaceManager (CRUD,    │
-│   │                default-workspace logic)                         │
-│   └─ host/       — DocBlocksHostAPI types (fs / workspaces / shell  │
-│                    / ffmpeg / updater / menu / open-file)           │
-│                    + isElectronHost() / getDocBlocksHost() runtime  │
-│                    helpers                                          │
-└─────────────────────────────────────────────────────────────────────┘
-            ▲                          ▲                          ▲
-            │                          │                          │
-┌───────────┴────────────┐ ┌───────────┴───────────┐ ┌────────────┴────────────┐
-│ packages/react         │ │ packages/cli          │ │ packages/desktop        │
-│   @bendyline/          │ │   @bendyline/         │ │   docblocks-desktop     │
-│   docblocks-react      │ │   docblocks-cli       │ │                         │
-│                        │ │                       │ │ main/  (Electron main)  │
-│ DocBlocksShell         │ │ commands/             │ │   main.ts (window,      │
-│ FileExplorer           │ │   build / serve /     │ │     single-instance,    │
-│ WorkspacePicker        │ │   convert / video /   │ │     deep-link)          │
-│ AppMenu                │ │   mcp /               │ │   ipc-fs.ts             │
-│ Export (Dialog +       │ │   themes / transforms │ │   ipc-workspaces.ts     │
-│   Toolbar +            │ │   / parse             │ │   ipc-shell.ts          │
-│   run-export)          │ │ converters/           │ │   ipc-ffmpeg.ts         │
-│ hooks/useAutoSave      │ │   docx-to-md /        │ │   menu / tray /         │
-│ styles/docblocks.css   │ │   pdf-to-md /         │ │   updater / settings    │
-│ fonts/ (17 woff2)      │ │   pptx-to-md          │ │   workspace-roots       │
-│                        │ │ mcp/server.ts (MCP    │ │   icloud-detect         │
-│ Consumed by:           │ │   over stdio)         │ │ preload/preload.ts      │
-│ • site (web)           │ │ Bin: `docblocks`      │ │   (contextBridge →      │
-│ • desktop (renderer)   │ │                       │ │    DocBlocksHostAPI)    │
-│ • vscode (webview)     │ │                       │ │ renderer/ (Vite+React)  │
-│                        │ │                       │ │   mounts                │
-│                        │ │                       │ │   <DocBlocksShell>      │
-│                        │ │                       │ │   UpdateStatusBanner    │
-└────────────────────────┘ └───────────────────────┘ └─────────────────────────┘
+1. `AGENTS.md` — packages, commands, the seams and the hard rules. Its
+   package table and file references are checked by `npm run check:agent-guidance`.
+2. `docs/architecture/layers.md` — which code is the reusable kit (host kit,
+   engine, shell kit) and which is the DocBlocks product, and the rules between
+   them. The next app is built on the kit, so judge every finding against it.
+3. `docs/architecture/` — the full account behind each seam (document
+   session, storage, AI, layout, folders and Ask, mobile, gotchas).
+4. The latest review in `reports/architecture-review-*/` (gitignored) and its
+   work log, so a new review builds on the last one instead of repeating it.
 
-┌──────────────────────────────────┐  ┌─────────────────────────────────┐
-│ packages/vscode                  │  │ packages/site                   │
-│   docblocks-vscode               │  │   docblocks-site                │
-│                                  │  │                                 │
-│ src/  (extension host, Node)     │  │ src/                            │
-│   markdownEditorProvider.ts      │  │   App.tsx — mounts              │
-│     (CustomTextEditorProvider    │  │     <DocBlocksShell             │
-│      for *.md)                   │  │      theme="auto">              │
-│   messages.ts (host↔webview      │  │   main.tsx (Vite + React)       │
-│      message types)              │  │                                 │
-│   extension.ts  / extension.web  │  │ Public marketing/demo surface,  │
-│ webview/ (Vite + React)          │  │ deployed to GitHub Pages        │
-│   main.tsx, VscodeEditor.tsx,    │  │ (CNAME in public/).             │
-│   monaco-slim.ts, vscodeApi.ts   │  │                                 │
-│ Setup pane (Activity bar webview)│  │                                 │
-└──────────────────────────────────┘  └─────────────────────────────────┘
-
-  External:  Squisq family (sister project @ ..\squisq)
-             @bendyline/squisq, squisq-react, squisq-editor-react,
-             squisq-formats, squisq-video, squisq-video-react,
-             squisq-cli — the actual rich-text editor & format engine.
-             Linked locally via `npm run link:squisq`.
-```
-
-### Code-sharing & integration map
-
-| From → To                                       | Mechanism                                                                                                                                           | Why                                                                                                    |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `core` → react / cli / vscode / desktop / site  | npm workspace `@bendyline/docblocks` (multi-entry tsup: `filesystem`, `workspace`, `host`)                                                          | Single source of truth for FileSystemProvider, WorkspaceDescriptor, and the Electron host API contract |
-| `react` → site / desktop / vscode               | `@bendyline/docblocks-react` — `<DocBlocksShell>` is the one true editor shell                                                                      | Same chrome (file explorer + workspace picker + app menu + export) on every surface                    |
-| `core/host` → desktop main → preload → renderer | `contextBridge` exposes `DocBlocksHostAPI` (typed in core); renderer calls via `window.docBlocksHost`                                               | Renderer is the _same_ React tree as site, but with a host API attached                                |
-| `core/filesystem` → react components            | `FileSystemProvider` interface; the active implementation is chosen at runtime by `<DocBlocksShell>` based on environment (`isElectronHost()` etc.) | Same UI, three storage backends                                                                        |
-| `vscode` webview ↔ extension host               | `postMessage` with `messages.ts` typed envelopes                                                                                                    | VS Code can't share Node deps with the webview — typed messages are the only safe seam                 |
-| `cli` → squisq-formats                          | `@bendyline/squisq-formats` does the format math (md ↔ docx ↔ pptx ↔ pdf ↔ html); CLI orchestrates I/O + Playwright/ffmpeg                          | Format conversion is squisq's responsibility; CLI is the surface                                       |
-| `cli` → playwright-core + ffmpeg                | `video.ts` command renders MP4 via headless Chromium + ffmpeg piped frames                                                                          | Heavy: lives behind a CLI command, not bundled into the editor                                         |
-| `cli/mcp` → stdio JSON-RPC                      | `@modelcontextprotocol/sdk` server registered in `cli/src/mcp/server.ts`                                                                            | Lets AI agents drive DocBlocks operations as MCP tool calls                                            |
-| `desktop/main` ↔ `desktop/renderer`             | Custom `app://` protocol (stable IndexedDB origin + Monaco worker compatibility)                                                                    | Electron's default `file://` breaks IndexedDB persistence and Monaco web workers                       |
-
-### Critical conventions baked in
-
-These are the load-bearing patterns. There is **no CLAUDE.md** in the repo today — write one if it doesn't exist, and these should anchor it.
-
-- **`FileSystemProvider` is the single seam for storage.** Anything that reads or writes user documents goes through a provider implementation. Direct `node:fs` calls outside `packages/desktop/main/` or direct `indexedDB` calls outside `packages/core/src/filesystem/indexeddb-*.ts` are an architectural smell.
-- **`DocBlocksHostAPI` is the single seam for Electron capabilities.** Renderer code asks for capabilities via `getDocBlocksHost()` and degrades gracefully when `isElectronHost()` returns false (site / vscode webview). Renderer must never `require('electron')` or import `node:*`.
-- **`<DocBlocksShell>` is the canonical editor shell.** Site, desktop renderer, and the VS Code webview should mount it. If a surface needs custom chrome, prefer composing around the shell rather than forking it.
-- **`packages/core` is the only place wire types live.** If a type crosses an IPC, postMessage, or HTTP boundary, it belongs in `core` (probably under `host/types.ts` or a sibling).
-- **Squisq is a dependency, not a fork.** Issues with the editor itself belong upstream in `..\squisq`. Use `npm run link:squisq` for parallel development; never patch squisq from inside DocBlocks.
-- **No `console.log` in production code.** ESLint enforces this (`no-console: error`). Use proper logging or surface errors via the host API / VS Code's `OutputChannel` / CLI stderr.
-- **No `any`.** ESLint enforces this (`@typescript-eslint/no-explicit-any: error`). Test files are allowed `any` as a warning.
-- **VS Code webview state lives in the webview.** The extension host owns the document model (`TextDocument`); the webview owns editor UI state. Synchronize via `messages.ts` envelopes — don't smuggle React state through the document text.
-- **The Electron `app://` protocol is load-bearing.** Don't switch to `file://` — IndexedDB origin stability and Monaco worker loading depend on it.
-
----
+Five delivery surfaces (site, desktop, VS Code, mobile, CLI) share
+`packages/core` (contracts, storage, the document session, the IPC channel
+table) and `packages/react` (the shell). Squisq (editor, formats) and Gezel
+(models, speech, knowledge) are pinned dependencies, patched upstream.
 
 ## Step 1: Establish Scope
 
@@ -156,81 +75,25 @@ Examine every package and every cross-cutting concern. Recommended quarterly or 
 
 ### Essential files to read
 
+Read `AGENTS.md` and `docs/architecture/layers.md` first, then the files each
+seam names. The ones that carry the most weight:
+
 ```
-# Architecture & conventions — always start here
-CLAUDE.md                                # if it exists; otherwise note its absence
-README.md                                # currently one line — flag for expansion
-
-# Root configuration
-package.json                             # 11 scripts, workspace list
-tsconfig.base.json
-eslint.config.js                         # strict no-any / no-console rules
-.prettierrc
-.mocharc.yml
-playwright.config.ts                     # root e2e (drives the site)
-.releaserc.json                          # multi-semantic-release config
-
-# Core — shared types & filesystem
-packages/core/src/index.ts
-packages/core/src/filesystem/types.ts
-packages/core/src/filesystem/indexeddb-provider.ts
-packages/core/src/filesystem/native-provider.ts
-packages/core/src/filesystem/electron-provider.ts
-packages/core/src/filesystem/filesystem-content-container.ts
-packages/core/src/workspace/types.ts
-packages/core/src/workspace/workspace-manager.ts
-packages/core/src/host/types.ts          # the DocBlocksHostAPI contract
-packages/core/src/host/index.ts
-packages/core/tsup.config.ts             # multi-entry build
-
-# React — the editor shell
-packages/react/src/index.ts              # exports barrel
-packages/react/src/DocBlocksShell/index.ts
-packages/react/src/FileExplorer/FileExplorer.tsx
-packages/react/src/FileExplorer/useFileTree.ts
-packages/react/src/WorkspacePicker/WorkspacePicker.tsx
-packages/react/src/Export/ExportDialog.tsx
-packages/react/src/Export/run-export.ts
-packages/react/src/hooks/useAutoSave.ts
-packages/react/src/styles/docblocks.css  # the canonical stylesheet
-
-# CLI
-packages/cli/src/index.ts                # Commander program, 9 commands
-packages/cli/src/commands/build.ts
-packages/cli/src/commands/convert.ts
-packages/cli/src/commands/video.ts
-packages/cli/src/commands/mcp.ts
-packages/cli/src/mcp/server.ts           # MCP tool inventory
-
-# VS Code extension
-packages/vscode/src/markdownEditorProvider.ts
-packages/vscode/src/messages.ts          # webview↔host envelope types
-packages/vscode/webview/src/main.tsx
-packages/vscode/webview/src/VscodeEditor.tsx
-packages/vscode/webview/src/vscodeApi.ts
-packages/vscode/package.json             # contributes / activation / commands
-
-# Desktop / Electron
-packages/desktop/main/main.ts            # window, single-instance, deep-link
-packages/desktop/main/ipc-fs.ts
-packages/desktop/main/ipc-workspaces.ts
-packages/desktop/main/ipc-shell.ts
-packages/desktop/main/ipc-ffmpeg.ts
-packages/desktop/main/workspace-roots.ts # trusted-folder whitelist
-packages/desktop/main/menu.ts
-packages/desktop/main/updater.ts
-packages/desktop/preload/preload.ts      # contextBridge — must mirror core/host/types.ts
-packages/desktop/renderer/App.tsx
-packages/desktop/vite.config.ts          # custom app:// protocol + sourcemap stripping
-packages/desktop/electron-builder.yml
-
-# Site
-packages/site/src/App.tsx                # one-component demo of <DocBlocksShell>
-packages/site/vite.config.ts
-
-# Scripts & glue
-scripts/link-squisq.ts
-scripts/watch-squisq.ts
+packages/core/src/host/types.ts            # the host contract every host implements
+packages/core/src/host/capabilities.ts     # capabilities derived from the bridge
+packages/core/src/host/host-channels.ts    # desktop IPC channels as data
+packages/core/src/host/diagnostics.ts      # noteSwallowed and the local log
+packages/core/src/filesystem/v2.ts         # the storage contract
+packages/core/src/document/document-session.ts
+packages/react/src/DocBlocksShell/DocBlocksShell.tsx  # held by a size ratchet
+packages/desktop/main/main.ts              # bootstrap, window, protocol
+packages/desktop/main/ipc-authority.ts     # sender checks, handleTrustedChannel
+packages/desktop/main/renderer-recovery.ts
+packages/desktop/preload/preload.ts
+packages/mobile/src/host.ts                # the Capacitor host
+packages/cli/src/mcp/server.ts
+scripts/canonical-gate.ts                  # what npm run all runs
+eslint.config.js                           # the rules lint enforces, incl. layers
 ```
 
 ### Discovery techniques (PowerShell-friendly)
@@ -343,21 +206,17 @@ For each, read both locations and diff mentally. Decide intentional vs accidenta
 - Monaco loading: is `monaco-slim.ts` in the vscode webview keeping the bundle small? Sourcemap of the webview bundle to confirm.
 - Font loading: 17 woff2 files in `packages/react/src/fonts/` — are they all referenced? Are they lazy-loaded via CSS `font-display: swap` or all blocking?
 - CLI `video` command: spawns Chromium + ffmpeg. Resource cleanup on `Ctrl+C`?
-- The autosave hook (`packages/react/src/hooks/useAutoSave.ts`): debounce strategy, double-write avoidance, error backoff?
+- The document session (`packages/core/src/document/`): commit drain, bounded retries, recovery journal cost per keystroke?
 
 ### 3.7 Testing Coverage & Quality
 
-Test density today (verify these numbers):
-
-- **core**: 2 Mocha test files (`exports.test.ts`, `electron-provider.test.ts`)
-- **cli**: 3 Mocha test files (`mcp-forward`, `mcp-reverse`, `mcp-helpers`)
-- **react**: 0 tests
-- **vscode**: 2 Playwright e2e specs (`extension.spec.ts`, `markdown-editor-smoke.spec.ts`)
-- **desktop**: 1 Playwright e2e spec (`app-lifecycle.spec.ts`)
-- **site**: 0 tests
-- **root**: 1 Playwright e2e spec (`e2e/app.spec.ts`) driving the site dev server
-
-The most glaring gap is `packages/react/` — zero coverage on the components that ship to all four surfaces. Flag this on every architecture review until it changes.
+Measure; do not quote numbers from this file or an old report. Count test files
+and cases per suite (Mocha in every package, Playwright at the root, desktop
+source and packaged, VS Code), and ask what each layer of the pyramid is used
+for: logic covered only by a browser test is a sign the logic is trapped in a
+component. Check `coverage:critical` in `package.json`, the burn-in, the perf
+guards (`npm run test:perf:desktop`), and which privileged adapters have no
+unit test because they import Electron.
 
 ---
 
@@ -365,16 +224,19 @@ The most glaring gap is `packages/react/` — zero coverage on the components th
 
 This skill is also responsible for the AI-assisted development infrastructure.
 
-### 4.1 CLAUDE.md review
+### 4.1 Agent guidance review
 
-**CLAUDE.md exists at the repo root and is load-bearing — agents read it first.** Audit it on every review:
+`AGENTS.md` is canonical; `CLAUDE.md` is a short pointer to it and must stay
+one, so the two cannot disagree. Audit `AGENTS.md` on every review:
 
-- **Accuracy:** Read every section against current reality. Watch for stale claims about which surfaces mount `<DocBlocksShell>` (the VS Code webview mounts squisq's `EditorShell` directly — a known divergence), about test coverage (numbers go stale fast), about IPC channel counts, and about file paths. File paths and `package.json` scripts rot first.
-- **Completeness:** New IPC channels, CLI commands, VS Code contributions, FileSystemProvider implementations should be reflected — especially if their conventions diverge from existing siblings.
-- **Gotchas section:** Recent incidents (build-order regressions, dual-build pitfalls, dependency drift) documented? Removed if no longer relevant?
-- **Cross-reference with this review:** Any "Critical Issue" in your scorecard that requires future-agent awareness needs a CLAUDE.md update. Don't fix the code and forget the doc.
-
-If CLAUDE.md is missing (rare — should only happen on a freshly forked repo), create one covering: project pitch (markdown editor, four surfaces, FileSystemProvider abstraction, built on Squisq); build & test commands; the conventions (FileSystemProvider / DocBlocksHostAPI seams, no `any`, no `console.log`); the Squisq link/unlink workflow; the `app://` protocol invariant; known gotchas.
+- **Accuracy:** read each section against the code. File paths, scripts and
+  package rows are machine-checked (`npm run check:agent-guidance`); claims
+  are not. Watch for rules that name retired APIs.
+- **Shape:** rules and pointers stay in `AGENTS.md`; narratives belong in
+  `docs/architecture/`. A section that grows past a screen is a page waiting
+  to be moved.
+- **Cross-reference with this review:** any finding a future agent must know
+  about needs a rule in `AGENTS.md` or a page in `docs/architecture/`.
 
 ### 4.2 Skills inventory
 
@@ -534,17 +396,17 @@ Predictive, not speculative — ground recommendations in observed patterns.]
 
 ### Common anti-patterns to watch for
 
-| Anti-pattern                              | Signal                                                                               | Risk                                                                  |
-| ----------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| **Bypassing FileSystemProvider**          | Code reading/writing user files outside core/filesystem/\* or desktop/main/ipc-fs.ts | Renderer surfaces stop working in browser; storage backends drift     |
-| **Renderer importing Electron**           | `from 'electron'` or `from 'node:fs'` outside main/preload                           | Site / VS Code build breaks; security boundary violated               |
-| **IPC type drift**                        | A new `ipcMain.handle` channel that isn't in `core/host/types.ts` and `preload.ts`   | Renderer has no typed access; future agents reinvent the same channel |
-| **Console-log smuggling**                 | `console.log` in production code                                                     | ESLint should catch it; if it slipped in, surface to user properly    |
-| **`any` smuggling**                       | `as any` to silence the compiler                                                     | Wire-shape drift hits runtime, not compile time                       |
-| **Forking DocBlocksShell**                | A surface mounting its own editor instead of `<DocBlocksShell>`                      | Three-way drift in chrome and behavior                                |
-| **Patching Squisq from inside DocBlocks** | Reaching into `node_modules/@bendyline/squisq*` to monkey-patch                      | Upstream fixes get clobbered; squisq team can't help                  |
-| **Webview owning document state**         | The vscode webview persisting content other than via `messages.ts` to the host       | Lost edits on extension reload; out-of-sync TextDocument              |
-| **Three-way IPC list drift**              | Channels listed differently in main/ipc-\*.ts, preload.ts, and host/types.ts         | Renderer calls a channel the main never registers, silently           |
+| Anti-pattern                              | Signal                                                                                                     | Risk                                                                  |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Bypassing FileSystemProvider**          | Code reading/writing user files outside core/filesystem/\* or desktop/main/node-workspace-filesystem-v2.ts | Renderer surfaces stop working in browser; storage backends drift     |
+| **Renderer importing Electron**           | `from 'electron'` or `from 'node:fs'` outside main/preload                                                 | Site / VS Code build breaks; security boundary violated               |
+| **IPC type drift**                        | A new `ipcMain.handle` channel that isn't in `core/host/types.ts` and `preload.ts`                         | Renderer has no typed access; future agents reinvent the same channel |
+| **Console-log smuggling**                 | `console.log` in production code                                                                           | ESLint should catch it; if it slipped in, surface to user properly    |
+| **`any` smuggling**                       | `as any` to silence the compiler                                                                           | Wire-shape drift hits runtime, not compile time                       |
+| **Forking DocBlocksShell**                | A surface mounting its own editor instead of `<DocBlocksShell>`                                            | Three-way drift in chrome and behavior                                |
+| **Patching Squisq from inside DocBlocks** | Reaching into `node_modules/@bendyline/squisq*` to monkey-patch                                            | Upstream fixes get clobbered; squisq team can't help                  |
+| **Webview owning document state**         | The vscode webview persisting content other than via `messages.ts` to the host                             | Lost edits on extension reload; out-of-sync TextDocument              |
+| **Three-way IPC list drift**              | Channels listed differently in main/ipc-\*.ts, preload.ts, and host/types.ts                               | Renderer calls a channel the main never registers, silently           |
 
 ### The "fresh AI agent" test
 

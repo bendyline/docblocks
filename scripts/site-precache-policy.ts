@@ -47,8 +47,8 @@ export const SITE_PRECACHE_EXTENSIONS = Object.freeze([
   'css',
   'png',
   'webp',
-  // The hull-lettering wordmarks in _res/siteimages/ — the editor's boot
-  // splash, app menu, and every product page show them.
+  // The hull-lettering art in _res/siteimages/ — the D marks on the editor's
+  // boot splash and app menu, the wordmarks on every product page.
   'svg',
   'ttf',
   // Squisq's Font Awesome faces (`fa-*-400/900.otf`), which DOCX, PDF, EPUB

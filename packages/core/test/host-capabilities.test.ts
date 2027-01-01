@@ -17,7 +17,6 @@ const VALID_ENV = Object.freeze({
 function electronHost(): Record<string, unknown> {
   return {
     env: { ...VALID_ENV },
-    fs: { readFile: () => undefined },
     fsV2: { open: () => undefined },
     external: { readText: () => undefined, readRelativeMedia: () => undefined },
     workspaces: {
@@ -52,6 +51,7 @@ function electronHost(): Record<string, unknown> {
       installModel: () => undefined,
       knowledge: { state: () => undefined, update: () => undefined },
       chat: () => undefined,
+      runTurn: () => undefined,
       ensureWorkspace: () => undefined,
       search: () => undefined,
       images: { generate: () => undefined },
@@ -268,6 +268,7 @@ describe('deriveHostCapabilities', () => {
     expect(capabilities.aiWorkspaceIndex).to.equal(false);
     expect(capabilities.aiSearch).to.equal(false);
     expect(capabilities.aiImages).to.equal(false);
+    expect(capabilities.aiToolTurns).to.equal(false);
     expect(capabilities.aiTranscription).to.equal(false);
     expect(capabilities.aiSpeechSynthesis).to.equal(false);
     // Everything unrelated still works.

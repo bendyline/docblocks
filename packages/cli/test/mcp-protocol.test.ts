@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { z as z4 } from 'zod/v4';
+import { z } from 'zod';
 import { DOCBLOCKS_MCP_TOOL_NAMES } from '@bendyline/docblocks/mcp';
 import { DOCBLOCKS_MCP_TOOL_OUTPUT_SCHEMAS } from '@bendyline/docblocks/mcp/zod';
 import { getPackageVersion } from '../src/version.js';
@@ -147,6 +147,12 @@ describe('MCP protocol surface', function () {
       expect(tool.inputSchema.additionalProperties, `${tool.name} strict schema`).to.equal(false);
       expect(tool.outputSchema, `${tool.name} output schema`).to.be.an('object');
       expectExactObjectSchemas(tool.inputSchema, `${tool.name}.input`);
+      // Every parameter is spelled out in place: clients and small-model
+      // grammar builders that do not resolve JSON pointers (e.g. the former
+      // `right: {"$ref": "#/properties/left"}`) would see it unconstrained.
+      expect(JSON.stringify(tool.inputSchema), `${tool.name} input has no $ref`).to.not.include(
+        '"$ref"',
+      );
       if (tool.outputSchema) {
         expect(tool.outputSchema.type, `${tool.name} output schema type`).to.equal('object');
         expect(
@@ -244,7 +250,7 @@ describe('MCP protocol surface', function () {
 
     for (const name of DOCBLOCKS_MCP_TOOL_NAMES) {
       const tool = findTool(tools, name);
-      const coreSchema = z4.toJSONSchema(DOCBLOCKS_MCP_TOOL_OUTPUT_SCHEMAS[name], {
+      const coreSchema = z.toJSONSchema(DOCBLOCKS_MCP_TOOL_OUTPUT_SCHEMAS[name], {
         target: 'draft-7',
       });
       expect(tool.outputSchema, `${name} uses the core output schema`).to.deep.equal(coreSchema);
@@ -258,7 +264,7 @@ describe('MCP protocol surface', function () {
     expect(convert.inputSchema.required).to.deep.equal(['source', 'targets']);
 
     const source = schemaProperty(convert, 'source');
-    const sourceAlternatives = requireSchemaArray(source.anyOf, 'convert_document.source.anyOf');
+    const sourceAlternatives = unionAlternatives(source, 'convert_document.source');
     const sourceKinds = sourceAlternatives.map((alternative) => schemaConst(alternative, 'kind'));
     expect(sourceKinds).to.have.members(['markdown', 'file', 'artifact', 'bundle']);
 
@@ -281,8 +287,8 @@ describe('MCP protocol surface', function () {
       'credit',
       'license',
     ]);
-    const assetSources = requireSchemaArray(
-      schemaPropertyFromSchema(bundleAsset, 'source').anyOf,
+    const assetSources = unionAlternatives(
+      schemaPropertyFromSchema(bundleAsset, 'source'),
       'bundle asset source alternatives',
     );
     expect(assetSources.map((alternative) => schemaConst(alternative, 'kind'))).to.have.members([
@@ -293,8 +299,8 @@ describe('MCP protocol surface', function () {
     const targets = schemaProperty(convert, 'targets');
     expect(targets.minItems).to.equal(1);
     expect(targets.maxItems).to.equal(12);
-    const targetAlternatives = requireSchemaArray(
-      requireSchema(targets.items, 'conversion targets').anyOf,
+    const targetAlternatives = unionAlternatives(
+      requireSchema(targets.items, 'conversion targets'),
       'conversion target alternatives',
     );
     expect(
@@ -345,8 +351,8 @@ describe('MCP protocol surface', function () {
 
     const save = findTool(tools, 'save_artifact');
     expect(save.inputSchema.required).to.deep.equal(['artifactUri', 'destination']);
-    const destinationAlternatives = requireSchemaArray(
-      schemaProperty(save, 'destination').anyOf,
+    const destinationAlternatives = unionAlternatives(
+      schemaProperty(save, 'destination'),
       'save_artifact.destination alternatives',
     );
     expect(
@@ -719,6 +725,14 @@ function requireSchemaArray(value: unknown, label: string): Record<string, unkno
   expect(value, label).to.be.an('array');
   if (!Array.isArray(value)) throw new Error(`Expected JSON schema array: ${label}`);
   return value.map((entry, index) => requireSchema(entry, `${label}[${index}]`));
+}
+
+/** Alternatives of a discriminated union, which Zod publishes as `oneOf`. */
+function unionAlternatives(
+  schema: Record<string, unknown>,
+  label: string,
+): Record<string, unknown>[] {
+  return requireSchemaArray(schema.oneOf, `${label}.oneOf`);
 }
 
 function schemaConst(schema: Record<string, unknown>, propertyName: string): unknown {

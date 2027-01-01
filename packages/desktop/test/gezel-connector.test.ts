@@ -13,15 +13,20 @@ import os from 'node:os';
 import path from 'node:path';
 import type { HostServiceModule } from '@bendyline/gezel-app-sdk/host';
 
+import type { AiChatEvent, AiChatKnowledge, AiChatProgress } from '@bendyline/docblocks/host';
+import type { AiChatRequest } from '@bendyline/gezel-app-kit';
+
 import { toAiError } from '../main/ai/ai-errors.js';
+import { createDocBlocksAiHost } from '../main/ai/ai-host.js';
 import {
+  adaptImages,
   GezelConnector,
   HOSTED_KNOWLEDGE_UNAVAILABLE,
   knowledgeRuntimeInstalled,
   type AiCredentialStore,
+  type GezelAiConnection,
   type GezelConnectorOptions,
 } from '../main/ai/gezel-connector.js';
-import type { ProviderChatChunk } from '../main/ai/ai-service.js';
 import { DAMAGED_NATIVE_REASON } from '../main/ai/gezel-native-host.js';
 import { MAS_NATIVE_EXECUTABLES } from '../main/ai/gezel-mas-native.js';
 import type { NativeFileManifest } from '../main/ai/gezel-staged-native.js';
@@ -204,6 +209,60 @@ function connectorFor(daemon: FakeDaemon, credentials: MemoryCredentials): Gezel
   return new GezelConnector({ credentials, endpoint: { baseUrl: BASE_URL, fetch: daemon.fetch } });
 }
 
+interface ChatOutcome {
+  readonly events: AiChatEvent[];
+  readonly text: string;
+  readonly knowledge: AiChatKnowledge | undefined;
+  readonly progress: AiChatProgress[];
+}
+
+/**
+ * One request through DocBlocks' AI host over `connection`, the way a
+ * renderer's request runs: the kit's host builds the body with DocBlocks'
+ * policy, adds catalog passages, and streams the SDK's reply.
+ */
+async function chatThrough(
+  connection: GezelAiConnection,
+  request: Omit<AiChatRequest, 'purpose'> & { readonly purpose?: string },
+): Promise<ChatOutcome> {
+  const models = connection.models;
+  // Engines are not what these pin: preparing one on connect would wait on a download.
+  const unprepared: GezelAiConnection = {
+    ...connection,
+    models: {
+      list: (options) => models.list(options),
+      prepare: async () => undefined,
+      ...(models.inspect
+        ? {
+            inspect: (id: string, options?: { signal?: AbortSignal }) =>
+              models.inspect!(id, options),
+          }
+        : {}),
+    },
+  };
+  const host = createDocBlocksAiHost({
+    connector: { connect: async () => unprepared },
+    preferences: {
+      read: async () => ({ enabled: true, model: null, reviewMode: 'explicit' }),
+      write: async () => undefined,
+    },
+    deviceFit: async () => ({ kind: 'unknown' }) as never,
+  });
+  await host.start();
+  for (let index = 0; index < 20 && (await host.status()).kind !== 'ready'; index += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const events: AiChatEvent[] = [];
+  await host.chat({ purpose: 'chat', ...request }, (event) => events.push(event as AiChatEvent))
+    .done;
+  return {
+    events,
+    text: events.map((event) => (event.kind === 'delta' ? event.text : '')).join(''),
+    knowledge: events.find((event) => event.kind === 'knowledge')?.knowledge,
+    progress: events.flatMap((event) => (event.kind === 'progress' ? [event.progress] : [])),
+  };
+}
+
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
   try {
     await promise;
@@ -241,7 +300,7 @@ describe('Gezel connector against the app SDK', () => {
       interactive: false,
     });
     expect(connection.mode).to.equal('installed');
-    const [model] = await connection.listModels();
+    const [model] = await connection.models.list();
     expect(model).to.include({
       id: 'gezel:writer',
       availability: 'available',
@@ -268,7 +327,7 @@ describe('Gezel connector against the app SDK', () => {
       requireVerificationCode: true,
     });
     expect(credentials.token).to.equal('issued-token');
-    expect(await connection.listModels()).to.have.length(1);
+    expect(await connection.models.list()).to.have.length(1);
   });
 
   it('a declined connection stores nothing', async () => {
@@ -291,24 +350,22 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
-    const stream = await connection.streamChat(
-      {
-        model: 'gezel:writer',
-        messages: [{ role: 'user', content: 'Hi' }],
-        maxTokens: 64,
-        temperature: 0.2,
-      },
-      new AbortController().signal,
-    );
-    const chunks: ProviderChatChunk[] = [];
-    for await (const chunk of stream) chunks.push(chunk);
-
-    expect(chunks.map((chunk) => chunk.text).join('')).to.equal('Hello');
-    expect(chunks.at(-1)).to.deep.equal({
-      text: '',
-      finishReason: 'stop',
+    const outcome = await chatThrough(connection, {
       model: 'gezel:writer',
-      usage: { promptTokens: 9, completionTokens: 2 },
+      messages: [{ role: 'user', content: 'Hi' }],
+      maxTokens: 64,
+      temperature: 0.2,
+    });
+
+    expect(outcome.text).to.equal('Hello');
+    expect(outcome.events.at(-1)).to.deep.equal({
+      kind: 'done',
+      completion: {
+        text: 'Hello',
+        finishReason: 'stop',
+        model: 'gezel:writer',
+        usage: { promptTokens: 9, completionTokens: 2 },
+      },
     });
     const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
     expect(request?.body).to.deep.equal({
@@ -329,15 +386,11 @@ describe('Gezel connector against the app SDK', () => {
       interactive: false,
     });
     const schema = { type: 'object', properties: { headline: { type: 'string' } } };
-    const stream = await connection.streamChat(
-      {
-        model: 'gezel:writer',
-        messages: [{ role: 'user', content: 'Hi' }],
-        responseFormat: { type: 'json_schema', name: 'slide', schema },
-      },
-      new AbortController().signal,
-    );
-    for await (const chunk of stream) expect(chunk).to.have.property('text');
+    await chatThrough(connection, {
+      model: 'gezel:writer',
+      messages: [{ role: 'user', content: 'Hi' }],
+      responseFormat: { type: 'json_schema', name: 'slide', schema },
+    });
     const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
     expect(request?.body).to.have.deep.property('response_format', {
       type: 'json_schema',
@@ -352,19 +405,14 @@ describe('Gezel connector against the app SDK', () => {
       const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
         interactive: false,
       });
-      const stream = await connection.streamChat(
-        {
-          model: 'gezel:writer',
-          messages: [{ role: 'user', content: 'Rewrite this.' }],
-          purpose,
-          maxTokens: 8192,
-          temperature: 0.35,
-        },
-        new AbortController().signal,
-      );
-      const chunks: ProviderChatChunk[] = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      expect(chunks.map((chunk) => chunk.text).join('')).to.equal('Hello');
+      const outcome = await chatThrough(connection, {
+        model: 'gezel:writer',
+        messages: [{ role: 'user', content: 'Rewrite this.' }],
+        purpose,
+        maxTokens: 8192,
+        temperature: 0.35,
+      });
+      expect(outcome.text).to.equal('Hello');
       const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
       expect(request?.body).to.deep.equal({
         model: 'gezel:writer',
@@ -378,23 +426,45 @@ describe('Gezel connector against the app SDK', () => {
     });
   }
 
+  it('lets a review on a local engine keep its thinking through the real SDK', async () => {
+    const daemon = new FakeDaemon();
+    daemon.validToken = 'kept-token';
+    const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
+      interactive: false,
+    });
+    await chatThrough(connection, {
+      model: 'llama-cpp:reviewer',
+      messages: [{ role: 'user', content: 'Review this.' }],
+      purpose: 'review',
+      maxTokens: 8192,
+    });
+    const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
+    expect(request?.body).to.not.have.property('reasoning_effort');
+    expect(request?.body).to.have.property('max_tokens', 8192);
+  });
+
   for (const model of ['mlx:writer', 'llama-cpp:writer', 'ollama:writer', 'ds4:writer']) {
     it(`uses model capacity instead of a fixed writing cap for ${model}`, async () => {
       const daemon = new FakeDaemon();
       daemon.validToken = 'kept-token';
+      daemon.additionalModels = [
+        {
+          id: model,
+          object: 'model',
+          created: 0,
+          owned_by: model.split(':')[0],
+          availability: 'available',
+          context_window: 262_144,
+        },
+      ];
       const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
         interactive: false,
       });
-      const stream = await connection.streamChat(
-        {
-          model,
-          purpose: 'write',
-          contextWindow: 262_144,
-          messages: [{ role: 'user', content: 'Rewrite the complete document.' }],
-        },
-        new AbortController().signal,
-      );
-      for await (const chunk of stream) expect(chunk).to.have.property('text');
+      await chatThrough(connection, {
+        model,
+        purpose: 'write',
+        messages: [{ role: 'user', content: 'Rewrite the complete document.' }],
+      });
       const request = daemon.requests.find((entry) => entry.path === '/v1/chat/completions');
       expect(request?.body).to.have.property('max_tokens', 262_144);
     });
@@ -406,15 +476,24 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
-    for (const request of [
-      { model: 'mlx:writer', contextWindow: null },
-      { model: 'openai:writer', contextWindow: 262_144 },
-    ]) {
-      const stream = await connection.streamChat(
-        { ...request, purpose: 'write', messages: [{ role: 'user', content: 'Write.' }] },
-        new AbortController().signal,
-      );
-      for await (const chunk of stream) expect(chunk).to.have.property('text');
+    // The local model is unlisted, so its window is unknown; the remote one is
+    // listed with a window, which a remote provider manages itself.
+    daemon.additionalModels = [
+      {
+        id: 'openai:writer',
+        object: 'model',
+        created: 0,
+        owned_by: 'openai',
+        availability: 'available',
+        context_window: 262_144,
+      },
+    ];
+    for (const model of ['mlx:writer', 'openai:writer']) {
+      await chatThrough(connection, {
+        model,
+        purpose: 'write',
+        messages: [{ role: 'user', content: 'Write.' }],
+      });
     }
     for (const request of daemon.requests.filter(
       (entry) => entry.path === '/v1/chat/completions',
@@ -435,17 +514,14 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
-    const stream = await connection.streamChat(
-      { model: 'gezel:writer', messages: [{ role: 'user', content: 'Hi' }], purpose: 'write' },
-      new AbortController().signal,
-    );
-    const chunks: ProviderChatChunk[] = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    expect(chunks.flatMap((chunk) => (chunk.progress ? [chunk.progress] : []))).to.deep.equal([
-      progress,
-    ]);
-    expect(chunks.map((chunk) => chunk.text).join('')).to.equal('Hello');
-    expect(chunks.at(-1)?.finishReason).to.equal('stop');
+    const outcome = await chatThrough(connection, {
+      model: 'gezel:writer',
+      messages: [{ role: 'user', content: 'Hi' }],
+      purpose: 'write',
+    });
+    expect(outcome.progress).to.deep.equal([progress]);
+    expect(outcome.text).to.equal('Hello');
+    expect(outcome.events.at(-1)).to.have.nested.property('completion.finishReason', 'stop');
   });
 
   it('sends retrieved, cited knowledge through the real SDK completion request', async () => {
@@ -464,15 +540,13 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
-    const stream = await connection.streamChat(
-      { model: 'gezel:writer', messages: [{ role: 'user', content: 'Explain science.' }] },
-      new AbortController().signal,
-    );
-    const chunks: ProviderChatChunk[] = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    const [first, ...rest] = chunks;
+    const outcome = await chatThrough(connection, {
+      model: 'gezel:writer',
+      messages: [{ role: 'user', content: 'Explain science.' }],
+    });
     // What was cited reaches the renderer before any text.
-    expect(first).to.deep.equal({
+    expect(outcome.events[0]).to.deep.equal({
+      kind: 'knowledge',
       knowledge: {
         outcome: 'used',
         sources: [{ catalogId: 'science', name: 'science', titles: ['Science'] }],
@@ -485,12 +559,8 @@ describe('Gezel connector against the app SDK', () => {
           },
         ],
       },
-      text: '',
-      finishReason: null,
-      model: null,
-      usage: null,
     });
-    for (const chunk of rest) expect(chunk.model).to.equal('gezel:writer');
+    expect(outcome.events.at(-1)).to.have.nested.property('completion.model', 'gezel:writer');
     const retrieval = daemon.requests.find((entry) => entry.path === '/v1/knowledge/retrieve');
     // The SDK picks the ranking mode; DocBlocks only asks.
     expect(retrieval?.body).to.include({ query: 'Explain science.' });
@@ -504,6 +574,55 @@ describe('Gezel connector against the app SDK', () => {
     expect(body.messages[0].role).to.equal('system');
     expect(body.messages[0].content).to.contain(source).and.contain('A relevant fact.');
     expect(body.messages[1]).to.deep.equal({ role: 'user', content: 'Explain science.' });
+  });
+
+  // A turn with tools names no knowledge query, so Ask searches the catalogs
+  // first; a Spokane note came out of general knowledge with the Pacific
+  // Northwest catalog installed and enabled.
+  it('finds catalog passages for a turn through the same SDK retrieval, without a completion', async () => {
+    const daemon = new FakeDaemon();
+    daemon.validToken = 'kept-token';
+    daemon.knowledgePassages = [
+      {
+        uri: 'knowledge://wiki/pnw/spokane',
+        title: 'Spokane',
+        text: 'Spokane is the largest city in eastern Washington.',
+        catalogId: 'pnw',
+        version: '1',
+      },
+    ];
+    const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
+      interactive: false,
+    });
+    const host = createDocBlocksAiHost({
+      connector: { connect: async () => connection },
+      preferences: {
+        read: async () => ({ enabled: true, model: null, reviewMode: 'explicit' }),
+        write: async () => undefined,
+      },
+      deviceFit: async () => ({ kind: 'unknown' }) as never,
+    });
+    await host.start();
+    for (let index = 0; index < 20 && (await host.status()).kind !== 'ready'; index += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const found = await host.knowledge?.find?.('Can you create a document about Spokane?');
+    expect(found).to.have.property('ok', true);
+    expect(found?.ok && found.value).to.deep.equal({
+      outcome: 'used',
+      sources: [{ catalogId: 'pnw', name: 'pnw', titles: ['Spokane'] }],
+      evidence: [
+        {
+          title: 'Spokane',
+          catalogId: 'pnw',
+          text: 'Spokane is the largest city in eastern Washington.',
+          uri: 'knowledge://wiki/pnw/spokane',
+        },
+      ],
+    });
+    const retrieval = daemon.requests.find((entry) => entry.path === '/v1/knowledge/retrieve');
+    expect(retrieval?.body).to.include({ query: 'Can you create a document about Spokane?' });
+    expect(daemon.requests.some((entry) => entry.path === '/v1/chat/completions')).to.equal(false);
   });
 
   it('searches no catalog for a request that opts out of knowledge', async () => {
@@ -521,17 +640,12 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
-    const stream = await connection.streamChat(
-      {
-        model: 'gezel:writer',
-        messages: [{ role: 'user', content: 'Tidy this sourdough transcript.' }],
-        searchKnowledge: false,
-      },
-      new AbortController().signal,
-    );
-    const chunks: ProviderChatChunk[] = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    expect(chunks.some((chunk) => chunk.knowledge)).to.equal(false);
+    const outcome = await chatThrough(connection, {
+      model: 'gezel:writer',
+      messages: [{ role: 'user', content: 'Tidy this sourdough transcript.' }],
+      searchKnowledge: false,
+    });
+    expect(outcome.knowledge).to.equal(undefined);
     expect(daemon.requests.some((entry) => entry.path === '/v1/knowledge/retrieve')).to.equal(
       false,
     );
@@ -557,27 +671,20 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
-    // Loading a large model can take minutes; the stream must not wait for it.
-    const stream = await connection.streamChat(
-      { model: 'gezel:writer', messages: [{ role: 'user', content: 'Panama Hotel' }] },
-      new AbortController().signal,
-    );
-    const iterator = stream[Symbol.asyncIterator]();
-    const first = await iterator.next();
-    expect(first.value?.knowledge).to.deep.equal({
+    // Loading a large model can take minutes; the report must not wait for it.
+    const outcome = await chatThrough(connection, {
+      model: 'gezel:writer',
+      messages: [{ role: 'user', content: 'Panama Hotel' }],
+    });
+    expect(outcome.events[0]?.kind).to.equal('knowledge');
+    expect(outcome.knowledge).to.deep.equal({
       outcome: 'used',
       sources: [{ catalogId: 'pnw', name: 'pnw', titles: ['Panama Hotel'] }],
       evidence: [
         { title: 'Panama Hotel', catalogId: 'pnw', text: 'Fact.', uri: 'knowledge://a/pnw/x' },
       ],
     });
-    let failure: unknown = null;
-    try {
-      await iterator.next();
-    } catch (error) {
-      failure = error;
-    }
-    expect(failure).not.to.equal(null);
+    expect(outcome.events.at(-1)?.kind).to.equal('error');
   });
 
   it('downloads a model only when the caller explicitly requests it', async () => {
@@ -586,12 +693,23 @@ describe('Gezel connector against the app SDK', () => {
     const connection = await connectorFor(daemon, new MemoryCredentials('kept-token')).connect({
       interactive: false,
     });
+    const host = createDocBlocksAiHost({
+      connector: { connect: async () => connection },
+      preferences: {
+        read: async () => ({ enabled: true, model: null, reviewMode: 'explicit' }),
+        write: async () => undefined,
+      },
+      deviceFit: async () => ({ kind: 'unknown' }) as never,
+    });
+    await host.start();
+    for (let index = 0; index < 20 && (await host.status()).kind !== 'ready'; index += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     const progress: unknown[] = [];
-    await connection.installModel?.(
-      'llama-cpp:small-writer',
-      new AbortController().signal,
-      (event) => progress.push(event),
-    );
+    const installed = await host.installModel('llama-cpp:small-writer', (event) =>
+      progress.push(event),
+    ).done;
+    expect(installed).to.have.property('ok', true);
     expect(daemon.paths()).to.include.members([
       'POST /v1/models/ensure',
       'GET /v1/models/ensure/install-1/events',
@@ -607,7 +725,7 @@ describe('Gezel connector against the app SDK', () => {
     daemon.validToken = 'kept-token';
     const credentials = new MemoryCredentials('kept-token');
     const connection = await connectorFor(daemon, credentials).connect({ interactive: false });
-    await connection.revoke();
+    await connection.revoke?.();
     expect(daemon.paths()).to.include('DELETE /v1/apps/docblocks/token');
     expect(credentials.token).to.equal(null);
   });
@@ -707,17 +825,19 @@ describe('Gezel connector with the real embedding SDK', () => {
     const fixture = hosted();
     const connection = await fixture.connect();
     expect(connection.mode).to.equal('hosted');
-    expect(fixture.starts).to.deep.equal([
-      {
-        home: path.join(root, 'apps', 'docblocks'),
-        role: 'user',
-        embeddedInferenceOnly: true,
-        // gezel-app-sdk keeps a hosted daemon's log lines off the app's stdout.
-        logOutput: 'stderr',
-        port: 0,
-        preferCanonicalPort: false,
-      },
-    ]);
+    expect(fixture.starts).to.have.length(1);
+    // Options the SDK adds later default to off, so pin what DocBlocks relies on.
+    expect(fixture.starts[0]).to.deep.include({
+      home: path.join(root, 'apps', 'docblocks'),
+      role: 'user',
+      embeddedInferenceOnly: true,
+      // gezel-app-sdk keeps a hosted daemon's log lines off the app's stdout.
+      logOutput: 'stderr',
+      port: 0,
+      preferCanonicalPort: false,
+    });
+    // DocBlocks never offers command-line models (Codex and the like) as AI.
+    expect(fixture.starts[0]).not.to.have.property('commandLines', true);
     expect(fixture.daemon.paths()).not.to.include('POST /v1/apps/register');
     await connection.close();
     await connection.close();
@@ -857,7 +977,7 @@ describe('Gezel connector with the real embedding SDK', () => {
     expect(fixture.verifications).to.deep.equal([]);
   });
 
-  it('asks the SDK for image generation except on the Mac App Store, and adapts it', async () => {
+  it('asks the SDK for image generation in every desktop build, and adapts it', async () => {
     const asked: unknown[] = [];
     const generated: unknown[] = [];
     const images = {
@@ -918,10 +1038,12 @@ describe('Gezel connector with the real embedding SDK', () => {
             },
           }) as unknown as typeof import('@bendyline/gezel-app-sdk/host'),
       });
-    const desktop = await connectorFor(false).connect({ interactive: false });
+    const connected = await connectorFor(false).connect({ interactive: false });
+    const desktop = { images: connected.images ? adaptImages(connected.images) : undefined };
     const store = await connectorFor(true).connect({ interactive: false });
-    expect(asked).to.deep.equal([true, false]);
-    expect(store.images).to.equal(undefined);
+    // The Mac App Store build bundles sd.cpp too.
+    expect(asked).to.deep.equal([true, true]);
+    expect(store.images).not.to.equal(undefined);
     const signal = new AbortController().signal;
     expect(await desktop.images!.styles!.models(signal)).to.deep.equal([
       { id: 'watercolor', base_models: ['sd-cpp:x'] },
@@ -992,23 +1114,18 @@ describe('Gezel connector with the real embedding SDK', () => {
       },
     ];
     const connection = await fixture.connect();
-    expect((await connection.listModels()).map((entry) => entry.id)).to.deep.equal([
+    expect((await connection.models.list()).map((entry) => entry.id)).to.deep.equal([
       'apple-foundation-models:apple-foundation-models',
       'llama-cpp:writer',
     ]);
-    const error = toAiError(
-      await rejection(
-        connection.streamChat(
-          {
-            model: 'apple-foundation-models:apple-foundation-models',
-            messages: [{ role: 'user', content: 'Hello' }],
-          },
-          new AbortController().signal,
-        ),
-      ),
-    );
-    expect(error.code).to.equal('model-unavailable');
-    expect(error.message).to.equal('Enable Apple Intelligence.');
+    const outcome = await chatThrough(connection, {
+      model: 'apple-foundation-models:apple-foundation-models',
+      messages: [{ role: 'user', content: 'Hello' }],
+    });
+    expect(outcome.events.at(-1)).to.deep.equal({
+      kind: 'error',
+      error: { code: 'model-unavailable', message: 'Enable Apple Intelligence.' },
+    });
     expect(fixture.daemon.paths()).not.to.include('POST /v1/chat/completions');
   });
 
@@ -1029,15 +1146,13 @@ describe('Gezel connector with the real embedding SDK', () => {
         { uri: 'knowledge://a/b/c', title: 'C', text: 'Fact.', catalogId: 'b', version: '1' },
       ];
       const connection = await fixture.connect();
-      expect(connection.knowledgeState).to.equal(undefined);
-      expect(connection.updateKnowledge).to.equal(undefined);
+      expect(connection.knowledge).to.equal(undefined);
       expect(connection.knowledgeUnavailable).to.equal(HOSTED_KNOWLEDGE_UNAVAILABLE);
 
-      const stream = await connection.streamChat(
-        { model: 'llama-cpp:writer', messages: [{ role: 'user', content: 'Explain.' }] },
-        new AbortController().signal,
-      );
-      for await (const chunk of stream) void chunk;
+      await chatThrough(connection, {
+        model: 'llama-cpp:writer',
+        messages: [{ role: 'user', content: 'Explain.' }],
+      });
       expect(fixture.daemon.paths()).not.to.include('POST /v1/knowledge/retrieve');
       const completion = fixture.daemon.requests.find(
         (entry) => entry.path === '/v1/chat/completions',
@@ -1049,7 +1164,7 @@ describe('Gezel connector with the real embedding SDK', () => {
 
     it('offers catalogs once the hosted service can embed queries', async () => {
       const connection = await hosted({ knowledgeRuntime: () => true }).connect();
-      expect(connection.knowledgeState).to.be.a('function');
+      expect(connection.knowledge?.state).to.be.a('function');
       expect(connection.knowledgeUnavailable).to.equal(undefined);
     });
 
@@ -1063,7 +1178,7 @@ describe('Gezel connector with the real embedding SDK', () => {
       }).connect({ interactive: false });
       cleanup.push(() => connection.close());
       expect(connection.mode).to.equal('installed');
-      expect(connection.knowledgeState).to.be.a('function');
+      expect(connection.knowledge?.state).to.be.a('function');
     });
 
     it('detects the embedding runtime by resolving it', () => {

@@ -217,7 +217,7 @@ describe('AI knowledge settings', () => {
     const actions: unknown[] = [];
     const { container, cleanup } = await render(knowledgeApi(fakeAi(READY, OPTED_IN).api, actions));
     try {
-      const bin = container.querySelector<HTMLElement>('.db-knowledge-bin');
+      const bin = container.querySelector<HTMLElement>('.gk-knowledge-bin');
       expect(bin?.textContent).to.contain('Downloaded catalogs').and.contain('Science');
       // Only downloaded catalogs are in the bin, and searching belongs to adding.
       expect(bin?.textContent).not.to.contain('History');
@@ -266,7 +266,7 @@ describe('AI knowledge settings', () => {
       knowledgeApi(fakeAi(READY, OPTED_IN).api, [], available),
     );
     try {
-      const bin = container.querySelector<HTMLElement>('.db-knowledge-bin');
+      const bin = container.querySelector<HTMLElement>('.gk-knowledge-bin');
       expect(bin?.textContent).to.contain('No catalogs downloaded yet.');
       expect(bin?.textContent).not.to.contain('History');
       expect(buttonLabels(bin!)).to.include('Add catalog…');
@@ -283,13 +283,13 @@ describe('AI knowledge settings', () => {
       const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
       expect(dialog?.querySelector('h2')?.textContent).to.equal('Add knowledge catalog');
       // Every catalog the service offers, the downloaded one marked as such.
-      expect(dialog?.querySelectorAll('.db-knowledge-catalog')).to.have.length(2);
+      expect(dialog?.querySelectorAll('.gk-knowledge-catalog')).to.have.length(2);
       expect(dialog?.textContent).to.contain('History reference').and.contain('Downloaded');
       expect(dialog?.querySelector('[aria-label="Download Science"]')).to.equal(null);
       // What can still be added leads, ahead of the provider's own order.
       expect(
         Array.from(
-          dialog!.querySelectorAll('.db-knowledge-catalog-name'),
+          dialog!.querySelectorAll('.gk-knowledge-catalog-name'),
           (name) => name.textContent,
         ),
       ).to.deep.equal(['History', 'Science']);
@@ -297,10 +297,10 @@ describe('AI knowledge settings', () => {
       const search = dialog!.querySelector<HTMLInputElement>('input[type="search"]')!;
       expect(document.activeElement).to.equal(search);
       await act(async () => typeInto(search, 'HIST'));
-      expect(dialog!.querySelectorAll('.db-knowledge-catalog')).to.have.length(1);
+      expect(dialog!.querySelectorAll('.gk-knowledge-catalog')).to.have.length(1);
       expect(dialog!.querySelector('mark')?.textContent).to.equal('Hist');
       await act(async () => typeInto(search, 'geology'));
-      expect(dialog!.querySelector('[role="status"]')?.textContent).to.equal(
+      expect(dialog!.querySelector('.gk-knowledge-search-status')?.textContent).to.equal(
         'No catalogs match “geology”.',
       );
       await act(async () => typeInto(search, ''));
@@ -316,7 +316,7 @@ describe('AI knowledge settings', () => {
   });
 
   it('shows a failed download in the add dialog rather than behind it', async () => {
-    const failure = 'Gezel could not download History.';
+    const failure = 'AI could not download History.';
     const { container, cleanup } = await render(
       knowledgeApi(fakeAi(READY, OPTED_IN).api, [], KNOWLEDGE, () => ({
         ok: false,
@@ -354,8 +354,7 @@ describe('AI knowledge settings', () => {
         return {
           text: container.textContent ?? '',
           buttons: buttonLabels(container),
-          status: container.querySelector('.db-settings-ai-knowledge > [role="status"]')
-            ?.textContent,
+          status: container.querySelector('.gk-knowledge > output')?.textContent,
           actions,
         };
       } finally {
@@ -438,7 +437,7 @@ describe('AI knowledge settings', () => {
         'Gezel could not list catalogs.',
       );
       expect(container.textContent).not.to.contain('No catalogs downloaded');
-      expect(container.querySelector('.db-knowledge-bin')).to.equal(null);
+      expect(container.querySelector('.gk-knowledge-bin')).to.equal(null);
       expect(buttonLabels(container)).to.include('Try again');
     } finally {
       await cleanup();
@@ -448,7 +447,7 @@ describe('AI knowledge settings', () => {
   it('explains a provider without catalogs instead of offering them', async () => {
     const fake = fakeAi(READY, OPTED_IN);
     const reason =
-      'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They work when DocBlocks is connected to the Gezel app.';
+      'Knowledge catalogs aren’t available with the AI built into DocBlocks yet. They require a connected AI app.';
     const { container, cleanup } = await render({
       ...fake.api,
       knowledge: {
@@ -530,10 +529,8 @@ describe('AiSettingsControls', () => {
           progress: null,
         });
       });
-      expect(container.textContent).to.contain(
-        'Looking to see if shared AI services (Gezel) are installed',
-      );
-      expect(container.querySelector('.db-settings-ai-code')).to.equal(null);
+      expect(container.textContent).to.contain('Checking available AI services…');
+      expect(container.querySelector('.gk-code')).to.equal(null);
       expect(
         container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled,
       ).to.equal(false);
@@ -545,7 +542,7 @@ describe('AiSettingsControls', () => {
         });
       });
       await flush();
-      expect(container.querySelector('[role="status"]')?.textContent).to.equal('');
+      expect(container.querySelector('output')?.textContent).to.equal('');
       expect(container.querySelector('select')).not.to.equal(null);
     } finally {
       await cleanup();
@@ -591,7 +588,7 @@ describe('AiSettingsControls', () => {
     const { container, cleanup } = await render(fake.api);
     try {
       const connect = Array.from(container.querySelectorAll('button')).find(
-        (button) => button.textContent === 'Connect Gezel app…',
+        (button) => button.textContent === 'Connect to Gezel',
       );
       await act(async () => {
         connect?.click();
@@ -645,7 +642,7 @@ describe('AiSettingsControls', () => {
     );
     const { container, cleanup } = await render(fake.api);
     try {
-      expect(container.querySelector('[role="status"]')?.textContent).to.equal(
+      expect(container.querySelector('output')?.textContent).to.equal(
         'Add an on-device model to start using AI.',
       );
     } finally {
@@ -669,7 +666,7 @@ describe('AiSettingsControls', () => {
     );
     const { container, cleanup } = await render(fake.api);
     try {
-      expect(container.querySelector('[role="status"]')?.textContent).to.equal(
+      expect(container.querySelector('output')?.textContent).to.equal(
         'Getting ready: downloading the llama-server engine (42%)',
       );
       await act(async () => {
@@ -679,7 +676,7 @@ describe('AiSettingsControls', () => {
         });
       });
       await flush();
-      expect(container.querySelector('[role="status"]')?.textContent).to.equal('');
+      expect(container.querySelector('output')?.textContent).to.equal('');
     } finally {
       await cleanup();
     }

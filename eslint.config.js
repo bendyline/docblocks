@@ -50,6 +50,37 @@ const HOST_CAPABILITY_RESTRICTION = {
     'Ask a capability instead: hostSupports(...), hasDocBlocksHost(), or getHostEnvironment().',
 };
 
+/**
+ * packages/react folders by layer (docs/architecture/layers.md). The shell kit
+ * is the generic app chrome; product folders are what make the app DocBlocks.
+ * DocBlocksShell/ holds both today and is not listed until it is split.
+ */
+const SHELL_KIT_FOLDERS = [
+  'AppMenu',
+  'Calculation',
+  'components',
+  'FileExplorer',
+  'FolderPicker',
+  'Git',
+  'hooks',
+  'layout',
+  'preferences',
+  'Proofing',
+  'WorkspaceIndex',
+  'WorkspacePicker',
+  'WorkspaceSettings',
+];
+const PRODUCT_FOLDERS = [
+  'Ai',
+  'AutoVideo',
+  'Home',
+  'Presentation',
+  'QuickJot',
+  'Study',
+  'Tasks',
+  'VoiceNotes',
+];
+
 function browserContextImportRule(extraPaths = []) {
   return [
     'error',
@@ -116,6 +147,8 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // useLatestCallback takes useCallback's arguments; check its dependencies too.
+      'react-hooks/exhaustive-deps': ['warn', { additionalHooks: '(useLatestCallback)' }],
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },
@@ -154,6 +187,52 @@ export default tseslint.config(
     files: ['packages/react/src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { paths: [HOST_CAPABILITY_RESTRICTION] }],
+    },
+  },
+
+  // Layers (docs/architecture/layers.md): the shell kit in packages/react is
+  // what another app built on this pattern reuses, so it must not reach up
+  // into DocBlocks' own product features. Repeats the host-capability ban for
+  // the same reason as above: this block replaces that one for these files.
+  {
+    files: SHELL_KIT_FOLDERS.map((folder) => `packages/react/src/${folder}/**/*.{ts,tsx}`),
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [HOST_CAPABILITY_RESTRICTION],
+          patterns: [
+            {
+              group: PRODUCT_FOLDERS.map((folder) => `**/${folder}/**`),
+              message:
+                'Shell kit code must not import a product feature (docs/architecture/layers.md). Pass it in as a prop or slot, or move the shared part down into the kit.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  // Layer 2, the engine (docs/architecture/layers.md): headless document work
+  // that the app, the CLI, MCP and docbench all run. It needs no window, so it
+  // may not reach React, the editor, Squisq's React packages or the app's own
+  // UI package; what it needs from them comes in as an argument.
+  {
+    files: ['packages/engine/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex:
+                '^(react|react-dom)(/|$)|^@bendyline/(squisq-editor-react|squisq-react|squisq-video-react|docblocks-react)(/|$)|^@bendyline/gezel-app-kit/react(/|$)',
+              message:
+                'The engine runs with no window (docs/architecture/layers.md). Take what you need from the editor or the UI as an argument instead.',
+            },
+          ],
+        },
+      ],
     },
   },
 

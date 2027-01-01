@@ -3,7 +3,9 @@ import type { HostReminder } from '@bendyline/docblocks/host';
 import { ReminderScheduler, type ReminderNotice, type StoredReminders } from '../main/reminders.js';
 
 const HOUR = 3_600_000;
-const START = Date.parse('2026-11-23T08:00:00.000Z');
+// Midday where the tests run: which day a reminder is from is a local question.
+const START = new Date(2026, 10, 23, 12).getTime();
+const DAY = 24 * HOUR;
 
 function reminder(id: string, offsetMs: number, title = id): HostReminder {
   return {
@@ -16,6 +18,18 @@ function reminder(id: string, offsetMs: number, title = id): HostReminder {
   };
 }
 
+/** A day's summary of several tasks, which names no one document. */
+function summary(id: string, offsetMs: number, names: string, badge: number): HostReminder {
+  return {
+    id,
+    at: new Date(START + offsetMs).toISOString(),
+    title: `${names.split(', ').length} tasks due today`,
+    body: names,
+    workspaceId: 'w1',
+    badge,
+  };
+}
+
 /** A clock and timers the test moves by hand, and a store kept in memory. */
 function harness(initial: unknown = null) {
   let now = START;
@@ -23,6 +37,7 @@ function harness(initial: unknown = null) {
   let next = 1;
   let stored: unknown = initial;
   const shown: ReminderNotice[] = [];
+  const badges: number[] = [];
   const scheduler = new ReminderScheduler({
     store: {
       read: async () => stored,
@@ -31,6 +46,7 @@ function harness(initial: unknown = null) {
       },
     },
     show: (notice) => shown.push(notice),
+    setBadge: (count) => badges.push(count),
     now: () => now,
     setTimer: (callback, ms) => {
       const id = next++;
@@ -42,6 +58,7 @@ function harness(initial: unknown = null) {
   return {
     scheduler,
     shown,
+    badges,
     stored: () => stored,
     advance: async (ms: number) => {
       now += ms;
@@ -71,7 +88,11 @@ describe('desktop reminders', () => {
     expect(h.armed()).to.equal(1);
     await h.advance(HOUR);
     expect(h.shown.map((notice) => notice.title)).to.deep.equal(['a']);
-    expect(h.shown[0]?.reminder?.path).to.equal('Tasks/Active/a.md');
+    expect(h.shown[0]?.open).to.deep.equal({
+      kind: 'workspace-file',
+      workspaceId: 'w1',
+      path: '/Tasks/Active/a.md',
+    });
     // Re-sending the same set does not fire what already fired.
     await h.scheduler.sync([reminder('a', HOUR), reminder('b', 2 * HOUR)]);
     await h.advance(HOUR);
@@ -106,13 +127,86 @@ describe('desktop reminders', () => {
     });
     await many.scheduler.start();
     expect(many.shown).to.have.length(1);
-    expect(many.shown[0]).to.deep.include({ title: '2 tasks came due', reminder: null });
+    expect(many.shown[0]).to.deep.include({
+      title: '2 tasks came due',
+      open: { kind: 'workspace-home', workspaceId: 'w1' },
+    });
     expect(many.shown[0]?.body).to.equal('b, c');
     // The future one is still armed, and nothing is shown twice on the next launch.
     expect(many.armed()).to.equal(1);
     const again = harness(many.stored());
     await again.scheduler.start();
     expect(again.shown).to.deep.equal([]);
+  });
+
+  it('shows a day’s summary at its time, opens Home from it, and sets the icon’s count', async () => {
+    const h = harness();
+    await h.scheduler.start();
+    await h.scheduler.sync([summary('day', HOUR, 'Call Priya, Pay rent', 5)]);
+    expect(h.badges).to.deep.equal([]);
+    await h.advance(HOUR);
+    expect(h.shown).to.deep.equal([
+      {
+        title: '2 tasks due today',
+        body: 'Call Priya, Pay rent',
+        open: { kind: 'workspace-home', workspaceId: 'w1' },
+      },
+    ]);
+    expect(h.badges).to.deep.equal([5]);
+  });
+
+  it('shows only the summary when that day’s own reminders were missed with it', async () => {
+    const h = harness({
+      version: 1,
+      reminders: [
+        summary('day', -3 * HOUR, 'Call Priya, Pay rent', 2),
+        reminder('Pay rent', -HOUR),
+      ],
+      fired: [],
+    });
+    await h.scheduler.start();
+    expect(h.shown.map((notice) => notice.title)).to.deep.equal(['2 tasks due today']);
+
+    // A day's only task, missed both as that day's summary and at its own time.
+    const once = harness({
+      version: 1,
+      reminders: [
+        { ...reminder('day', -3 * HOUR, 'Pay rent'), path: 'Tasks/Pay rent.md' },
+        { ...reminder('own', -HOUR, 'Pay rent'), path: 'Tasks/Pay rent.md' },
+      ],
+      fired: [],
+    });
+    await once.scheduler.start();
+    expect(once.shown.map((notice) => notice.title)).to.deep.equal(['Pay rent']);
+  });
+
+  it('never says "today" of a day gone by: earlier days are gathered into one notice', async () => {
+    const reminders = [
+      summary('sat', HOUR, 'Call Priya, Pay rent', 2),
+      reminder('Water plants', DAY),
+      summary('today', 2 * DAY, 'Send report, Book room', 5),
+    ];
+    const asleep = harness();
+    await asleep.scheduler.start();
+    await asleep.scheduler.sync(reminders);
+    asleep.sleep(2 * DAY + HOUR);
+    asleep.scheduler.wake();
+    expect(asleep.shown.map(({ title, body }) => [title, body])).to.deep.equal([
+      ['Tasks came due while you were away', 'Call Priya, Pay rent, Water plants'],
+      ['2 tasks due today', 'Send report, Book room'],
+    ]);
+    // The icon ends on the latest day's count.
+    expect(asleep.badges).to.deep.equal([5]);
+
+    const one = harness({ version: 1, reminders: [reminder('a', -2 * DAY)], fired: [] });
+    await one.scheduler.start();
+    expect(one.shown).to.deep.equal([
+      {
+        title: 'a',
+        body: 'Came due while you were away',
+        open: { kind: 'workspace-file', workspaceId: 'w1', path: '/Tasks/Active/a.md' },
+      },
+    ]);
   });
 
   it('ignores a damaged store and refuses a malformed set', async () => {

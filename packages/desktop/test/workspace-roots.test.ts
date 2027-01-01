@@ -11,7 +11,6 @@ import { expect } from 'chai';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { deleteWorkspaceEntry } from '../main/workspace-file-operations.js';
 import { getWorkspaceRoots, isPathInside } from '../main/workspace-roots.js';
 
 async function expectFailure(operation: Promise<unknown>, message: RegExp): Promise<void> {
@@ -159,7 +158,8 @@ describe('WorkspaceRoots physical containment', () => {
   });
 
   it('rejects deleting the registered workspace root and leaves it intact', async () => {
-    await expectFailure(deleteWorkspaceEntry(roots, workspace, '/'), /root cannot be mutated/i);
+    // The resolver every native mutation uses refuses the root itself.
+    await expectFailure(roots.resolveMutation(workspace, '/'), /root cannot be mutated/i);
 
     expect((await fs.stat(workspace)).isDirectory()).to.equal(true);
     expect(await fs.readFile(path.join(outside, 'secret.md'), 'utf8')).to.equal('outside');

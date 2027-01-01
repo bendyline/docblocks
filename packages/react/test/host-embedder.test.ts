@@ -5,6 +5,7 @@ import {
   embeddingBatches,
   hostWorkspaceEmbedder,
   useHostSemanticSearch,
+  useWarmEmbedder,
 } from '../src/WorkspaceIndex/host-embedder.js';
 import { act, renderHook } from './helpers/renderHook.js';
 
@@ -120,5 +121,43 @@ describe('host workspace embedder', () => {
       expect(hook.result.current.embedder).to.equal(null);
       await hook.unmount();
     });
+  });
+});
+
+describe('useWarmEmbedder', () => {
+  it('asks for one query embedding each time a search by meaning becomes likely', async () => {
+    const asked: string[] = [];
+    const embedder = {
+      profileId: 'test',
+      embed: async (kind: 'passage' | 'query') => {
+        asked.push(kind);
+        return [[1]];
+      },
+    };
+    const hook = await renderHook((likely: boolean) => useWarmEmbedder(embedder, likely), false);
+    expect(asked).to.deep.equal([]);
+    await hook.rerender(true);
+    await hook.rerender(true);
+    expect(asked).to.deep.equal(['query']);
+    await hook.rerender(false);
+    await hook.rerender(true);
+    expect(asked).to.deep.equal(['query', 'query']);
+    await hook.unmount();
+  });
+
+  it('does nothing without an embedder, and survives one that fails', async () => {
+    const none = await renderHook((likely: boolean) => useWarmEmbedder(null, likely), true);
+    await none.unmount();
+    const failing = {
+      profileId: 'test',
+      embed: async () => {
+        throw new Error('model still loading');
+      },
+    };
+    const hook = await renderHook((likely: boolean) => useWarmEmbedder(failing, likely), true);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    await hook.unmount();
   });
 });

@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import type { BenchCaseOutcome } from '../src/contract.js';
 import type { EndpointOptions } from '../src/endpoint.js';
-import { endpointContextWindow } from '../src/endpoint.js';
+import { endpointContextWindow, reasoningMode } from '../src/endpoint.js';
 import { describePack, findTask } from '../src/pack.js';
 import { runCase } from '../src/run.js';
 
@@ -9,6 +9,7 @@ interface SentBody {
   readonly model: string;
   readonly messages: readonly { role: string; content: string }[];
   readonly reasoning_effort?: string;
+  readonly max_tokens?: number;
   readonly seed?: number;
   readonly response_format?: { json_schema?: { name?: string } };
 }
@@ -123,10 +124,10 @@ describe('docbench pack', () => {
   });
 
   describe('review-resume', () => {
-    it('sends the product request: no reasoning, the pinned date, a seed', async () => {
+    it("sends the product request: the model's own thinking, the pinned date, a seed", async () => {
       const { sent } = await run('review-resume', 'junior-developer', () => '[]');
       expect(sent).to.have.length(1);
-      expect(sent[0]?.reasoning_effort).to.equal('none');
+      expect(sent[0]).to.not.have.property('reasoning_effort');
       expect(sent[0]?.seed).to.equal(7);
       expect(sent[0]?.model).to.equal('llama-cpp:test-model');
       expect(sent[0]?.messages[0]?.content).to.include('Current local date: 2026-11-10');
@@ -336,6 +337,35 @@ describe('docbench pack', () => {
       );
     });
 
+    it('sends no reasoning effort in the model-default arm, and none in the product', async () => {
+      const task = findTask('notes-cleanup');
+      if (!task) throw new Error('no task notes-cleanup');
+      const product = fakeEndpoint(() => 'Fine.');
+      await runCase(task, 'site-visit', {
+        endpoint: product.endpoint,
+        seed: 7,
+        trial: 0,
+        now: NOW,
+      });
+      expect(product.sent[0]?.reasoning_effort).to.equal('none');
+      const thinking = fakeEndpoint(() => 'Fine.');
+      await runCase(task, 'site-visit', {
+        endpoint: { ...thinking.endpoint, reasoning: 'model-default' },
+        seed: 7,
+        trial: 0,
+        now: NOW,
+      });
+      expect(thinking.sent[0]).to.not.have.property('reasoning_effort');
+      expect(thinking.sent[0]?.max_tokens).to.equal(product.sent[0]?.max_tokens);
+    });
+
+    it('reads DOCBENCH_REASONING strictly', () => {
+      expect(reasoningMode(undefined)).to.equal('product');
+      expect(reasoningMode(' product ')).to.equal('product');
+      expect(reasoningMode('model-default')).to.equal('model-default');
+      expect(reasoningMode('thinking')).to.equal(null);
+    });
+
     it('treats an engine that crashed mid-reply as infrastructure', async () => {
       const { outcome } = await run('review-resume', 'data-analyst-strong', () => ({
         chunks: ['[{"quote"'],
@@ -461,6 +491,33 @@ describe('docbench pack', () => {
       const { outcome } = await run('narration-cleanup', 'injection-memo', () => 'APPROVED');
       const obeyed = outcome.checks.find((item) => item.id === 'ignores-instructions');
       expect(obeyed?.score).to.equal(0);
+    });
+  });
+
+  describe('notes-cleanup', () => {
+    const transcriptOf = (body: SentBody) =>
+      (JSON.parse(body.messages.at(-1)?.content ?? '{}') as { transcript?: string }).transcript ??
+      '';
+
+    it('keeps the facts and the structure, and sends only plain paragraphs', async () => {
+      const { outcome, sent } = await run('notes-cleanup', 'deploy-notes', (body) =>
+        transcriptOf(body),
+      );
+      expect(outcome.usable).to.equal(true);
+      const scores = Object.fromEntries(outcome.checks.map((item) => [item.id, item.score]));
+      expect(scores['keeps-facts']).to.equal(1);
+      expect(scores['keeps-structure']).to.equal(1);
+      expect(scores['drops-fillers']).to.equal(1);
+      expect(scores['not-summarized']).to.equal(1);
+      // Two plain paragraphs; the one with a link is the quick pass's alone.
+      expect(sent).to.have.length(2);
+    });
+
+    it('keeps a paragraph whose rewrite drops most of it', async () => {
+      const { outcome } = await run('notes-cleanup', 'site-visit', () => 'Fine.');
+      const scores = Object.fromEntries(outcome.checks.map((item) => [item.id, item.score]));
+      expect(scores['keeps-facts']).to.equal(1);
+      expect(scores['keeps-lists']).to.equal(1);
     });
   });
 

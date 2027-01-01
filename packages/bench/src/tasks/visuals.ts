@@ -23,7 +23,7 @@ import {
   realizeDiagram,
   segmentPassages,
   type DiagramKind,
-} from '@bendyline/docblocks-react/ai';
+} from '@bendyline/docblocks-engine/ai';
 import type { AiImageEvent, AiImageHandle, AiImageRequest } from '@bendyline/docblocks/host';
 import { validateMermaidSource } from '@bendyline/squisq-editor-react';
 import type { BenchCaseInfo, BenchJudgeSpec } from '../contract.js';

@@ -7,8 +7,8 @@ import { DESKTOP_WORKSPACE_INDEX_WORKER } from './workspaceIndexConfig';
 // pdf.js parses PDFs only with a worker, and only the bundler can give its URL.
 // pdfjs-dist is pinned to the version Squisq's formats package loads.
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
-import logoUrl from './docblocks.svg';
-import logoDarkUrl from './docblocks-dark.svg';
+import logoUrl from './docblocks-mark.svg';
+import logoDarkUrl from './docblocks-mark-dark.svg';
 import './update-banner.css';
 import './titlebar.css';
 

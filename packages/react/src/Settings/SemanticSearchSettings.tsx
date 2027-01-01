@@ -12,7 +12,10 @@ export interface SemanticSearchSettingsControlsProps {
   onDownload?: () => void;
   /** The workspace index has not started (it waits for a first search on phones). */
   waiting?: boolean;
-  /** Whether AI answers draw on the open workspace; present where AI is available. */
+  /**
+   * Whether AI actions draw on passages from the open workspace; present where
+   * AI is available. Ask is not covered: it always works in the open workspace.
+   */
   aiGrounding?: {
     enabled: boolean;
     onChange: (enabled: boolean) => void;
@@ -134,7 +137,6 @@ export function SemanticSearchSettingsControls({
             <input
               type="checkbox"
               checked={aiGrounding.enabled}
-              disabled={!enabled}
               onChange={(event) => aiGrounding.onChange(event.currentTarget.checked)}
             />
             Use this workspace in AI answers
@@ -145,7 +147,9 @@ export function SemanticSearchSettingsControls({
             {aiGrounding.remote
               ? 'Your AI provider runs remotely, so those passages are sent to it.'
               : 'Your AI runs on this device, so they stay here.'}{' '}
-            Set for each workspace.
+            This permission applies to this workspace. Ask always works in the open workspace: your
+            AI can search and read its notes and propose changes for you to accept
+            {aiGrounding.remote ? ', and the notes it reads are sent to your provider.' : '.'}
           </p>
         </>
       )}

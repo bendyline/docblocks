@@ -1,13 +1,18 @@
 /**
- * FileSystemProvider — abstract interface for a virtual filesystem.
+ * FileSystemProvider — the text facade over a FileSystemProviderV2.
  *
- * Legacy text-oriented facade retained while consumers migrate to
- * FileSystemProviderV2. New persistence code must use the provider's `v2`
- * contract so paths, errors, operation modes, and capabilities are explicit.
+ * The v2 provider is the storage contract. This interface is text-in,
+ * text-out convenience over it, implemented once by `FileSystemTextFacade`
+ * (text-facade.ts) for every built-in backend, so every call lands in v2.
+ * App code reads and writes through `requireFileSystemProviderV2(provider)`
+ * so paths, errors, operation modes, and capabilities are explicit. Public
+ * core functions still accept a provider written against this interface
+ * alone, because the published package offers it.
  */
 
 // ── Entry types ────────────────────────────────────────────────────
 
+import { FsError } from './fs-error.js';
 import type { FileSystemEntryReadIssue, FileSystemProviderV2 } from './v2.js';
 
 export interface FileEntry {
@@ -115,4 +120,18 @@ export function hasFileSystemProviderV2(
 /** Return the provider-owned v2 implementation when migration support is available. */
 export function getFileSystemProviderV2(provider: FileSystemProvider): FileSystemProviderV2 | null {
   return provider.v2 ?? null;
+}
+
+/**
+ * The provider's v2 implementation, which first-party storage code requires.
+ * Every built-in provider is a text facade over one (`FileSystemTextFacade`);
+ * a provider written against the v1 interface alone is refused with a typed
+ * `not-supported` error rather than served through a second, text-only path.
+ */
+export function requireFileSystemProviderV2(provider: FileSystemProvider): FileSystemProviderV2 {
+  if (provider.v2) return provider.v2;
+  throw new FsError(
+    'not-supported',
+    `Storage provider "${provider.label}" has no FileSystemProviderV2 implementation.`,
+  );
 }

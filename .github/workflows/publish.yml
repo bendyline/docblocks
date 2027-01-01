@@ -98,7 +98,7 @@ jobs:
       # npm AUTHENTICATION IS NOT IN THIS REPO. There is deliberately no
       # NPM_TOKEN/NODE_AUTH_TOKEN here: publishing relies on npm Trusted
       # Publishing (OIDC), which is configured OUTSIDE this repo on npmjs.com.
-      # Each published package (@bendyline/docblocks, -react, -cli) must have a
+      # Each published package (@bendyline/docblocks, -engine, -react, -cli) must have a
       # trusted publisher registered pointing at:
       #     repository: bendyline/docblocks
       #     workflow:   .github/workflows/publish.yml
@@ -125,7 +125,7 @@ jobs:
       - name: Pack tarballs
         if: inputs.publish_release
         run: |
-          npm pack -w @bendyline/docblocks -w @bendyline/docblocks-react -w @bendyline/docblocks-cli
+          npm pack -w @bendyline/docblocks -w @bendyline/docblocks-engine -w @bendyline/docblocks-react -w @bendyline/docblocks-cli
           mkdir -p release-assets
           mv *.tgz release-assets/
 

@@ -10,6 +10,7 @@ import {
   type WorkspacePath,
 } from '@bendyline/docblocks/filesystem';
 import {
+  FILE_SYSTEM_TRANSFER_LIMITS,
   HOST_WIRE_LIMITS,
   isBoundedBytePayload,
   type HostFileSystemV2OpenRequest,
@@ -108,9 +109,18 @@ export class FileSystemV2IpcService {
     );
   }
 
+  /**
+   * Answer a read in one round trip. The size is known here without another
+   * message, so a file larger than one IPC message is begun as a read transfer
+   * and its handle returned in place of the bytes.
+   */
   public readFile(ownerId: string, instanceId: string, itemPath: WorkspacePath) {
     return this.withProvider(ownerId, instanceId, 'read', itemPath, null, async (provider) => {
-      const read = await provider.readFile(itemPath);
+      const stat = await provider.stat(itemPath);
+      const read =
+        stat?.kind === 'file' && stat.size > FILE_SYSTEM_TRANSFER_LIMITS.chunkBytes
+          ? await this.transfers.beginRead(ownerId, instanceId, itemPath, provider)
+          : await provider.readFile(itemPath);
       if (read) this.touched(ownerId, instanceId, itemPath);
       return read;
     });

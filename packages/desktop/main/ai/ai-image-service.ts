@@ -163,7 +163,7 @@ const NOT_CONNECTED: Extract<AiImageAccess, { kind: 'unavailable' }> = {
 const NO_ENGINE: Extract<AiImageAccess, { kind: 'unavailable' }> = {
   kind: 'unavailable',
   reason: 'no-engine',
-  message: 'Gezel cannot generate images on this computer.',
+  message: 'AI cannot generate images on this computer.',
 };
 
 /** Image failures say what to do about images; the provider's text goes to detail. */
@@ -190,7 +190,7 @@ const IMAGE_ERRORS: ReadonlyMap<string, [AiError['code'], string]> = new Map([
     'model_not_installed',
     ['model-unavailable', 'That image model is not installed. Download it in Settings.'],
   ],
-  ['styles_unsupported', ['unsupported', 'Update Gezel to add image styles.']],
+  ['styles_unsupported', ['unsupported', 'Update your AI app to add image styles.']],
   [
     'style_not_available',
     [
@@ -206,31 +206,16 @@ const IMAGE_ERRORS: ReadonlyMap<string, [AiError['code'], string]> = new Map([
     'media_model_wont_run',
     ['model-unavailable', 'That image model is too large for this computer.'],
   ],
-  ['unknown_model', ['model-unavailable', 'Gezel does not offer that image model.']],
+  ['unknown_model', ['model-unavailable', 'AI does not offer that image model.']],
   ['model_wont_run', ['model-unavailable', 'That image model is too large for this computer.']],
   [
     'missing_scope:images',
     ['approval-required', 'DocBlocks needs permission to generate images. Allow it in Settings.'],
   ],
-  [
-    'images_unavailable',
-    ['unsupported', 'This version of Gezel cannot generate images. Update Gezel, then try again.'],
-  ],
-  [
-    'images_unsupported',
-    ['unsupported', 'This version of Gezel cannot generate images. Update Gezel, then try again.'],
-  ],
-  [
-    'scope_upgrade_unsupported',
-    [
-      'unsupported',
-      'This version of Gezel cannot add image generation to a connected app. Update Gezel, then try again.',
-    ],
-  ],
-  [
-    'shared_model',
-    ['unsupported', 'This model belongs to your Gezel app. Remove it from Gezel instead.'],
-  ],
+  ['images_unavailable', ['unsupported', 'Update your AI app to generate images.']],
+  ['images_unsupported', ['unsupported', 'Update your AI app to generate images.']],
+  ['scope_upgrade_unsupported', ['unsupported', 'Update your AI app to allow image generation.']],
+  ['shared_model', ['unsupported', 'Remove this shared model from the connected AI app.']],
   ['cancelled', ['cancelled', 'The image was cancelled.']],
 ]);
 
@@ -326,7 +311,7 @@ function ownedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 function timeoutSignal(controller: AbortController, ms: number): () => void {
   const timer = setTimeout(
-    () => controller.abort(new AiHostError('timeout', 'Gezel did not answer in time.')),
+    () => controller.abort(new AiHostError('timeout', 'AI did not answer in time.')),
     ms,
   );
   timer.unref?.();
@@ -390,7 +375,7 @@ export class AiImageService {
     if (this.pendingApproval) {
       return {
         ok: false,
-        error: aiError('budget-exceeded', 'Gezel is already waiting for your approval.'),
+        error: aiError('budget-exceeded', 'AI is already waiting for your approval.'),
       };
     }
     this.pendingApproval = { code: null };
@@ -419,7 +404,7 @@ export class AiImageService {
     if (!styles)
       return Promise.resolve({
         ok: false,
-        error: aiError('unsupported', 'Update Gezel to add image styles.'),
+        error: aiError('unsupported', 'Update your AI app to add image styles.'),
       });
     return this.listAssets(styles, toAiImageStyle);
   }
@@ -522,7 +507,7 @@ export class AiImageService {
         error: aiError(
           kind === 'style' && !this.disposed ? 'unsupported' : 'provider-unavailable',
           kind === 'style' && !this.disposed
-            ? 'Update Gezel to add image styles.'
+            ? 'Update your AI app to add image styles.'
             : NOT_CONNECTED.message,
         ),
       });
@@ -556,7 +541,7 @@ export class AiImageService {
             if (event.type === 'error') {
               throw new AiHostError(
                 'model-download-failed',
-                `Gezel could not download the ${kind}.`,
+                `AI could not download the ${kind}.`,
                 event.error,
               );
             }
@@ -569,10 +554,7 @@ export class AiImageService {
         const listed = await images.models(controller.signal);
         const model = listed.find((entry) => entry.id === id);
         if (!model || ('availability' in model && model.availability !== 'available'))
-          throw new AiHostError(
-            'model-unavailable',
-            `Gezel does not have that ${kind} downloaded.`,
-          );
+          throw new AiHostError('model-unavailable', `AI does not have that ${kind} downloaded.`);
         end({ kind: 'done', model: convert(model) });
       } catch (error) {
         end({

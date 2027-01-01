@@ -188,7 +188,9 @@ async function findLeftoverServers(
  * failures written in the same second (burn-ins on 2026-11-23 and
  * 2026-11-26). `caffeinate -i` holds an assertion against idle sleep, on
  * battery too, without keeping the display on; `-w` ends it when the gate's
- * process exits, however it exits. Closing the lid still sleeps the Mac.
+ * process exits, however it exits. Closing the lid still sleeps the Mac; the
+ * E2E suites then name the sleep and retry the test it broke once the lid is
+ * open (e2e/helpers/machine-sleep.ts).
  */
 export function idleSleepGuardCommand(
   platform: NodeJS.Platform,

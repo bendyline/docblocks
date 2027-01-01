@@ -1,5 +1,5 @@
 import type { AiChatRequest } from '@bendyline/docblocks/host';
-import type { ChatApi } from '@bendyline/docblocks-react/ai';
+import type { ChatApi } from '@bendyline/docblocks-engine/ai';
 import type {
   BenchArtifact,
   BenchCaseInfo,

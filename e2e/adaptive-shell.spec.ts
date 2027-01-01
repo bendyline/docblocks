@@ -183,7 +183,7 @@ test.describe('adaptive shell on a phone', () => {
   test('mounts one editor for a newly created document', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name.startsWith('ipad'), 'phone projects only');
     await page.goto('/');
-    const create = page.getByRole('button', { name: 'Create a document', exact: true });
+    const create = page.getByRole('button', { name: 'More templates', exact: true });
     await expect(create).toBeVisible({ timeout: 30_000 });
     // The first-run card renders in the same commit that adopts the welcome
     // document, but that document's editor is lazy and can still be behind its

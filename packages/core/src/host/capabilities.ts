@@ -82,6 +82,12 @@ export interface HostCapabilities {
   /** @deprecated See `aiWorkspaceIndex`; always false on current hosts. */
   readonly aiSearch: boolean;
   readonly aiImages: boolean;
+  /**
+   * The host can run a chat turn with tools the renderer runs
+   * (`host.ai.runTurn`). Whether a given model can is on its
+   * `AiModelInfo.toolTurns`.
+   */
+  readonly aiToolTurns: boolean;
   /** @deprecated Speech moved to `host.speech`; use `speechInput`. Always false on current hosts. */
   readonly aiTranscription: boolean;
   /** @deprecated Speech moved to `host.speech`; use `speechOutput`. Always false on current hosts. */
@@ -133,6 +139,7 @@ const NO_CAPABILITIES: HostCapabilities = Object.freeze({
   aiWorkspaceIndex: false,
   aiSearch: false,
   aiImages: false,
+  aiToolTurns: false,
   aiTranscription: false,
   aiSpeechSynthesis: false,
   speechInput: false,
@@ -256,6 +263,7 @@ export function deriveHostCapabilities(host: unknown): HostCapabilities {
     aiWorkspaceIndex: hasMethod(host.ai, 'ensureWorkspace'),
     aiSearch: hasMethod(host.ai, 'search'),
     aiImages: isRecord(host.ai) && hasMethod(host.ai.images, 'generate'),
+    aiToolTurns: hasMethod(host.ai, 'runTurn'),
     aiTranscription: hasMethod(host.ai, 'transcribe'),
     aiSpeechSynthesis: hasMethod(host.ai, 'synthesize'),
     speechInput: hasMethod(host.speech, 'transcribe'),

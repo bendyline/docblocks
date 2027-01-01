@@ -111,6 +111,8 @@ async function readProviderDirectory(
 ): Promise<FileSystemEntry[]> {
   const canonical = parseWorkspacePath(path);
   const readOnce = async (): Promise<FileSystemEntry[]> => {
+    // FileExplorer is published: it still lists a provider written against
+    // the text interface alone. Every built-in provider takes the v2 path.
     const providerV2 = getFileSystemProviderV2(provider);
     if (!providerV2) return provider.readDirectory(path);
     const entries = await providerV2.readDirectory(canonical);
@@ -196,13 +198,21 @@ export interface FileTreeState {
   childEntries: ReadonlyMap<string, FileSystemEntry[]>;
 }
 
+export interface FileTreeRevealOptions {
+  /** Also select the entry. Defaults to true. */
+  readonly select?: boolean;
+}
+
 export interface FileTreeActions {
   /** Toggle a directory's expanded state. */
   toggleExpand: (path: string) => void;
   /** Select a file or directory. */
   select: (path: string, kind: 'file' | 'directory') => void;
-  /** Select an entry and expand each directory needed to reveal it. */
-  reveal: (path: string, kind: 'file' | 'directory') => void;
+  /**
+   * Select an entry and expand each directory needed to reveal it. With
+   * `select: false` the directories open and the selection stays put.
+   */
+  reveal: (path: string, kind: 'file' | 'directory', options?: FileTreeRevealOptions) => void;
   /** Create a new file with optional initial content. */
   createFile: (path: string, content?: string) => Promise<void>;
   /** Create a new directory. */
@@ -401,10 +411,12 @@ export function useFileTree(
   }, []);
 
   const reveal = useCallback(
-    (path: string, kind: 'file' | 'directory') => {
+    (path: string, kind: 'file' | 'directory', options?: FileTreeRevealOptions) => {
       const ancestors = ancestorPaths(path);
-      setSelectedPath(path);
-      setSelectedKind(kind);
+      if (options?.select !== false) {
+        setSelectedPath(path);
+        setSelectedKind(kind);
+      }
       setExpanded((prev) => {
         const next = new Set(prev);
         for (const ancestor of ancestors) {

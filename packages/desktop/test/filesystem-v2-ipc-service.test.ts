@@ -8,6 +8,7 @@ import {
   parseWorkspacePath,
 } from '@bendyline/docblocks/filesystem';
 import {
+  FILE_SYSTEM_TRANSFER_LIMITS,
   HOST_WIRE_LIMITS,
   type HostFileSystemV2OpenRequest,
   type HostFileSystemV2WatchMessage,
@@ -77,6 +78,57 @@ describe('FileSystemV2IpcService transport', () => {
     }
     expect(seen.at(-1)).to.equal(`closed ${name}`);
     expect(seen.filter((entry) => entry.startsWith('closed'))).to.have.length(1);
+  });
+
+  it('answers a read in one call: bytes when they fit a message, a begun transfer when not', async () => {
+    expect((await service.open('owner-a', request, rootPath)).ok).to.equal(true);
+    await fs.writeFile(path.join(rootPath, 'note.md'), '# Small');
+    const large = new Uint8Array(FILE_SYSTEM_TRANSFER_LIMITS.chunkBytes + 5).fill(42);
+    await fs.writeFile(path.join(rootPath, 'clip.webm'), large);
+
+    const small = await service.readFile(
+      'owner-a',
+      request.instanceId,
+      parseWorkspacePath('note.md'),
+    );
+    if (!small.ok || !small.value || !('data' in small.value)) throw new Error('Expected bytes');
+    expect(new TextDecoder().decode(small.value.data)).to.equal('# Small');
+
+    const begun = await service.readFile(
+      'owner-a',
+      request.instanceId,
+      parseWorkspacePath('clip.webm'),
+    );
+    if (!begun.ok || !begun.value || !('transferId' in begun.value)) {
+      throw new Error('Expected a read transfer');
+    }
+    expect(begun.value.entry.size).to.equal(large.byteLength);
+    const received = new Uint8Array(large.byteLength);
+    for (let offset = 0; offset < received.byteLength; ) {
+      const chunk = await service.readChunk(
+        'owner-a',
+        request.instanceId,
+        begun.value.transferId,
+        offset,
+      );
+      if (!chunk.ok) throw new Error(chunk.error.message);
+      const bytes = new Uint8Array(chunk.value);
+      expect(bytes.byteLength).to.be.at.most(FILE_SYSTEM_TRANSFER_LIMITS.chunkBytes);
+      received.set(bytes, offset);
+      offset += bytes.byteLength;
+    }
+    expect(received).to.deep.equal(large);
+    expect(
+      (await service.closeTransfer('owner-a', request.instanceId, begun.value.transferId)).ok,
+    ).to.equal(true);
+    // Another owner cannot continue a transfer it did not begin.
+    const stolen = await service.readChunk(
+      'owner-b',
+      request.instanceId,
+      begun.value.transferId,
+      0,
+    );
+    expect(stolen.ok).to.equal(false);
   });
 
   it('serializes typed failures and isolates provider instances by owner', async () => {

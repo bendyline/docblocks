@@ -77,4 +77,48 @@ describe('reading Gezel model ratings', () => {
     ]);
     expect(models[0]?.id).to.equal('b');
   });
+
+  it('never recommends Nanbeige: the next best model takes its place', () => {
+    const models = [
+      { id: 'catalog:gemma4-e2b-q4', label: 'Gemma 4 (E2B, Q4)', score: 90, recommended: false },
+      {
+        id: 'catalog:nanbeige4.2-3b-q4',
+        label: 'Nanbeige 4.2 (3B, Q4)',
+        score: 100,
+        recommended: true,
+      },
+      { id: 'catalog:qwen3.5-4b-q4', label: 'Qwen 3.5 (4B, Q4)', score: 99, recommended: false },
+      { id: 'unrated', score: null, recommended: false },
+    ];
+    expect(
+      sortModelDownloads(models).map((model) => [model.id, model.score, model.recommended]),
+    ).to.deep.equal([
+      ['catalog:qwen3.5-4b-q4', 100, true],
+      ['catalog:gemma4-e2b-q4', 91, false],
+      ['catalog:nanbeige4.2-3b-q4', null, false],
+      ['unrated', null, false],
+    ]);
+    expect(models[1]?.recommended).to.equal(true);
+  });
+
+  it('unrates Nanbeige by label alone and keeps the existing recommendation', () => {
+    const models = [
+      { id: 'llama-cpp:model-a', label: 'Nanbeige 4.2', score: 99, recommended: false },
+      { id: 'best', score: 100, recommended: true },
+    ];
+    expect(
+      sortModelDownloads(models).map((model) => [model.id, model.score, model.recommended]),
+    ).to.deep.equal([
+      ['best', 100, true],
+      ['llama-cpp:model-a', null, false],
+    ]);
+  });
+
+  it('recommends nothing when Nanbeige was the only rated model', () => {
+    const models = [
+      { id: 'catalog:nanbeige4.2-3b-q4', score: 100, recommended: true },
+      { id: 'other', score: null, recommended: false },
+    ];
+    expect(sortModelDownloads(models).some((model) => model.recommended)).to.equal(false);
+  });
 });

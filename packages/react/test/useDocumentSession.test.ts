@@ -4,8 +4,18 @@ import type {
   DocumentCommitTarget,
   DocumentSession,
 } from '@bendyline/docblocks/document';
-import { useDocumentSession } from '../src/hooks/useDocumentSession.js';
+import { DocumentSession as Session } from '@bendyline/docblocks/document';
+import type { DocumentSessionSnapshot } from '@bendyline/docblocks/document';
+import { useDocumentSession, useDocumentSessionValue } from '../src/hooks/useDocumentSession.js';
 import { act, renderHook } from './helpers/renderHook.js';
+
+const selectStatus = (snapshot: DocumentSessionSnapshot) => snapshot.status;
+const selectState = (snapshot: DocumentSessionSnapshot) => ({
+  status: snapshot.status,
+  generation: snapshot.generation,
+});
+const sameState = (a: ReturnType<typeof selectState>, b: ReturnType<typeof selectState>) =>
+  a.status === b.status && a.generation === b.generation;
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -146,6 +156,72 @@ describe('useDocumentSession lifecycle integration', () => {
     expect(handle.result.current.snapshot.status).to.equal('dirty');
     expect(handle.result.current.snapshot.content).to.equal('editing resumed');
 
+    await act(async () => {
+      await session.cancel();
+    });
+    await handle.unmount();
+  });
+});
+
+describe('useDocumentSessionValue', () => {
+  it('renders again when the selected value changes, not on every keystroke', async () => {
+    const session = new Session({ autoSaveDelayMs: 60_000 });
+    let renders = 0;
+    const handle = await renderHook(() => {
+      renders += 1;
+      return useDocumentSessionValue(session, selectStatus);
+    }, undefined);
+    await act(async () => {
+      await session.transitionTo(
+        target('workspace:a.md', async () => undefined),
+        'initial',
+      );
+    });
+    expect(handle.result.current).to.equal('saved');
+
+    await act(async () => {
+      edit(session, 'one');
+    });
+    expect(handle.result.current).to.equal('dirty');
+    const afterFirstKey = renders;
+    await act(async () => {
+      edit(session, 'one two');
+      edit(session, 'one two three');
+    });
+    await act(async () => {
+      edit(session, 'one two three four');
+    });
+    expect(renders, 'later keys change nothing it shows').to.equal(afterFirstKey);
+
+    await act(async () => {
+      await session.flush('manual');
+    });
+    expect(handle.result.current).to.equal('saved');
+    await act(async () => {
+      await session.cancel();
+    });
+    await handle.unmount();
+  });
+
+  it('keeps an equal value, so an unchanged object does not render again', async () => {
+    const session = new Session({ autoSaveDelayMs: 60_000 });
+    const handle = await renderHook(
+      () => useDocumentSessionValue(session, selectState, sameState),
+      undefined,
+    );
+    await act(async () => {
+      await session.transitionTo(
+        target('workspace:a.md', async () => undefined),
+        'initial',
+      );
+      edit(session, 'first');
+    });
+    const dirty = handle.result.current;
+    expect(dirty.status).to.equal('dirty');
+    await act(async () => {
+      edit(session, 'second');
+    });
+    expect(handle.result.current).to.equal(dirty);
     await act(async () => {
       await session.cancel();
     });

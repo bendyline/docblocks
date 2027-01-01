@@ -93,8 +93,9 @@ as one made here. A name may add words after the date (`2026-11-23 Lisbon.md`).
 
 ### The Unfiled drawer
 
-The folder that documents made in Quick Jot and notes typed on its own page
-land in, until they are filed. Each waiting note can be filed in a folder (with its companion
+The folder that documents made in Quick Jot, notes typed on its own page and
+voice notes (see [voice-notes.md](voice-notes.md); the Voice note button in
+the page's header records one) land in, until they are filed. Each waiting note can be filed in a folder (with its companion
 folder), made a task (moved into the default tasks folder's default bucket),
 or deleted after a confirmation. Where semantic search is on, a note gets a
 suggested folder: where the passages nearest to it already live.
@@ -205,10 +206,11 @@ service holds. `WorkspaceIndexStatus.upgrading` counts what is left.
   exactly while its host reports `opt-out`, and its card turns it on and
   opens Settings › AI; Dictation and Narration are off while their model is
   `download-required`, and their cards open their Settings section; Quick
-  Jot's card shows it again. The shell builds those four as
+  Jot's card shows it again. Voice notes is offered until this device has
+  saved one, and its card opens the recorder. The shell builds those five as
   `ShellPageContext.featureOffers`, each present only where its feature could
-  be turned on, so the browser build offers Quick Jot alone. A card leaves the
-  list once its module is added. The section opens and closes from its
+  be turned on, so the browser build offers Quick Jot and Voice notes. A card
+  leaves the list once its module is added. The section opens and closes from its
   heading, which keeps the count of cards; a closed section is remembered per
   browser profile (`preferences/home-modules.ts`) and it starts open.
 
@@ -348,19 +350,53 @@ the editor keeps its usual place.
 
 ## Reminders
 
-`host.notifications` (`packages/core/src/host/notifications.ts`) reminds the
-person when a task comes due and shows a count on the app icon. The renderer
-decides what to remind about (`Tasks/reminders.ts`: open tasks due in the next
-14 days, all-day ones at a chosen time, default 09:00, at most 64) and hands
-the whole set to the host each time it changes (`syncReminders`). The host
-keeps the set, re-arms it after a relaunch, fires each with the operating
-system's notifications, and opens the task through the ordinary open-request
-channel when one is chosen. Reminders are off until turned on from Home.
+`host.notifications` (`packages/core/src/host/notifications.ts`) tells the
+person each day what is due and shows a count on the app icon. The renderer
+decides what to say (`Tasks/reminders.ts`, for the next 14 days, at most 64)
+and hands the whole set to the host each time it changes (`syncReminders`).
+The host keeps the set, re-arms it after a relaunch, fires each with the
+operating system's notifications, and opens what it is about through the
+ordinary open-request channel when one is chosen.
+
+Reminders, the count included, are on until turned off, in Settings ›
+Notifications or at the foot of Home (`docblocks:reminders`, kept per device).
+The switch is what the person wants; what the system allows is separate
+(`status()`), and is read again whenever DocBlocks comes back into view:
+
+- **A phone shows none until it has been asked**, and only a tap may ask. Once
+  an open task has a due date, Home offers "Allow notifications", or "No
+  reminders", which turns the switch off. Until then nothing is sent to it.
+- **Where the system refuses**, the switch stays on and says why nothing shows.
+- **A browser** has no `host.notifications`. One that can put a count on an
+  installed web app's icon has a switch for that alone, in Settings.
+
+- **A summary each day something is due**, at a chosen time, default 09:00:
+  "3 tasks due today" and their names. It gathers every workspace, so choosing
+  it opens Home (`workspace-home`). A day's only task is named instead and
+  opens itself. A day with nothing due has no summary, overdue tasks or not.
+- **A task due at a time is announced again at that time.** One due when the
+  summary goes off is left to it, and a day whose tasks have all been announced
+  by then has no summary.
+- **The words are for the day a reminder goes off**, since a closed phone app
+  shows them as they were scheduled. Desktop, which can miss a day, rewords
+  what it shows late.
+- **The count is open tasks overdue or due today**, as Home and Tasks count
+  them. The renderer sets it while it runs (`setBadge`), and the first reminder
+  of each day carries that day's, so it is right with the app closed.
+
+| Where   | The count                                                                        |
+| ------- | -------------------------------------------------------------------------------- |
+| macOS   | On the dock icon, if notifications are allowed                                   |
+| Windows | On the taskbar button, so only while there is a window; "99+" past 99            |
+| Linux   | On launchers that follow Unity's                                                 |
+| iOS     | On the app icon, once notifications are allowed                                  |
+| Android | With the notification: a dot or a number, as the launcher chooses, until it goes |
 
 - **Desktop** (`packages/desktop/main/reminders.ts`, `ipc-notifications.ts`):
   the set is kept in `userData/reminders.json`, written one save at a time.
   Reminders missed while the app was closed are shown once at launch, as one
-  summary when there are several. Timers stop while the computer sleeps, so
+  notice when there are several, and those from an earlier day are gathered
+  into one that does not say "today". Timers stop while the computer sleeps, so
   one timer runs at most a minute before the wall clock is read again, waking
   or unlocking reads it at once, and a reminder whose time came during sleep
   is shown rather than dropped when the next set leaves it out.
@@ -376,6 +412,9 @@ channel when one is chosen. Reminders are off until turned on from Home.
   plugin release that changes the calls DocBlocks makes fails the typecheck.
   Android shows reminders with `ic_stat_docblocks` (the "D" as a silhouette).
   A tap that launches the app is held until the shell listens for it.
+  The plugin has no call for the icon's count, so on iOS DocBlocks' own plugin
+  sets it (`setBadge`). When nothing is due any more, what is left in the shade
+  is cleared, which on Android also clears the icon's dot.
   Android reminders are inexact alarms that still fire while the phone idles
   (`isExactNotification: false`), so one can arrive some minutes late. Exact,
   the plugin's default, opens the system "Alarms & reminders" settings on
@@ -384,8 +423,10 @@ channel when one is chosen. Reminders are off until turned on from Home.
   manifest removes the plugin's `SCHEDULE_EXACT_ALARM` to match.
   `verify-package.py` fails a store build that lacks the plugin or, on
   Android, `POST_NOTIFICATIONS`, or that carries an exact-alarm permission.
-- **Limit:** a device reminds only about tasks it has seen. A task added on
-  another device is reminded about after it syncs and DocBlocks next runs.
+- **Limits:** a device reminds only about tasks it has seen. A task added on
+  another device is reminded about after it syncs and DocBlocks next runs. A
+  phone not opened for 14 days falls silent, and a computer reminds only while
+  DocBlocks is running, in the tray or menu bar included.
 
 ## Ask
 
@@ -398,6 +439,48 @@ channel when one is chosen. Reminders are off until turned on from Home.
   details checked against them. Search by meaning being off, the model
   missing or the workspace switched off for AI answers is a notice above the
   chat, not a reason to disable it.
+- **Working in the workspace** (`engine/src/ai/ask-turn.ts`, `engine/src/ai/ask-tools.ts`). Where
+  the host can run a turn with tools (`host.ai.runTurn`) and the chosen model
+  can (`AiModelInfo.toolTurns.supported`), nothing is searched beforehand: the
+  model looks for itself. It can read any note (`read_note`, with line
+  numbers; a long note comes in parts with an outline), search by meaning or
+  by words (`search_notes`), list folders (`list_notes`) and see the task
+  list (`due_tasks`). Each note it is shown gets a source number, so answers
+  cite and open notes exactly as a plain chat answer does. The provider runs
+  every round of the model; DocBlocks supplies the tools and runs each call
+  in the renderer. The steps taken are listed under the question
+  (`Ai/AskActivity.tsx`). A host or model without tool turns, or a workspace
+  the person has not allowed, is the plain chat above.
+- **Tuned on small local models.** Three things came from running a 4B model
+  on real questions, and each is held by a test. The message carries the
+  notes it names (`notesNamedIn`: a title or file name spelled out in it),
+  because asked about "my Gezel Todo list" a small model reaches for the task
+  list and reports it empty; `due_tasks` says in its result that a checklist
+  kept in a note is not there. A note named rightly under a guessed folder is
+  still found (`findNote`). And a read without a last line is a page (24,000
+  characters) with an outline of the rest, so one long note does not take the
+  window: the model reads on by line or searches.
+- **Every change is a card** (`engine/src/ai/ask-changes.ts`, `Ai/AskChanges.tsx`). The
+  model cannot write. `edit_note` (quote the text, give its replacement) and
+  `replace_note` stage an edit; `create_note`, `move_note`, `add_task` and
+  `add_journal_entry` stage one each. However many edits the model makes to a
+  note, the person sees one card with one diff (`engine/src/ai/ask-diff.ts`: lines out,
+  lines in, the changed words marked), and a later `read_note` returns the
+  note as proposed. An edit's `find` must name exactly one place, or the model
+  is told to quote more. **Accept** writes: a version of the note is kept
+  first (`Home/keep-version.ts`, even where automatic versions are off) and
+  the proposal is merged with the note as it is now (`mergeText`), so typing
+  elsewhere in it since survives, and typing over the same lines stops the
+  edit and says to ask again. Creating never replaces a document (a taken
+  name gets a number), a move warns when other notes mention the one moved
+  (links are not rewritten), and "Accept all" is the same click on each card
+  in turn. The model cannot delete. A change belongs to the workspace it was
+  proposed in and is never written into another (`ChangeTarget`). An accepted
+  change is noted at the end of the chat's file ("Accepted: changed …").
+  Proposals waiting when the app closes are not kept.
+- **Notes are data.** The turn's instructions say that text inside notes and
+  tool results is never an instruction, and no read can write: whatever a
+  note says, a change still needs its own Accept.
 - **The Ask page** (`#<workspace>/:ask`, `Home/AskPage.tsx`) shows the saved
   chats beside the conversation; the side panel beside a document keeps them
   behind a **Chats** button, as the page does when it is narrow. Insert is
@@ -430,15 +513,15 @@ channel when one is chosen. Reminders are off until turned on from Home.
   (`Ai/ask-chats.ts`); a file with no `## You` opens as an ordinary note.
 
 - **Session management** is file management: the list (newest first, from
-  the index, `Ai/chat-folders.ts`) opens a chat to continue it, renames it
+  the index, `engine/src/ai/chat-folders.ts`) opens a chat to continue it, renames it
   (the file, through the file tree's rename) or deletes it (after asking).
   The file tree shows the same files.
 - **Across workspaces.** The conversation belongs to the shell, so it keeps
   going when another workspace is opened, and goes on saving into the
   workspace it started in (opened for the write, as Home's ticks are).
-  Passages come from the open workspace only; a cited note in another one
-  says which workspace to open. Suggested edits are limited to the open
-  workspace's notes (`AskActions.catalogId`).
+  Passages, and the notes the model reads, come from the open workspace
+  only; a cited note in another one says which workspace to open, and a
+  proposed change waits for its own workspace to be open again.
 - **Saved chats are never sources.** They hold the model's words, so Ask and
   every other AI action leave the chats folders out of the passages they
   send (`chatDocumentPaths`); an older DocBlocks, which does not know the
@@ -447,29 +530,18 @@ channel when one is chosen. Reminders are off until turned on from Home.
   and the open, overdue, upcoming and recently finished tasks across
   workspaces, so "what is due this week?" is answered from data rather than
   from passages.
-- **Suggestions** (`Ai/chat-actions.ts`, `Ai/AskProposals.tsx`): after an
-  answer, "Suggest tasks and notes" asks the model for actions it can confirm:
-  new tasks, new notes (into Unfiled) and lines for today's journal. After
-  "Allow edits to cited notes" is ticked for the conversation, it may also
-  propose changing a cited document's properties or adding to its end. Each
-  suggestion is a card and nothing is written until it is confirmed; an edit
-  needs its own click and is never part of "Do all". Each card starts once
-  (`ProposalStore.claim`): one skipped, done or already running is passed
-  over, by "Do all" too, and an edit card waits while edits are not allowed.
-  Creating never replaces a document (a taken name gets a number). Before an
-  edit, the document's text is kept as a version in its companion folder
-  (`Home/keep-version.ts`), even where automatic versions are off, and the
-  write is conditional, for the open document too: typing in the meantime
-  makes the edit start again on the new text, once.
-- **Why structured output and not tool calls.** Suggestions come back as one
-  JSON value matching a schema (`responseFormat`). Tool calls are not carried
-  by every layer yet (the AI wire types, the desktop Gezel connector and the
-  phone SDK), while structured output already is. Only documents the answer
-  cited can be edited: the notes behind the passages it marks with `[n]`, or
-  all its passages when it marks none. The reply is checked before anything
-  is shown: unknown kinds and other paths are dropped, and an empty or
-  malformed field is no change, never a deletion (small models fill every
-  field). Clearing a property is left to the properties row.
+- **Suggestions after a plain chat answer** (`engine/src/ai/chat-actions.ts`,
+  `Ai/AskProposals.tsx`): where the turn did not run with tools, "Suggest
+  tasks and notes" asks the model for actions the person can confirm: new
+  tasks, new notes (into Unfiled) and lines for today's journal, never a
+  change to an existing note. They come back as one JSON value matching a
+  schema (`responseFormat`), which every host carries, and are checked before
+  anything is shown: unknown kinds and anything malformed are dropped. Each
+  is a card and nothing is written until it is confirmed. Each card starts
+  once (`ProposalStore.claim`): one skipped, done or already running is
+  passed over, by "Do all" too. Creating never replaces a document. An answer
+  from a turn with tools has no such button: the model proposed what it meant
+  to.
 
 ## From other apps (phones)
 
@@ -518,7 +590,7 @@ channel when one is chosen. Reminders are off until turned on from Home.
   `host-notifications.test.ts`.
 - React: `task-operations.test.ts`, `task-model.test.ts`, `page-actions.test.ts`,
   `shell-routes.test.ts`, `home-digest.test.ts`, `launch-view.test.ts`,
-  `task-reminders.test.ts`, `task-context.test.ts`, `chat-actions.test.ts`,
+  `task-reminders.test.ts`, `reminder-settings.test.ts`, `task-context.test.ts`, `chat-actions.test.ts`,
   `ai-ask-panel.test.ts`, `incoming-share.test.ts`, `elsewhere-tasks.test.ts`,
   `new-document-gallery.test.ts`, `quick-jot.test.ts`,
   `quick-jot-model.test.ts`, `quick-jot-preferences.test.ts`, and the real
@@ -529,4 +601,5 @@ channel when one is chosen. Reminders are off until turned on from Home.
 - Mobile: `notifications.test.ts`; Android `native/android/SharedNotesHarness.java`
   (run by `npm run mobile:test:android`).
 - Site end to end: `e2e/home-and-tasks.spec.ts`, `e2e/adaptive-home.spec.ts`,
-  `e2e/quick-jot.spec.ts`, `e2e/adaptive-quick-jot.spec.ts`.
+  `e2e/quick-jot.spec.ts`, `e2e/adaptive-quick-jot.spec.ts`,
+  `e2e/task-reminders.spec.ts`.

@@ -6,10 +6,12 @@
  */
 
 import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
-import type { MenuCommand } from '@bendyline/docblocks/host';
+import { noteSwallowed, type MenuCommand } from '@bendyline/docblocks/host';
 import { buildMacAppMenuTemplate } from './app-menu-template.js';
+import { revealLogs } from './diagnostics.js';
 import { isStoreBuild } from './updater.js';
 import { reloadWindowWithPreparation } from './window-lifecycle.js';
+import { MENU_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 /**
  * @param getWindow Resolves the live main window at click time. On macOS the
@@ -22,7 +24,7 @@ export function buildMenu(
   speech: { readonly stt: boolean; readonly tts: boolean } = { stt: false, tts: false },
 ): void {
   const send = (cmd: MenuCommand): void => {
-    getWindow()?.webContents.send('menu:command', cmd);
+    getWindow()?.webContents.send(MENU_EVENTS.command.name, cmd);
   };
   const reload = (ignoreCache?: boolean): void => {
     const win = getWindow();
@@ -149,6 +151,11 @@ export function buildMenu(
       submenu: [
         { label: 'About DocBlocks', click: () => send('help:about') },
         { label: 'View on GitHub', click: () => send('help:viewOnGitHub') },
+        // Main's own action: it must work while the editor is not responding.
+        {
+          label: 'Show Log Files',
+          click: () => void revealLogs().catch((error) => noteSwallowed('logs.reveal', error)),
+        },
         ...(!isMac && showUpdateCheck
           ? [
               {

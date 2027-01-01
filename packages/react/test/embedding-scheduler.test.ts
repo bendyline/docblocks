@@ -5,6 +5,7 @@ import {
   type SemanticProgress,
   type WorkspaceIndexEmbedder,
 } from '../src/WorkspaceIndex/embedding-scheduler.js';
+import { IDLE_WORKSPACE_INDEX_STATUS } from '../src/WorkspaceIndex/useWorkspaceIndex.js';
 
 const delays = { idle: 50, retry: 20, settle: 5 };
 
@@ -110,6 +111,82 @@ describe('embedding scheduler', () => {
     store.add('a new passage');
     index.publish();
     await until(() => store.stored.size === 3, 'woken by the index');
+    stop();
+  });
+
+  it('leaves a document still being edited until the index has been quiet', async () => {
+    const store = fakeStore(0);
+    const index = fakeIndex();
+    const embedded: number[] = [];
+    let reports = 0;
+    const stop = startEmbeddingScheduler({
+      store,
+      embedder: {
+        profileId: 'test',
+        embed: async (_kind, texts) => {
+          embedded.push(texts.length);
+          return texts.map(() => [1]);
+        },
+      },
+      index,
+      onProgress: () => {
+        reports += 1;
+      },
+      paused: () => false,
+      delays: { ...delays, quiet: 120 },
+    });
+    // The workspace is indexed and embedded before the edits begin.
+    await until(() => reports > 0, 'caught up');
+    // Autosaves keep changing a passage for longer than the quiet period.
+    for (let save = 0; save < 8; save += 1) {
+      store.add(`draft ${save}`);
+      index.publish();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    expect(embedded).to.deep.equal([]);
+    await until(() => store.stored.size === 8, 'embedded once the edits stopped');
+    stop();
+  });
+
+  it('embeds a new workspace at once, however few its passages', async () => {
+    const store = fakeStore(0);
+    const index = fakeIndex();
+    let phase: 'analyzing' | 'ready' = 'analyzing';
+    const stop = startEmbeddingScheduler({
+      store,
+      embedder: { profileId: 'test', embed: async (_kind, texts) => texts.map(() => [1]) },
+      index: {
+        subscribe: index.subscribe,
+        getStatus: () => ({ ...IDLE_WORKSPACE_INDEX_STATUS, phase }),
+      },
+      onProgress: () => undefined,
+      paused: () => false,
+      delays: { ...delays, quiet: 60_000 },
+    });
+    // Nothing to embed yet, but the first walk is still under way.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    store.add('the only note');
+    phase = 'ready';
+    index.publish();
+    await until(() => store.stored.size === 1, 'the first index is not held back');
+    stop();
+  });
+
+  it('embeds a full batch at once, however recently the index changed', async () => {
+    const store = fakeStore(0);
+    const index = fakeIndex();
+    const stop = startEmbeddingScheduler({
+      store,
+      embedder: { profileId: 'test', embed: async (_kind, texts) => texts.map(() => [1]) },
+      index,
+      onProgress: () => undefined,
+      paused: () => false,
+      batchSize: 4,
+      delays: { ...delays, quiet: 60_000 },
+    });
+    for (let passage = 0; passage < 4; passage += 1) store.add(`passage ${passage}`);
+    index.publish();
+    await until(() => store.stored.size === 4, 'a workspace being indexed is not held back');
     stop();
   });
 

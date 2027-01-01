@@ -19,7 +19,12 @@ export function DocumentName({ path, title }: { path: string; title: string }) {
   return (
     <>
       <TreeEntryIcon glyph={fileTypeGlyph(path)} />
-      <span className="db-home-document-name">{title}</span>
+      <span className="db-home-document-name">
+        {title}
+        {path.replace(/^\/+/, '').replace(/\.[^.]+$/, '') !== title && (
+          <small className="db-home-document-path">{path.replace(/^\/+/, '')}</small>
+        )}
+      </span>
     </>
   );
 }

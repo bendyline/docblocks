@@ -7,6 +7,12 @@ import type { AiImageAccess } from '@bendyline/docblocks/host';
  * loader (`vulkan-1.dll`) ships with graphics drivers, not with Windows or
  * DocBlocks. Without it the engine cannot even start, so say so up front
  * instead of failing the first render.
+ *
+ * Nothing else is ever blocked. Linux x64's Vulkan build carries its own
+ * `libvulkan.so.1` (rpath `$ORIGIN`), so it always starts; with no usable
+ * graphics driver sd.cpp renders on the processor. Gezel picks the CUDA build
+ * instead when the host runs CUDA. Windows and Linux on ARM ship a processor
+ * build, and the Mac's draws through Metal.
  */
 export function imageGraphicsDriverBlock(
   platform: NodeJS.Platform = process.platform,

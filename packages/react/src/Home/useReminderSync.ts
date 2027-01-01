@@ -11,6 +11,11 @@ interface BadgeNavigator {
   clearAppBadge?: () => Promise<void>;
 }
 
+/** Whether this browser can put a count on an installed web app's icon. */
+export function browserHasAppBadge(): boolean {
+  return typeof navigator !== 'undefined' && 'setAppBadge' in navigator;
+}
+
 /**
  * Keep the host's scheduled reminders and the app icon's count in step with
  * the tasks. Off: every reminder is cancelled and the count cleared. While the
@@ -27,13 +32,13 @@ export function useReminderSync(input: {
   readonly workspaceNames: ReadonlyMap<string, string>;
   readonly today: LocalDate;
   /**
-   * False until the tasks are known: a half-read workspace, or no workspace
-   * the Home pages can read (a loose file opened from the OS), never cancels
-   * reminders.
+   * False until the tasks are known and the device allows reminders: a
+   * half-read workspace, or no workspace the Home pages can read (a loose file
+   * opened from the OS), never cancels them.
    */
   readonly ready: boolean;
   /** How long changes settle before they are sent; tests shorten it. */
-  readonly debounceMs?: number;
+  readonly debounceMs?: number | undefined;
 }): void {
   const { notifications, enabled, allDayTime, items, workspaceNames, today, ready } = input;
   const debounceMs = input.debounceMs ?? SYNC_DEBOUNCE_MS;
@@ -44,7 +49,7 @@ export function useReminderSync(input: {
     if (!ready && enabled) return;
     const timer = setTimeout(() => {
       const reminders = enabled
-        ? remindersFor(items, { now: new Date(), today, allDayTime, workspaceNames })
+        ? remindersFor(items, { now: new Date(), allDayTime, workspaceNames })
         : [];
       const badge = enabled ? reminderBadgeCount(items, today) : 0;
       const signature = JSON.stringify(reminders);

@@ -228,6 +228,10 @@ const DOCUMENT_ACTION_BUTTONS = {
  * new toolbar lays every control out, then folds the group a measure pass
  * later, so a button can pass a check and be gone before the click lands.
  * Each attempt clicks on a short limit and the next one looks again.
+ *
+ * The menu must open on screen, not merely exist: `toBeVisible` passes for a
+ * dropdown hung below the bottom edge, which is how tablets and phones once
+ * shipped AI, Speech and Export menus nobody could see.
  */
 export async function openDocumentAction(
   page: Page,
@@ -253,6 +257,7 @@ export async function openDocumentAction(
     }
     await expect(open).toBeVisible({ timeout });
   }).toPass({ timeout: 30_000 });
+  await expect(open).toBeInViewport();
 }
 
 /** Squisq's own document actions, each a single command rather than a menu. */

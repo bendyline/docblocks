@@ -44,6 +44,30 @@ async function openAiSettings(window: Page) {
   return dialog.getByRole('group', { name: 'AI assistance' });
 }
 
+test('Ask routes a first-time user to setup or writing without starting AI', async ({
+  launchApp,
+  workspaceDir,
+}) => {
+  fs.writeFileSync(path.join(workspaceDir, 'Customer order.md'), '# Customer order\n');
+  const { window } = await launchApp();
+  await window
+    .locator('.db-shell-sidebar-header')
+    .getByRole('button', { name: 'Ask', exact: true })
+    .click();
+  const page = window.getByRole('region', { name: 'Ask', exact: true });
+  await expect(page).toContainText('AI is off');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+  await window.screenshot({ path: test.info().outputPath('ask-off.png') });
+  await page.getByRole('button', { name: 'Open AI settings' }).click();
+  const settings = window.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.getByRole('checkbox', { name: 'Use AI features' })).not.toBeChecked();
+  await window.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Start a document' }).click();
+  await window.getByRole('button', { name: 'Make a handout', exact: true }).click();
+  await expect(window.locator('.ProseMirror').first()).toContainText('A disappearing puddle');
+  expect((await readAi(window)).status).toEqual({ kind: 'unavailable', reason: 'opt-out' });
+});
+
 test('AI self-hosts without an installed Gezel, and the choice persists', async ({ launchApp }) => {
   const first = await launchApp();
   await first.window.waitForSelector('.db-shell', { timeout: 30_000 });
@@ -65,7 +89,7 @@ test('AI self-hosts without an installed Gezel, and the choice persists', async 
   // status line is deliberately empty, so it is no longer the signal.
   // getByLabel would also read the wrapped select's option text.
   await expect(section.getByRole('combobox', { name: 'Model', exact: true })).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Connect Gezel app' })).toHaveCount(0);
+  await expect(section.getByRole('button', { name: 'Connect to Gezel' })).toHaveCount(0);
   // Nothing is downloaded in this isolated home, so when Gezel recommends a
   // download for this machine, Settings leads with it as one action and keeps
   // the full catalog behind "Pick a model…". Hosts Gezel cannot rate offer none.

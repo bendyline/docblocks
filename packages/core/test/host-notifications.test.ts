@@ -22,8 +22,17 @@ describe('host notifications contract', () => {
     expect(parseHostReminders([{ ...reminder, at: '2026-11-24T09:00+01:00' }])).to.have.length(1);
   });
 
+  it('accepts a summary that names no document, and a count for the icon', () => {
+    const { path: _path, ...summary } = { ...reminder, title: '3 tasks due today', badge: 5 };
+    expect(parseHostReminders([summary])).to.deep.equal([summary]);
+    expect(parseHostReminders([summary])[0]).to.not.have.property('path');
+  });
+
   it('refuses anything else', () => {
     const bad: unknown[] = [
+      [{ ...reminder, path: undefined }],
+      [{ ...reminder, badge: -1 }],
+      [{ ...reminder, badge: '3' }],
       null,
       {},
       [{ ...reminder, extra: 1 }],

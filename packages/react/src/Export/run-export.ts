@@ -10,10 +10,8 @@ import type {
 } from '@bendyline/squisq/markdown';
 import {
   isSvgImageSource,
-  parseFrontmatter,
   parseMarkdown,
   readFrontmatterThemeId,
-  splitFrontmatterBlock,
   svgSourceFromBytes,
 } from '@bendyline/squisq/markdown';
 import type { Doc, Theme } from '@bendyline/squisq/schemas';
@@ -24,8 +22,15 @@ import type {
   ExportDiagramKind,
   RasterizedDiagrams,
 } from '@bendyline/squisq-formats/diagrams';
+import {
+  DIAGRAM_POLICIES,
+  EXPORT_FORMAT_FILES,
+  documentThemeId,
+  exportFileName,
+  exporterThemeId as decideExporterThemeId,
+  rasterizedKinds,
+} from '@bendyline/docblocks-engine/export';
 import type { ExportOptions, ExportFormat } from './export-options.js';
-import { FORMAT_EXTENSIONS } from './export-options.js';
 import { PdfReplacementsError } from './export-errors.js';
 import {
   loadPlainHtmlPreparation,
@@ -104,25 +109,23 @@ async function diagramRendererFor(
  * cannot draw themselves, so without these they export as source text. A
  * diagram that cannot be drawn stays as source; the export never fails on it.
  *
- * SVG islands are pictured only on request (`'svg'`, or `'all'` for PDF):
- * Word and PowerPoint embed them as vector art and use the pictures only as
- * the PNG fallback stored beside it.
+ * `kinds` comes from the format's diagram policy (`DIAGRAM_POLICIES` in the
+ * engine, which the CLI reads too). SVG islands are pictured only when asked
+ * for: Word and PowerPoint embed them as vector art and use the pictures only
+ * as the PNG fallback stored beside it.
  */
 async function pictureDiagrams(
   doc: MarkdownDocument,
   overrides: ExportConverterOverrides,
-  kinds?: readonly ExportDiagramKind[] | 'all',
+  kinds: readonly ExportDiagramKind[],
   look: { theme?: Theme; background?: string } = {},
 ): Promise<RasterizedDiagrams> {
   try {
-    const [{ rasterizeDiagrams, EXPORT_DIAGRAM_KINDS }, render] = await Promise.all([
+    const [{ rasterizeDiagrams }, render] = await Promise.all([
       import('@bendyline/squisq-formats/diagrams'),
       diagramRendererFor(overrides, look.theme, look.background),
     ]);
-    return await rasterizeDiagrams(doc, render, {
-      kinds: kinds === 'all' ? EXPORT_DIAGRAM_KINDS : kinds,
-      urlPrefix: 'docblocks-diagram',
-    });
+    return await rasterizeDiagrams(doc, render, { kinds, urlPrefix: 'docblocks-diagram' });
   } catch {
     return { markdownDoc: doc, images: new Map(), mermaid: new Map(), svg: new Map() };
   }
@@ -213,14 +216,9 @@ async function withDataPreviews(doc: Doc, container: ContentContainer | null | u
   }
 }
 
-const MIME_TYPES: Record<ExportFormat, string> = {
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  pdf: 'application/pdf',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  epub: 'application/epub+zip',
-  md: 'text/markdown',
-  html: 'text/html',
-};
+const MIME_TYPES = Object.fromEntries(
+  Object.entries(EXPORT_FORMAT_FILES).map(([format, file]) => [format, file.mimeType]),
+) as Record<ExportFormat, string>;
 
 /** Trigger a browser download for a Blob. */
 function downloadBlob(blob: Blob, filename: string): void {
@@ -245,24 +243,14 @@ async function saveExportBlob(
 }
 
 /**
- * The theme id handed to Squisq's exporters. Given none, they fall back to the
- * document's own frontmatter theme, so Standard stays implicit only when the
- * document names no theme of its own; choosing Standard over a themed
- * document must say so, or the export silently keeps the document's theme.
+ * The theme id handed to Squisq's exporters for the theme chosen in the
+ * dialog: the engine's rule, which the CLI follows too.
  */
 export function exporterThemeId(markdown: string, selectedThemeId: string): string | undefined {
-  if (selectedThemeId !== 'standard') return selectedThemeId;
-  const block = splitFrontmatterBlock(markdown).frontmatter;
-  const firstBreak = block ? block.indexOf('\n') : -1;
-  if (!block || firstBreak < 0) return undefined;
-  const yaml = block.slice(firstBreak + 1).replace(/\r?\n---(?:\r?\n)?$/, '');
-  return readFrontmatterThemeId(parseFrontmatter(yaml) ?? undefined) ? selectedThemeId : undefined;
-}
-
-/** Derive a filename from the selected file path and export format. */
-function buildFilename(selectedFile: string | null, format: ExportFormat): string {
-  const base = selectedFile ? selectedFile.replace(/^\//, '').replace(/\.[^.]+$/, '') : 'document';
-  return base + FORMAT_EXTENSIONS[format];
+  return decideExporterThemeId({
+    requested: selectedThemeId,
+    documentThemeId: documentThemeId(markdown),
+  });
 }
 
 /** What an export reports beyond the saved file. */
@@ -317,8 +305,10 @@ async function exportDocument(
   behavior: ExportBehavior,
   warnings: string[],
 ): Promise<void> {
-  const filename = buildFilename(selectedFile, options.format);
+  // One file name for the whole export; an HTML bundle renames it below.
+  const filename = exportFileName(selectedFile, options.format);
   const themeId = exporterThemeId(markdown, options.themeId);
+  const diagrams = DIAGRAM_POLICIES[options.format];
 
   if (options.format === 'md') {
     await saveExportBlob(new Blob([markdown], { type: MIME_TYPES.md }), filename, saveBlob);
@@ -351,7 +341,7 @@ async function exportDocument(
 
   if (options.format === 'docx') {
     const { markdownDocToDocx } = await import('@bendyline/squisq-formats/docx');
-    const pictured = await pictureDiagrams(doc, converterOverrides);
+    const pictured = await pictureDiagrams(doc, converterOverrides, diagrams.pictured);
     // SVG islands and attached SVGs go in as vector art; their pictures are
     // only the PNG fallback Word stores beside it for older readers.
     const { svg } = await pictureDiagrams(doc, converterOverrides, ['svg']);
@@ -371,7 +361,7 @@ async function exportDocument(
     const { markdownDocToPdf } = await import('@bendyline/squisq-formats/pdf');
     // PDF has no vector picture of its own: SVG islands are pictured too,
     // and each attached SVG is swapped for its PNG.
-    const pictured = await pictureDiagrams(doc, converterOverrides, 'all');
+    const pictured = await pictureDiagrams(doc, converterOverrides, rasterizedKinds(diagrams));
     const attachments = await resolveImages(doc, mediaContainer);
     const svgPictures = await pictureSvgAttachments(imageBytes(attachments), converterOverrides);
     const images = new Map([...withSvgPictures(attachments, svgPictures), ...pictured.images]);
@@ -391,7 +381,7 @@ async function exportDocument(
 
   if (options.format === 'epub') {
     const { markdownDocToEpub } = await import('@bendyline/squisq-formats/epub');
-    const pictured = await pictureDiagrams(doc, converterOverrides);
+    const pictured = await pictureDiagrams(doc, converterOverrides, diagrams.pictured);
     const images = new Map([
       ...(mediaContainer ? await resolveImageData(doc, mediaContainer) : []),
       ...[...pictured.images].map(
@@ -446,10 +436,15 @@ async function exportDocument(
     // theme on a transparent background, as the slideshow draws them: a
     // light picture on white sat in a white box on every dark slide.
     const slideTheme = resolveThemeForDoc(enrichedDoc, enrichedDoc.themeId);
-    const { mermaid, svg } = await pictureDiagrams(doc, converterOverrides, ['mermaid', 'svg'], {
-      theme: slideTheme,
-      background: 'transparent',
-    });
+    const { mermaid, svg } = await pictureDiagrams(
+      doc,
+      converterOverrides,
+      rasterizedKinds(diagrams),
+      {
+        theme: slideTheme,
+        background: 'transparent',
+      },
+    );
     const svgAttachments = await pictureSvgAttachments(images ?? [], converterOverrides);
     const buf = await docToPptx(enrichedDoc, {
       themeId,

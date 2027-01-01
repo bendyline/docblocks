@@ -117,6 +117,13 @@ export function SpeechToolbarControl({
   const ttsReady = status?.tts.state === 'ready';
   const { state } = readAloud;
   const active = state.phase === 'loading' || state.phase === 'reading';
+  // Waiting on the engine: before the first sentence, or when playback caught up.
+  const busy =
+    state.phase === 'loading'
+      ? 'Preparing voice…'
+      : state.phase === 'reading' && state.waiting
+        ? 'Generating…'
+        : null;
 
   // The same items fill the control's own dropdown and, when Squisq has
   // folded the document actions, its row's submenu there.
@@ -268,12 +275,22 @@ export function SpeechToolbarControl({
           >
             <StopGlyph />
           </button>
-          <span className="db-speech-transport-label" role="status" aria-live="polite">
-            {state.phase === 'loading'
-              ? 'Preparing voice…'
-              : state.waiting
-                ? 'Generating…'
-                : `${state.segment + 1} / ${state.segments}`}
+          {/* Busy, an hourglass leads the words; in a compact shell it stands
+              in for them, and they stay in the live region for screen readers. */}
+          <span
+            className="db-speech-transport-label"
+            role="status"
+            aria-live="polite"
+            data-busy={busy ? '' : undefined}
+          >
+            {busy ? (
+              <>
+                <HourglassGlyph />
+                <span className="db-speech-transport-words">{busy}</span>
+              </>
+            ) : state.phase === 'reading' ? (
+              `${state.segment + 1} / ${state.segments}`
+            ) : null}
           </span>
         </div>
       )}
@@ -355,6 +372,17 @@ function NextGlyph() {
     <Glyph>
       <path d="M13 4.5v9" />
       <path d="M5 4.5v9L11.5 9z" />
+    </Glyph>
+  );
+}
+
+function HourglassGlyph() {
+  return (
+    <Glyph>
+      <path d="M5 2.75h8M5 15.25h8" />
+      <path d="M6 2.75v2.1c0 1.2.6 2.3 1.6 3L9 9l1.4-1.15c1-.7 1.6-1.8 1.6-3v-2.1" />
+      <path d="M6 15.25v-2.1c0-1.2.6-2.3 1.6-3L9 9l1.4 1.15c1 .7 1.6 1.8 1.6 3v2.1" />
+      <path d="M7.4 13.6 9 12.4l1.6 1.2" />
     </Glyph>
   );
 }

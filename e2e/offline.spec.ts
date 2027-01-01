@@ -134,9 +134,9 @@ test.describe('DocBlocks offline (PWA)', () => {
     await expectControllingWorker(page, '/sw.js', 120_000);
 
     await page.goto('/desktop/');
-    await expect(page.locator('.hero-product')).toHaveText(
-      'Desktop app for Mac, Windows, and Linux',
-    );
+    // The hero line is shared with other product pages; the title is this one's.
+    await expect(page.locator('.hero-product')).toHaveText('Turn notes into next steps.');
+    await expect(page).toHaveTitle(/^DocBlocks Desktop\b/);
     await expect(page.locator('.db-shell')).toHaveCount(0);
   });
 
@@ -334,10 +334,10 @@ test.describe('DocBlocks offline (PWA)', () => {
         /\/assets\/fa-solid-900-[\w-]+\.otf$/.test(new URL(url).pathname),
       ),
     ).toBeTruthy();
-    // Both wordmarks: the boot splash and app menu pick one by color scheme.
-    for (const wordmark of ['docblocks.svg', 'docblocks-dark.svg']) {
+    // Both hull-D marks: the boot splash and app menu pick one by color scheme.
+    for (const mark of ['docblocks-mark.svg', 'docblocks-mark-dark.svg']) {
       expect(
-        precachedUrls.some((url) => new URL(url).pathname === `/_res/siteimages/${wordmark}`),
+        precachedUrls.some((url) => new URL(url).pathname === `/_res/siteimages/${mark}`),
       ).toBeTruthy();
     }
 
@@ -359,9 +359,8 @@ test.describe('DocBlocks offline (PWA)', () => {
 
     const desktopPage = await context.newPage();
     await desktopPage.goto('/desktop/');
-    await expect(desktopPage.locator('.hero-product')).toHaveText(
-      'Desktop app for Mac, Windows, and Linux',
-    );
+    await expect(desktopPage.locator('.hero-product')).toHaveText('Turn notes into next steps.');
+    await expect(desktopPage).toHaveTitle(/^DocBlocks Desktop\b/);
     await desktopPage.close();
 
     // Cold start while offline: navigation falls back to the precached

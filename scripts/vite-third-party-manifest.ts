@@ -20,6 +20,7 @@ const FIRST_PARTY_PACKAGES = new Set([
   'docblocks-vscode',
   '@bendyline/docblocks',
   '@bendyline/docblocks-cli',
+  '@bendyline/docblocks-engine',
   '@bendyline/docblocks-react',
 ]);
 

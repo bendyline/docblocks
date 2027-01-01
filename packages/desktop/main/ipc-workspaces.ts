@@ -16,11 +16,12 @@ import {
   suggestedDefaultRoot,
   iCloudAlternativeRoot,
 } from './icloud-detect.js';
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { allocateWorkspaceId, deriveWorkspaceId } from './workspace-id.js';
 import { developmentWorkspacePath, isDevelopmentRuntime } from './development-runtime.js';
 import { ensurePersistedDefaultWorkspace, sameWorkspacePath } from './default-workspace.js';
 import { missingWorkspaceIds } from './workspace-presence.js';
+import { WORKSPACES_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 async function ensureFolder(absPath: string): Promise<void> {
   await fs.mkdir(absPath, { recursive: true });
@@ -74,7 +75,7 @@ export async function ensureDevelopmentWorkspace(): Promise<ElectronWorkspaceInf
 export function registerWorkspaceIpc(): void {
   const roots = getWorkspaceRoots();
 
-  registerTrustedIpcHandler('workspaces:list', 0, async (): Promise<ElectronWorkspaceInfo[]> => {
+  handleTrustedChannel(WORKSPACES_CHANNELS.list, async (): Promise<ElectronWorkspaceInfo[]> => {
     const settings = await readSettings();
     if (settings.workspaces.length > HOST_WIRE_LIMITS.arrayEntries) {
       throw new Error('Persisted workspace list exceeds the host entry limit');
@@ -96,7 +97,7 @@ export function registerWorkspaceIpc(): void {
     });
   });
 
-  registerTrustedIpcHandler('workspaces:listMissing', 0, async (): Promise<string[]> => {
+  handleTrustedChannel(WORKSPACES_CHANNELS.listMissing, async (): Promise<string[]> => {
     const settings = await readSettings();
     if (settings.workspaces.length > HOST_WIRE_LIMITS.arrayEntries) {
       throw new Error('Persisted workspace list exceeds the host entry limit');
@@ -104,9 +105,8 @@ export function registerWorkspaceIpc(): void {
     return missingWorkspaceIds(settings.workspaces);
   });
 
-  registerTrustedIpcHandler(
-    'workspaces:getDefault',
-    0,
+  handleTrustedChannel(
+    WORKSPACES_CHANNELS.getDefault,
     async (event): Promise<ElectronWorkspaceInfo> => {
       const settings = await readSettings();
 
@@ -189,9 +189,8 @@ export function registerWorkspaceIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler(
-    'workspaces:pickFolder',
-    0,
+  handleTrustedChannel(
+    WORKSPACES_CHANNELS.pickFolder,
     async (event): Promise<ElectronWorkspaceInfo | null> => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
       const result = await dialog.showOpenDialog(win!, {
@@ -210,7 +209,7 @@ export function registerWorkspaceIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler('workspaces:register', 1, async (_event, workspaceId: unknown) => {
+  handleTrustedChannel(WORKSPACES_CHANNELS.register, async (_event, workspaceId: unknown) => {
     if (!isBoundedString(workspaceId, HOST_WIRE_LIMITS.identifierCharacters, 1)) {
       throw new Error('Invalid workspace capability');
     }
@@ -226,7 +225,7 @@ export function registerWorkspaceIpc(): void {
     roots.register(persisted.id, persisted.rootPath);
   });
 
-  registerTrustedIpcHandler('workspaces:unregister', 1, async (_event, id: unknown) => {
+  handleTrustedChannel(WORKSPACES_CHANNELS.unregister, async (_event, id: unknown) => {
     if (!isBoundedString(id, HOST_WIRE_LIMITS.identifierCharacters, 1)) {
       throw new Error('Invalid workspace capability');
     }

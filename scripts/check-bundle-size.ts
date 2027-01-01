@@ -22,9 +22,23 @@ interface BundleSurface {
 
 interface BundleChunkBudget {
   label: string;
-  prefix: string;
+  /** The chunk's file-name prefix; with several, the first that names a chunk wins. */
+  prefix: string | readonly string[];
   budgetBytes: number;
 }
+
+/**
+ * The deferred editor chunk is named after a dynamic entry that resolves to
+ * Squisq's `EditorShell`. DocBlocks' `LazyEditorShell` re-export named it
+ * until Squisq 2.15, whose Header and footer dialog imports `EditorShell`
+ * dynamically too; Rollup now serves both imports from one chunk named after
+ * Squisq's entry (`EditorShell-<hash>-<hash>.js`). Same boundary, same code:
+ * 1,346.2 kB under the old name, 1,352.1 kB under the new (December 2026).
+ */
+const DEFERRED_EDITOR_PREFIXES = Object.freeze(['LazyEditorShell-', 'EditorShell-']);
+
+/** Substring of either deferred editor chunk name. */
+const DEFERRED_EDITOR_NAME = 'EditorShell-';
 
 /**
  * The `@ffmpeg/core` WebAssembly build is GPL-2.0-or-later. No surface
@@ -59,7 +73,7 @@ const surfaces: BundleSurface[] = [
     forbiddenAssets: FORBIDDEN_ASSETS,
     entryBudgetBytes: 1_000_000,
     chunkBudgets: [
-      { label: 'deferred editor', prefix: 'LazyEditorShell-', budgetBytes: 2_710_000 },
+      { label: 'deferred editor', prefix: DEFERRED_EDITOR_PREFIXES, budgetBytes: 2_710_000 },
       { label: 'deferred monaco', prefix: 'monaco-', budgetBytes: 8_000_000 },
       ...WORKSPACE_DISCOVERY_CHUNKS,
     ],
@@ -76,7 +90,7 @@ const surfaces: BundleSurface[] = [
     chunkBudgets: [
       // Squisq 2.3's editor update remains isolated to this deferred chunk;
       // the diagram runtimes are still split out separately.
-      { label: 'deferred editor', prefix: 'LazyEditorShell-', budgetBytes: 2_710_000 },
+      { label: 'deferred editor', prefix: DEFERRED_EDITOR_PREFIXES, budgetBytes: 2_710_000 },
       { label: 'deferred monaco', prefix: 'monaco-', budgetBytes: 8_000_000 },
       ...WORKSPACE_DISCOVERY_CHUNKS,
     ],
@@ -91,7 +105,7 @@ const surfaces: BundleSurface[] = [
     chunkBudgets: [
       // Squisq 2.3's editor update remains isolated to this deferred chunk;
       // the diagram runtimes are still split out separately.
-      { label: 'deferred editor', prefix: 'LazyEditorShell-', budgetBytes: 2_710_000 },
+      { label: 'deferred editor', prefix: DEFERRED_EDITOR_PREFIXES, budgetBytes: 2_710_000 },
       { label: 'deferred monaco', prefix: 'monaco-', budgetBytes: 8_000_000 },
       // AI features load on demand. These guard against a heavy import
       // (Mermaid, a model client) sliding into them by accident.
@@ -112,7 +126,7 @@ const surfaces: BundleSurface[] = [
     // document. Editor, Monaco, and diagram implementations remain deferred.
     entryBudgetBytes: 500_000,
     chunkBudgets: [
-      { label: 'deferred editor', prefix: 'LazyEditorShell-', budgetBytes: 3_400_000 },
+      { label: 'deferred editor', prefix: DEFERRED_EDITOR_PREFIXES, budgetBytes: 3_400_000 },
       { label: 'deferred monaco', prefix: 'monaco-', budgetBytes: 8_000_000 },
       {
         label: 'deferred standalone editor source',
@@ -150,9 +164,16 @@ function resolveEntryAsset(html: string): string {
   return path.basename(match[1]);
 }
 
-async function findAssetByPrefix(assetsDir: string, prefix: string): Promise<string | null> {
+async function findAssetByPrefix(
+  assetsDir: string,
+  prefix: string | readonly string[],
+): Promise<string | null> {
   const entries = await readdir(assetsDir);
-  return entries.find((entry) => entry.startsWith(prefix) && entry.endsWith('.js')) ?? null;
+  for (const candidate of typeof prefix === 'string' ? [prefix] : prefix) {
+    const asset = entries.find((entry) => entry.startsWith(candidate) && entry.endsWith('.js'));
+    if (asset) return asset;
+  }
+  return null;
 }
 
 async function sumFilesWithExtensions(
@@ -198,7 +219,7 @@ async function assertSurface(surface: BundleSurface): Promise<string[]> {
   const messages: string[] = [];
 
   for (const deferredName of [
-    'LazyEditorShell-',
+    DEFERRED_EDITOR_NAME,
     'indexeddb-',
     'native-',
     'memory-',
@@ -244,7 +265,7 @@ async function assertSurface(surface: BundleSurface): Promise<string[]> {
     throw new Error(`${surface.name}: missing deferred Monaco worker setup chunk`);
   }
   const workerSetupSource = await readFile(path.join(surface.assetsDir, workerSetupAsset), 'utf8');
-  if (workerSetupSource.includes('LazyEditorShell-')) {
+  if (workerSetupSource.includes(DEFERRED_EDITOR_NAME)) {
     throw new Error(
       `${surface.name}: ${workerSetupAsset} imports the deferred editor; use the narrow Squisq monaco-workers entry`,
     );

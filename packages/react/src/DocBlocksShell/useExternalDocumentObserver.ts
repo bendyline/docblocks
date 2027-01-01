@@ -4,6 +4,7 @@ import {
   decodeUtf8Text,
   getFileSystemProviderV2,
   parseWorkspacePath,
+  requireFileSystemProviderV2,
   type FileSystemProvider,
 } from '@bendyline/docblocks/filesystem';
 import { subscribeRevalidationSignal } from '../hooks/revalidation-signal.js';
@@ -19,35 +20,17 @@ export async function readStableFileSnapshot(
   provider: FileSystemProvider,
   path: string,
 ): Promise<StableFileSnapshot> {
-  const providerV2 = getFileSystemProviderV2(provider);
-  if (providerV2) {
-    const read = await providerV2.readFile(parseWorkspacePath(path));
-    return {
-      content: read
-        ? decodeUtf8Text(read.data, {
-            label: 'The document',
-            path: parseWorkspacePath(path),
-          })
-        : null,
-      version: read?.entry.version ?? null,
-      lastModified: read?.entry.lastModified ?? null,
-    };
-  }
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const before = await provider.stat(path);
-    const content = await provider.readFile(path);
-    const after = await provider.stat(path);
-    const unchanged = before?.lastModified === after?.lastModified && before?.size === after?.size;
-    const existenceMatches = (content !== null) === (after !== null);
-    if (unchanged && existenceMatches) {
-      return {
-        content,
-        version: after ? `${after.lastModified}:${after.size}` : null,
-        lastModified: after?.lastModified ?? null,
-      };
-    }
-  }
-  throw new Error('The file kept changing while DocBlocks was reading it.');
+  const read = await requireFileSystemProviderV2(provider).readFile(parseWorkspacePath(path));
+  return {
+    content: read
+      ? decodeUtf8Text(read.data, {
+          label: 'The document',
+          path: parseWorkspacePath(path),
+        })
+      : null,
+    version: read?.entry.version ?? null,
+    lastModified: read?.entry.lastModified ?? null,
+  };
 }
 
 export interface ExternalDocumentObserverOptions {

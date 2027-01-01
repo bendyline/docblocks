@@ -18,7 +18,7 @@ import {
   createPresentationPlan,
   presentationSlidePrompt,
 } from '@bendyline/squisq/transform';
-import { refinePresentationPlan } from '../src/Presentation/presentation-ai.js';
+import { refinePresentationPlan } from '@bendyline/docblocks-engine/ai/presentation-ai';
 
 const plan = () =>
   createPresentationPlan(

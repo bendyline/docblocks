@@ -21,7 +21,7 @@ import type {
   UpdateInstallResult,
   UpdaterStatus,
 } from '@bendyline/docblocks/host';
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { INTEL_MAC_FINAL_NOTICE, isUnsupportedIntelMac } from './intel-mac-final.js';
 import { windowsUpdateChannel } from './updater-feed.js';
 import { createUpdaterLog } from './updater-log.js';
@@ -34,6 +34,7 @@ import {
 } from './updater-result.js';
 import { verifyWindowsUpdateSignature } from './updater-signature.js';
 import { WindowsUpdater } from './updater-windows.js';
+import { UPDATER_CHANNELS, UPDATER_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 const { NsisUpdater } = pkg;
 
@@ -104,7 +105,7 @@ function releaseNotesOf(info: UpdateInfo): string | undefined {
 
 function broadcast(status: UpdaterStatus): void {
   for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send('updater:status', status);
+    win.webContents.send(UPDATER_EVENTS.status.name, status);
   }
 }
 
@@ -188,9 +189,8 @@ export function initAutoUpdater(): void {
 export function registerUpdaterIpc(
   prepareForInstall: () => Promise<boolean> = async () => true,
 ): void {
-  registerTrustedIpcHandler(
-    'updater:checkForUpdates',
-    0,
+  handleTrustedChannel(
+    UPDATER_CHANNELS.checkForUpdates,
     async (event): Promise<UpdateCheckResult> => {
       // Store builds are updated by the store, not by electron-updater.
       if (isStoreBuild()) return { kind: 'store-managed' };
@@ -216,11 +216,11 @@ export function registerUpdaterIpc(
     },
   );
 
-  registerTrustedIpcHandler('updater:getVersion', 0, async (): Promise<string> => {
+  handleTrustedChannel(UPDATER_CHANNELS.getVersion, async (): Promise<string> => {
     return app.getVersion();
   });
 
-  registerTrustedIpcHandler('updater:quitAndInstall', 0, async (): Promise<UpdateInstallResult> => {
+  handleTrustedChannel(UPDATER_CHANNELS.quitAndInstall, async (): Promise<UpdateInstallResult> => {
     if (isStoreBuild() || !updateDownloaded) return 'not-ready';
     if (!(await prepareForInstall())) return 'cancelled';
     // Must fire on the next tick so the IPC round-trip completes before

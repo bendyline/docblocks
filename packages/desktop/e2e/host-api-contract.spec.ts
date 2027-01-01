@@ -51,12 +51,18 @@ test('preload exposes the complete typed host and reaches representative IPC han
     };
     const typedHost = host as {
       env: { platform: string; appVersion: string; isDev: boolean };
-      fs: {
-        readFile(workspaceId: string, path: string): Promise<string | null>;
-        writeFile(workspaceId: string, path: string, content: string): Promise<void>;
-        delete(workspaceId: string, path: string): Promise<void>;
-      };
       fsV2: {
+        writeFile(
+          instanceId: string,
+          path: string,
+          data: Uint8Array,
+          options?: { createParents?: boolean },
+        ): Promise<{ ok: boolean }>;
+        readFile(
+          instanceId: string,
+          path: string,
+        ): Promise<{ ok: boolean; value?: { data: ArrayBuffer } | null }>;
+        remove(instanceId: string, path: string, options?: object): Promise<{ ok: boolean }>;
         open(request: {
           instanceId: string;
           providerId: string;
@@ -94,15 +100,23 @@ test('preload exposes the complete typed host and reaches representative IPC han
     };
 
     const workspace = await typedHost.workspaces.getDefault();
-    await typedHost.fs.writeFile(workspace.id, 'contract-fixture.md', '# IPC contract\n');
-    const roundTrip = await typedHost.fs.readFile(workspace.id, 'contract-fixture.md');
-    await typedHost.fs.delete(workspace.id, 'contract-fixture.md');
     const instanceId = `contract-${Date.now()}`;
     const opened = await typedHost.fsV2.open({
       instanceId,
       providerId: workspace.id,
       label: 'Contract workspace',
     });
+    // A round trip through the one storage bridge the desktop exposes.
+    let roundTrip: string | null = null;
+    if (opened.ok) {
+      const bytes = new TextEncoder().encode('# IPC contract\n');
+      await typedHost.fsV2.writeFile(instanceId, 'contract-fixture.md', bytes, {
+        createParents: true,
+      });
+      const read = await typedHost.fsV2.readFile(instanceId, 'contract-fixture.md');
+      roundTrip = read.ok && read.value ? new TextDecoder().decode(read.value.data) : null;
+      await typedHost.fsV2.remove(instanceId, 'contract-fixture.md');
+    }
     const root = opened.ok
       ? await typedHost.fsV2.readDirectory(instanceId, '')
       : { ok: false, value: undefined };
@@ -137,7 +151,6 @@ test('preload exposes the complete typed host and reaches representative IPC han
       env: typedHost.env,
       methods: Object.fromEntries(
         [
-          'fs',
           'fsV2',
           'external',
           'workspaces',
@@ -153,6 +166,7 @@ test('preload exposes the complete typed host and reaches representative IPC han
           'speech',
           'embeddings',
           'notifications',
+          'diagnostics',
         ].map((key) => [key, functionKeys(host[key])]),
       ),
       aiImages: functionKeys((host.ai as Record<string, unknown> | undefined)?.images),
@@ -179,12 +193,12 @@ test('preload exposes the complete typed host and reaches representative IPC han
   expect(contract.topLevel).toEqual([
     'ai',
     'clipboard',
+    'diagnostics',
     'embeddings',
     'env',
     'exports',
     'external',
     'ffmpeg',
-    'fs',
     'fsV2',
     'git',
     'lifecycle',
@@ -197,20 +211,9 @@ test('preload exposes the complete typed host and reaches representative IPC han
     'updater',
     'workspaces',
   ]);
-  expect(contract.methods.fs).toEqual([
-    'commitFile',
-    'createDirectory',
-    'delete',
-    'exists',
-    'readBinary',
-    'readDirectory',
-    'readFile',
-    'rename',
-    'stat',
-    'watch',
-    'writeBinary',
-    'writeFile',
-  ]);
+  // No text `fs` bridge: storage crosses only as fsV2.
+  expect(contract.topLevel).not.toContain('fs');
+  expect(contract.methods.diagnostics).toEqual(['log', 'revealLogs']);
   expect(contract.methods.fsV2).toEqual([
     'beginEnumerate',
     'beginRead',
@@ -294,6 +297,7 @@ test('preload exposes the complete typed host and reaches representative IPC han
     'models',
     'onStatus',
     'providerInstalled',
+    'runTurn',
     'setPreferences',
     'status',
   ]);

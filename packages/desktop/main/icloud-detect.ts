@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { APP } from './app-identity.js';
 
 export function isMacOSDocumentsICloudManaged(
   documentsPath = path.join(os.homedir(), 'Documents'),
@@ -54,9 +55,9 @@ export function isMacOSDocumentsICloudManaged(
  * important on Windows, where Documents may be redirected into OneDrive.
  */
 export function suggestedDefaultRoot(documentsPath: string): string {
-  return path.join(documentsPath, 'DocBlocks');
+  return path.join(documentsPath, APP.documentsFolderName);
 }
 
 export function iCloudAlternativeRoot(): string {
-  return path.join(os.homedir(), 'DocBlocks');
+  return path.join(os.homedir(), APP.documentsFolderName);
 }

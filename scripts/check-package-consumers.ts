@@ -77,11 +77,22 @@ const packages: readonly PackageUnderTest[] = [
       '@bendyline/docblocks/workspace-index',
       '@bendyline/docblocks/properties',
       '@bendyline/docblocks/folders',
+      '@bendyline/docblocks/voice-notes',
       '@bendyline/docblocks/host',
       '@bendyline/docblocks/share',
       '@bendyline/docblocks/vscode',
       '@bendyline/docblocks/mcp',
       '@bendyline/docblocks/mcp/zod',
+    ],
+  },
+  {
+    name: '@bendyline/docblocks-engine',
+    directory: 'packages/engine',
+    runtimeImports: [
+      '@bendyline/docblocks-engine/ai',
+      '@bendyline/docblocks-engine/ai/chat-once',
+      '@bendyline/docblocks-engine/export',
+      '@bendyline/docblocks-engine/export/formats',
     ],
   },
   {
@@ -399,6 +410,19 @@ async function assertInstalledManifest(consumerRoot: string, packageName: string
     if (relative.startsWith('..') || path.isAbsolute(relative)) {
       throw new Error(`${packageName}: package target escapes its install: ${target}`);
     }
+    if (target.includes('*')) {
+      // A subpath pattern (`"./ai/*": "./dist/ai/*.js"`) must match at least
+      // one packed file in its folder.
+      const [prefix = '', suffix = ''] = path.basename(target).split('*');
+      const folder = path.dirname(targetPath);
+      const matches = (await readdir(folder).catch(() => [] as string[])).filter(
+        (name) => name.startsWith(prefix) && name.endsWith(suffix),
+      );
+      if (matches.length === 0) {
+        throw new Error(`${packageName}: package target pattern matches nothing: ${target}`);
+      }
+      continue;
+    }
     if (!(await stat(targetPath)).isFile()) {
       throw new Error(`${packageName}: package target is missing: ${target}`);
     }
@@ -442,6 +466,19 @@ async function assertInstalledManifest(consumerRoot: string, packageName: string
     }
     if (manifest.dependencies?.['@bendyline/squisq-editor-react'] !== undefined) {
       throw new Error(`${packageName}: CLI must not install the browser-only Squisq editor stack`);
+    }
+  }
+  if (manifest.name === '@bendyline/docblocks-engine') {
+    // Layer 2 runs with no window (docs/architecture/layers.md): installing it
+    // must not bring React, the editor or Squisq's React packages.
+    const ui = Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }).filter(
+      (name) =>
+        /^(react|react-dom)$|^@bendyline\/(squisq-editor-react|squisq-react|squisq-video-react|docblocks-react)$/.test(
+          name,
+        ),
+    );
+    if (ui.length > 0) {
+      throw new Error(`${packageName}: the engine must not install UI packages: ${ui.join(', ')}`);
     }
   }
   if (manifest.name?.startsWith('@bendyline/docblocks')) {
@@ -635,7 +672,7 @@ async function main(): Promise<void> {
       react18ConsumerRoot,
     );
     process.stdout.write(
-      `Packed core, React, and CLI packages${
+      `Packed core, engine, React, and CLI packages${
         linkedSquisqTarballs.length > 0
           ? ` with ${linkedSquisqTarballs.length} linked Squisq packages`
           : ''

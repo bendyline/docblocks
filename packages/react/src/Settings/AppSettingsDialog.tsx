@@ -1,10 +1,11 @@
 /**
  * The app Settings dialog, in sections: Appearance, Search, AI, Dictation,
- * Narration and Device integration. A section appears only when the host offers what it
- * configures, so the browser build shows fewer than the desktop app.
+ * Narration, Notifications and Device integration. A section appears only when
+ * the host offers what it configures, so the browser build shows fewer than the
+ * desktop app.
  */
 
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   getHostEnvironment,
   type DocBlocksHostAiAPI,
@@ -29,8 +30,8 @@ import {
   WriteCanvasSettingsControls,
   type SettingsSection,
 } from './Settings.js';
-import { AiSettingsControls } from './AiSettings.js';
 import { DictationSettingsControls, NarrationSettingsControls } from './SpeechSettings.js';
+import { ReminderSettingsControls, type ReminderSwitch } from './ReminderSettings.js';
 import { TraySettingsControls } from './TraySettings.js';
 import {
   SemanticSearchSettingsControls,
@@ -42,12 +43,20 @@ import {
 } from './SearchIndexSettings.js';
 import { useSpeechSettings } from './useSpeechSettings.js';
 
+// The AI section is Gezel's app kit UI: about 64 kB with its settings
+// (December 2026), which pushed the shell's entry chunk over its budget
+// (`npm run bundle:size`). It loads when the section is first shown.
+const AiSettingsControls = lazy(() =>
+  import('./AiSettings.js').then((module) => ({ default: module.AiSettingsControls })),
+);
+
 export type AppSettingsSection =
   | 'appearance'
   | 'search'
   | 'ai'
   | 'dictation'
   | 'narration'
+  | 'notifications'
   | 'device';
 
 export interface AppSettingsDialogProps {
@@ -69,6 +78,8 @@ export interface AppSettingsDialogProps {
   quickJot?: { readonly visible: boolean; readonly onChange: (visible: boolean) => void };
   ai?: DocBlocksHostAiAPI;
   speech?: DocBlocksHostSpeechAPI;
+  /** Reminders of what is due; omitted or null hides Notifications. */
+  reminders?: ReminderSwitch | null;
   tray?: DocBlocksHostMenuAPI;
   /** Origin storage usage/quota, fetched each time the dialog opens; omitted hides Storage. */
   getStorageEstimate?: () => Promise<{ usage: number; quota: number } | null>;
@@ -115,6 +126,7 @@ export function AppSettingsDialog({
   quickJot,
   ai,
   speech,
+  reminders,
   tray,
   getStorageEstimate,
   storagePersistent,
@@ -199,7 +211,15 @@ export function AppSettingsDialog({
     });
   }
   if (ai) {
-    sections.push({ id: 'ai', label: 'AI', content: <AiSettingsControls ai={ai} /> });
+    sections.push({
+      id: 'ai',
+      label: 'AI',
+      content: (
+        <Suspense fallback={null}>
+          <AiSettingsControls ai={ai} />
+        </Suspense>
+      ),
+    });
   }
   if (speechSession?.speech.transcribe) {
     sections.push({
@@ -213,6 +233,14 @@ export function AppSettingsDialog({
       id: 'narration',
       label: 'Narration',
       content: <NarrationSettingsControls session={speechSession} />,
+    });
+  }
+
+  if (reminders) {
+    sections.push({
+      id: 'notifications',
+      label: 'Notifications',
+      content: <ReminderSettingsControls reminders={reminders} />,
     });
   }
 

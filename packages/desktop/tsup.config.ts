@@ -37,6 +37,9 @@ export const desktopTsupOptions = [
       // Speech uses synchronous core helpers. Core is ESM-only too, so these
       // small subpaths stay bundled and core remains a dev dependency.
       /^@bendyline\/gezel(?:\/|$)/u,
+      // The app kit's AI host and bridge: small, ESM-only, no dependencies of
+      // their own. Its lazy `import()` of the app SDK stays external with it.
+      /^@bendyline\/gezel-app-kit(?:\/|$)/u,
     ],
     // The Gezel app SDK ships ESM only (its exports have no `require`
     // condition), while this bundle is CJS. It must stay external and be
@@ -73,7 +76,8 @@ export const desktopTsupOptions = [
     // A sandboxed Electron preload only receives Electron's deliberately
     // limited `require` implementation. Bundle shared runtime validators into
     // the preload instead of leaving workspace-package imports for runtime.
-    noExternal: [/^@bendyline\/docblocks(?:\/|$)/u],
+    // The app kit's preload bridge is bundled too: it needs nothing but ipcRenderer.
+    noExternal: [/^@bendyline\/docblocks(?:\/|$)/u, /^@bendyline\/gezel-app-kit(?:\/|$)/u],
     external: ['electron'],
     outExtension: () => ({ js: '.cjs' }),
   },

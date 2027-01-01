@@ -17,9 +17,13 @@ import {
   type AutoVideoEvent,
   type AutoVideoPorts,
 } from '../src/AutoVideo/auto-video-pipeline.js';
-import { planningWindows, segmentPassages } from '../src/Ai/illustrate-passages.js';
-import { illustrateDocument, unattendedProblem } from '../src/Ai/illustrate-pipeline.js';
-import type { PlanPick } from '../src/Ai/illustrate-prompts.js';
+import {
+  planningWindows,
+  segmentPassages,
+} from '@bendyline/docblocks-engine/ai/illustrate-passages';
+import { unattendedProblem } from '@bendyline/docblocks-engine/ai/illustrate-pipeline';
+import { illustrateDocument } from '../src/Ai/headless-api.js';
+import type { PlanPick } from '@bendyline/docblocks-engine/ai/illustrate-prompts';
 import type {
   DocumentNarration,
   GenerateNarrationOptions,

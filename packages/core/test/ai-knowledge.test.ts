@@ -2,6 +2,9 @@ import { expect } from 'chai';
 import {
   knowledgeChatEvent,
   parseAiKnowledgeAction,
+  parseAiKnowledgeArticlePage,
+  parseAiKnowledgeArticleRequest,
+  parseAiKnowledgeArticles,
   parseAiKnowledgeState,
 } from '../src/host/ai-knowledge.js';
 import { parseAiChatEvent } from '../src/host/ai-wire-policy.js';
@@ -74,6 +77,57 @@ describe('the knowledge chat event', () => {
     expect(parseAiChatEvent({ kind: 'knowledge', knowledge: event })).to.deep.equal({
       kind: 'knowledge',
       knowledge: event,
+    });
+  });
+  describe('catalog articles', () => {
+    const uri = 'knowledge://wiki/pnw/78146';
+    const article = {
+      uri,
+      catalogId: 'pnw',
+      catalogName: 'Pacific Northwest',
+      title: 'Yakima, Washington',
+      description: 'City in Washington',
+    };
+    it('accepts a list of catalog articles, and nothing else', () => {
+      expect(parseAiKnowledgeArticles([article])).to.deep.equal([article]);
+      for (const bad of [
+        [{ ...article, uri: 'knowledge://local/ws/notes.md' }],
+        [{ ...article, uri: `${uri}#chunk=history` }],
+        [{ ...article, uri: 'file:///etc/passwd' }],
+        [{ ...article, extra: true }],
+        Array.from({ length: 21 }, () => article),
+      ]) {
+        expect(parseAiKnowledgeArticles(bad)).to.equal(null);
+      }
+    });
+    it('reads only a catalog article, within the page bound', () => {
+      expect(parseAiKnowledgeArticleRequest({ uri, maxCharacters: 8000 })).to.deep.equal({
+        uri,
+        maxCharacters: 8000,
+      });
+      expect(
+        parseAiKnowledgeArticleRequest({ uri, offset: 120, maxCharacters: 8000 }),
+      ).to.deep.equal({ uri, offset: 120, maxCharacters: 8000 });
+      for (const bad of [
+        { uri: 'knowledge://local/ws/notes.md', maxCharacters: 10 },
+        { uri, maxCharacters: 0 },
+        { uri, maxCharacters: 24_001 },
+        { uri, offset: -1, maxCharacters: 10 },
+        { uri, maxCharacters: 10, path: '/etc' },
+      ]) {
+        expect(parseAiKnowledgeArticleRequest(bad)).to.equal(null);
+      }
+      const page = {
+        uri,
+        catalogId: 'pnw',
+        title: 'Yakima, Washington',
+        text: 'History.',
+        offset: 0,
+        nextOffset: null,
+        totalCharacters: 8,
+      };
+      expect(parseAiKnowledgeArticlePage(page)).to.deep.equal(page);
+      expect(parseAiKnowledgeArticlePage({ ...page, nextOffset: -2 })).to.equal(null);
     });
   });
 });

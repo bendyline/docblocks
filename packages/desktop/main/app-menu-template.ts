@@ -1,4 +1,5 @@
 import type { MenuItemConstructorOptions } from 'electron';
+import { APP } from './app-identity.js';
 
 /**
  * The macOS application menu. The About, Hide and Quit roles default to
@@ -12,9 +13,9 @@ export function buildMacAppMenuTemplate(options: {
   checkForUpdates: () => void;
 }): MenuItemConstructorOptions {
   return {
-    label: 'DocBlocks',
+    label: APP.productName,
     submenu: [
-      { label: 'About DocBlocks', role: 'about' },
+      { label: `About ${APP.productName}`, role: 'about' },
       ...(options.showUpdateCheck
         ? ([
             { type: 'separator' },

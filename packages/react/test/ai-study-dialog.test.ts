@@ -19,7 +19,11 @@ import type {
 
 import { AiToolbarControl } from '../src/Ai/AiEditorAssistant.js';
 import { AiStudyDialog } from '../src/Ai/AiStudyDialog.js';
-import { studyAidPath, studySourceDigest, withStudyAidFrontmatter } from '../src/Ai/study-aids.js';
+import {
+  studyAidPath,
+  studySourceDigest,
+  withStudyAidFrontmatter,
+} from '@bendyline/docblocks-engine/ai/study-aids';
 
 // The root Mocha/tsx loader does not inherit the package's react-jsx setting.
 (globalThis as typeof globalThis & { React: typeof React }).React = React;

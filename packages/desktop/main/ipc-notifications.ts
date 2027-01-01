@@ -1,16 +1,18 @@
 /**
  * `host.notifications` on desktop: reminders with Electron's system
- * notifications, and the count on the dock (macOS) or launcher (Linux).
+ * notifications, and the count on the dock (macOS), the taskbar button
+ * (Windows) or the launcher (Linux, where it is Unity's).
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { app, Notification, type BrowserWindow } from 'electron';
 import { parseBadgeCount, type NotificationPermission } from '@bendyline/docblocks/host';
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { sendOpenRequest } from './open-requests.js';
 import { ReminderScheduler, type ReminderNotice, type StoredReminders } from './reminders.js';
 import { showAndFocusWindow } from './window-activation.js';
+import { NOTIFICATIONS_CHANNELS } from '@bendyline/docblocks/host/ipc';
 
 export interface ReminderWindowHost {
   getWindow(): BrowserWindow | null;
@@ -44,13 +46,7 @@ export async function createNotificationService(
   const openFromNotice = (notice: ReminderNotice) => {
     const deliver = (win: BrowserWindow) => {
       showAndFocusWindow(app, win);
-      if (notice.reminder) {
-        sendOpenRequest(win, {
-          kind: 'workspace-file',
-          workspaceId: notice.reminder.workspaceId,
-          path: notice.reminder.path,
-        });
-      }
+      sendOpenRequest(win, notice.open);
     };
     const win = host.getWindow();
     if (win) {
@@ -85,16 +81,18 @@ export async function createNotificationService(
       notification.on('close', () => live.delete(notification));
       notification.show();
     },
+    setBadge: (count) => app.setBadgeCount(count),
   });
   await scheduler.start();
 
-  registerTrustedIpcHandler('notifications:status', 0, () => permission());
-  registerTrustedIpcHandler('notifications:requestPermission', 0, () => permission());
-  registerTrustedIpcHandler('notifications:syncReminders', 1, async (_event, value: unknown) => {
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.status, () => permission());
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.requestPermission, () => permission());
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.syncReminders, async (_event, value: unknown) => {
     await scheduler.sync(value);
   });
-  registerTrustedIpcHandler('notifications:setBadge', 1, (_event, value: unknown) => {
-    // macOS (dock) and Linux (Unity launchers) show it; elsewhere this is a no-op.
+  handleTrustedChannel(NOTIFICATIONS_CHANNELS.setBadge, (_event, value: unknown) => {
+    // Electron documents this for macOS and Linux only, but it also draws the
+    // count on the Windows taskbar button, which exists while a window does.
     app.setBadgeCount(parseBadgeCount(value));
   });
 

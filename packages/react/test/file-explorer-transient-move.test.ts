@@ -5,7 +5,7 @@ import { MemoryFileSystemProvider } from '@bendyline/docblocks/filesystem';
 import { FileExplorer } from '../src/FileExplorer/FileExplorer.js';
 import { act } from './helpers/renderHook.js';
 
-describe('FileExplorer temporary workspace move', () => {
+describe('FileExplorer temporary workspace copy', () => {
   it('opens an inline destination picker and submits the selected workspace', async () => {
     const provider = new MemoryFileSystemProvider('temporary-ui', 'Shared document');
     provider.seedText('shared.md', '# Shared');
@@ -32,14 +32,14 @@ describe('FileExplorer temporary workspace move', () => {
       });
 
       const trigger = Array.from(container.querySelectorAll('button')).find(
-        (button) => button.textContent?.trim() === 'Move this into a workspace',
+        (button) => button.textContent?.trim() === 'Copy this into a workspace',
       );
       expect(trigger).not.to.equal(undefined);
       await act(async () => trigger?.click());
 
       const form = container.querySelector<HTMLFormElement>('.db-transient-move-form');
       const select = container.querySelector<HTMLSelectElement>('.db-transient-move-select');
-      expect(form?.getAttribute('aria-label')).to.equal('Move this into a workspace');
+      expect(form?.getAttribute('aria-label')).to.equal('Copy this into a workspace');
       expect(select?.options).to.have.length(2);
       await act(async () => {
         if (!select) return;

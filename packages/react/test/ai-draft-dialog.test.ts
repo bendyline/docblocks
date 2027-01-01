@@ -200,7 +200,7 @@ describe('AiDraftDialog', () => {
   });
 
   it('shows which knowledge a draft drew on, and only for the current draft', async () => {
-    const indicator = () => document.querySelector('.db-ai-knowledge');
+    const indicator = () => document.querySelector('.gk-sources');
     const pnw = {
       kind: 'knowledge',
       knowledge: {
@@ -288,6 +288,23 @@ describe('AiDraftDialog', () => {
     expect(applied).to.deep.equal(['The hotel opened in 1910.']);
   });
 
+  it('never fact-checks a story it was asked to write', async () => {
+    fake = fakeAi(() => ({
+      checked: 1,
+      unsourced: [{ text: 'Rudolph was born in 1939.', missing: ['1939'], strong: true }],
+    }));
+    await render('compose');
+    await type(prompt(), 'Write a bedtime story about Rudolph.');
+    await click('Generate');
+    await finish('Rudolph was born in 1939.');
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 450)));
+    expect(fake.checks).to.deep.equal([]);
+    expect(document.querySelector('.db-ai-facts, .db-ai-facts--sourced')).to.equal(null);
+    // Inserted without asking about details no source shows.
+    await click('Insert');
+    expect(applied).to.deep.equal(['Rudolph was born in 1939.']);
+  });
+
   // A check with nothing to check has `checked: 0`. The footer's condition
   // ended in that count, so React drew a lone "0" above the buttons.
   it('shows no status row when the draft holds nothing to check', async () => {
@@ -318,7 +335,8 @@ describe('AiDraftDialog', () => {
     await type(prompt(), 'Write about the hotel.');
     await click('Generate');
     expect(fake.requests[0].request).to.include({
-      knowledgeQuery: 'Write about the hotel.\nPanama Hotel',
+      // The request's subject and the document's: "Write about" is not searched for.
+      knowledgeQuery: 'the hotel\nPanama Hotel',
       knowledgeCitations: true,
     });
     await act(async () => fake.requests[0].emit(cited));
@@ -481,6 +499,33 @@ describe('AiDraftDialog', () => {
     expect(document.body.textContent).to.contain('size estimate');
     await click('Generate anyway');
     expect(fake.requests[0].request.model).to.equal('mlx:selected-writer');
+  });
+
+  it('names the AI while waiting for it and loading it, rather than calling it a model', async () => {
+    await render('rewrite', {
+      model: {
+        id: 'llama-cpp:inkling2-mini',
+        label: 'Inkling 2 Mini (26B-A3B, NVFP4)',
+        local: true,
+        isDefault: true,
+        contextWindow: 65_536,
+      },
+    });
+    await click('Generate');
+    const status = () => document.querySelector('[role="status"]')?.textContent;
+    const reach = (phase: 'starting' | 'queued' | 'loading_model') =>
+      act(async () =>
+        fake.requests[0].emit({
+          kind: 'progress',
+          progress: { phase, percent: null, outputTokens: null, tokensPerSecond: null },
+        }),
+      );
+    await reach('starting');
+    expect(status()).to.contain('Waiting for Inkling 2 Mini…');
+    await reach('queued');
+    expect(status()).to.contain('Waiting for Inkling 2 Mini to be free…');
+    await reach('loading_model');
+    expect(status()).to.contain('Loading Inkling 2 Mini…').and.not.contain('26B');
   });
 
   it('preserves an oversized draft but blocks a continuation too large to send', async () => {

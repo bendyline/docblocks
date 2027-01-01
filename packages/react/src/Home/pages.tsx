@@ -12,14 +12,19 @@ import { TasksFolderPage } from './TasksFolderPage.js';
 import { TasksPage } from './TasksPage.js';
 import { UnfiledPage } from './UnfiledPage.js';
 import type { ShellRoute } from './shell-routes.js';
+import { VoiceNotePage } from '../VoiceNotes/VoiceNotePage.js';
 
 export interface ShellPageProps {
   readonly context: ShellPageContext;
-  /** Home or Tasks; folders are shown through `KindFolderPage`, and Ask by the shell. */
-  readonly route: Extract<ShellRoute, { kind: 'home' | 'tasks' }>;
+  /**
+   * Home, Tasks or the voice note recorder; folders are shown through
+   * `KindFolderPage`, and Ask by the shell.
+   */
+  readonly route: Extract<ShellRoute, { kind: 'home' | 'tasks' | 'voice-note' }>;
 }
 
 export function ShellPage({ context, route }: ShellPageProps) {
+  if (route.kind === 'voice-note') return <VoiceNotePage context={context} />;
   return route.kind === 'home' ? <HomePage context={context} /> : <TasksPage context={context} />;
 }
 

@@ -17,8 +17,8 @@ export default defineConfig<NetworkChangeRetryOptions>({
   testDir: './e2e',
   testMatch: '**/offline.spec.ts',
   forbidOnly: !!process.env.CI,
-  // Locally, one retry and only for a test a network change broke, as in
-  // playwright.config.ts. CI keeps its own retries for any failure.
+  // Locally, one retry and only for a test a network change or a sleep broke,
+  // as in playwright.config.ts. CI keeps its own retries for any failure.
   retries: process.env.CI ? 2 : 1,
   workers: 1,
   // Separate output folder so a CI run cannot clobber the default suite's

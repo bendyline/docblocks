@@ -1,27 +1,39 @@
 /**
- * `host.notifications`: remind the person when a task comes due, and show a
- * count of what is due on the app's icon.
+ * `host.notifications`: tell the person each day what is due, remind them of a
+ * task at its time, and show a count of what is due on the app's icon.
  *
  * The renderer owns what to remind about. It hands the host the whole set of
  * upcoming reminders each time it changes (`syncReminders`); the host keeps
  * that set, re-arms it after a relaunch, and fires each one at its time with
  * the operating system's own notifications. Choosing a reminder opens its
- * document through the ordinary open-request channel.
+ * document, or Home for a day's summary, through the ordinary open-request
+ * channel.
  *
  * Absent on a host that cannot notify (the browser build, VS Code).
  */
 
-/** One reminder: a document in a workspace, and when to bring it up. */
+/**
+ * One reminder: a document in a workspace, or a day's summary of several, and
+ * when to bring it up. The words are for the day it goes off.
+ */
 export interface HostReminder {
-  /** Stable for the same document and due time, so a re-sync leaves it armed. */
+  /** Stable for the same subject and time, so a re-sync leaves it armed. */
   readonly id: string;
   /** When to remind, as an ISO 8601 instant (the renderer resolves local time). */
   readonly at: string;
   readonly title: string;
   readonly body: string;
   readonly workspaceId: string;
-  /** Root-relative workspace path of the document to open. */
-  readonly path: string;
+  /**
+   * Root-relative workspace path of the document to open. Absent on a summary
+   * of several, which opens the workspace's Home.
+   */
+  readonly path?: string;
+  /**
+   * The app icon's count from when this goes off. The first reminder of each
+   * day carries it, so the icon is right with the app closed.
+   */
+  readonly badge?: number;
 }
 
 /**
@@ -38,7 +50,10 @@ export interface DocBlocksHostNotificationsAPI {
   requestPermission(): Promise<NotificationPermission>;
   /** Replace the scheduled reminders with these. An empty list cancels them all. */
   syncReminders(reminders: readonly HostReminder[]): Promise<void>;
-  /** The number on the app icon; 0 clears it. Absent where the icon cannot show one. */
+  /**
+   * The number on the app icon now; 0 clears it. Android has no number an app
+   * can set (its launchers count notifications), so there only 0 does anything.
+   */
   setBadge?(count: number): Promise<void>;
 }
 
@@ -72,6 +87,14 @@ function boundedText(value: unknown, label: string, maximum: number, allowEmpty 
   return value;
 }
 
+function parseReminderPath(value: unknown): string {
+  const path = boundedText(value, 'A reminder path', NOTIFICATION_LIMITS.maxPathCharacters);
+  if (path.startsWith('/') || path.split('/').some((part) => part === '' || part === '..')) {
+    throw new TypeError('A reminder path must be a workspace path.');
+  }
+  return path;
+}
+
 /** A reminder list from the renderer, exact shape and bounds; throws otherwise. */
 export function parseHostReminders(value: unknown): HostReminder[] {
   if (!Array.isArray(value)) throw new TypeError('Reminders must be a list.');
@@ -81,8 +104,11 @@ export function parseHostReminders(value: unknown): HostReminder[] {
   const ids = new Set<string>();
   return value.map((entry): HostReminder => {
     if (!isRecord(entry)) throw new TypeError('A reminder must be an object.');
-    const keys = Object.keys(entry).sort().join(',');
-    if (keys !== 'at,body,id,path,title,workspaceId') {
+    const keys = Object.keys(entry)
+      .filter((key) => key !== 'path' && key !== 'badge')
+      .sort()
+      .join(',');
+    if (keys !== 'at,body,id,title,workspaceId') {
       throw new TypeError('A reminder has unexpected or missing fields.');
     }
     const id = boundedText(entry.id, 'A reminder id', NOTIFICATION_LIMITS.maxIdCharacters);
@@ -93,10 +119,6 @@ export function parseHostReminders(value: unknown): HostReminder[] {
       throw new TypeError('A reminder time must be an ISO 8601 instant.');
     }
     if (!Number.isFinite(Date.parse(at))) throw new TypeError('A reminder time must be real.');
-    const path = boundedText(entry.path, 'A reminder path', NOTIFICATION_LIMITS.maxPathCharacters);
-    if (path.startsWith('/') || path.split('/').some((part) => part === '' || part === '..')) {
-      throw new TypeError('A reminder path must be a workspace path.');
-    }
     return {
       id,
       at,
@@ -107,7 +129,8 @@ export function parseHostReminders(value: unknown): HostReminder[] {
         'A reminder workspace',
         NOTIFICATION_LIMITS.maxWorkspaceIdCharacters,
       ),
-      path,
+      ...('path' in entry ? { path: parseReminderPath(entry.path) } : {}),
+      ...('badge' in entry ? { badge: parseBadgeCount(entry.badge) } : {}),
     };
   });
 }

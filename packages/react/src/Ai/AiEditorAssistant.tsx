@@ -35,14 +35,24 @@ import { useConfirmDialog } from '../components/useConfirmDialog.js';
 import { useMenuKeyboard } from '../components/useMenuKeyboard.js';
 import { useDocumentActionMenu } from '../components/useDocumentActionMenu.js';
 import { unavailableSentence, useAiStatus, useLiveAiStatus } from './ai-status.js';
-import { AiDiagramDialog } from './AiDiagrams.js';
-import { hasChartableData } from './chart-sources.js';
+import { AiDiagramDialog, DiagramPreview } from './AiDiagrams.js';
+import { AiTableAnalysisDialog } from './AiTableAnalysis.js';
+import { hasChartableData, type LocatedTable } from '@bendyline/docblocks-engine/ai/chart-sources';
+import { contextMenuOnTable, locateContextMenuTable } from './table-target.js';
 import { AiGenerationStatus, type AiGenerationState } from './AiGenerationStatus.js';
 import { AiFactsIndicator, AiKnowledgeIndicator } from './AiKnowledgeIndicator.js';
-import { factCheckRequest, factsNeedReview, useAiKnowledge, useFactCheck } from './ai-knowledge.js';
-import { citationsToFootnotes, stripCitationMarkers } from './knowledge-citations.js';
+import {
+  asksForStory,
+  factCheckRequest,
+  factsNeedReview,
+} from '@bendyline/docblocks-engine/ai/ai-knowledge';
+import { useAiKnowledge, useFactCheck } from './ai-knowledge.js';
+import {
+  citationsToFootnotes,
+  stripCitationMarkers,
+} from '@bendyline/docblocks-engine/ai/knowledge-citations';
 import { AiReportButton } from './AiOutputReport.js';
-import { draftCapacityNotice } from './draft-capacity.js';
+import { draftCapacityNotice } from '@bendyline/docblocks-engine/ai/draft-capacity';
 import {
   AI_INSTRUCTION_CHARACTERS,
   AI_REWRITE_SELECTION_CHARACTERS,
@@ -52,9 +62,12 @@ import {
   findUniqueExcerpt,
   type AiDraftMode,
   type AiReviewFinding,
-} from './ai-assistant.js';
-import { draftToApply, settleDraft } from './draft-run.js';
-import { locateReviewExcerpt, type ExcerptLocation } from './review-locate.js';
+} from '@bendyline/docblocks-engine/ai/ai-assistant';
+import { draftToApply, settleDraft } from '@bendyline/docblocks-engine/ai/draft-run';
+import {
+  locateReviewExcerpt,
+  type ExcerptLocation,
+} from '@bendyline/docblocks-engine/ai/review-locate';
 import { canReveal, revealSourceRange } from './review-reveal.js';
 import {
   numberReviewFindings,
@@ -62,18 +75,28 @@ import {
   reviewStepRequest,
   startReviewRun,
   type ReviewRun,
-} from './review-run.js';
+} from '@bendyline/docblocks-engine/ai/review-run';
 import {
   AI_REVIEW_STYLE_DEFINITIONS,
   AI_REVIEW_STYLES,
   isAiReviewStyle,
   type AiReviewStyle,
-} from './review-styles.js';
-import { STUDY_AID_KINDS, STUDY_AID_LABELS, type StudyAidKind } from './study-aids.js';
+} from '@bendyline/docblocks-engine/ai/review-styles';
+import {
+  STUDY_AID_KINDS,
+  STUDY_AID_LABELS,
+  type StudyAidKind,
+} from '@bendyline/docblocks-engine/ai/study-aids';
 
 // The study viewers and pipeline load only when one of their dialogs opens.
 const AiStudyDialog = lazy(() =>
   import('./AiStudyDialog.js').then((module) => ({ default: module.AiStudyDialog })),
+);
+// And Clean up notes, with the Markdown parser its passes check against.
+const CleanUpNotesDialog = lazy(() =>
+  import('../Speech/CleanUpNotesDialog.js').then((module) => ({
+    default: module.CleanUpNotesDialog,
+  })),
 );
 // So does Auto-create presentation video, with the video encoder it renders with.
 const AutoVideoDialog = lazy(() =>
@@ -147,6 +170,7 @@ export function AiToolbarControl({
     layoutMode,
     markdownSource,
     mediaProvider,
+    monacoEditor,
     replaceSelection,
     selectionVersion,
     setActiveView,
@@ -163,8 +187,10 @@ export function AiToolbarControl({
   const [draftMode, setDraftMode] = useState<AiDraftMode | null>(null);
   const [capturedSelection, setCapturedSelection] = useState<EditorSelectionInfo | null>(null);
   const [diagramSelection, setDiagramSelection] = useState<EditorSelectionInfo | null>(null);
+  const [analyzedTable, setAnalyzedTable] = useState<LocatedTable | null>(null);
   const [studyKind, setStudyKind] = useState<StudyAidKind | null>(null);
   const [autoVideoOpen, setAutoVideoOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const speechStatus = useSpeechStatus(autoVideo?.speech);
   const rootRef = useRef<HTMLDivElement>(null);
   const {
@@ -218,6 +244,8 @@ export function AiToolbarControl({
   useEffect(() => setStudyKind(null), [workspaceContainer]);
   // The same holds for Auto-create presentation video: closing it stops the run.
   useEffect(() => setAutoVideoOpen(false), [workspaceContainer]);
+  // And for Analyze table: its table belongs to the document it opened on.
+  useEffect(() => setAnalyzedTable(null), [workspaceContainer]);
 
   const ready = status?.kind === 'ready' && status.model !== null;
   const needsModel = status?.kind === 'ready' && status.model === null;
@@ -261,6 +289,18 @@ export function AiToolbarControl({
           },
         ]
       : [];
+  if (editorMode === 'markdown' && ready && !readOnly) {
+    contextMenuItems.push({
+      id: 'docblocks-ai-analyze-table',
+      label: 'Analyze table…',
+      group: 'ai',
+      when: (context) => contextMenuOnTable(context, monacoEditor),
+      disabled: (context) => !context.editable,
+      onSelect: (context) => {
+        setAnalyzedTable(locateContextMenuTable(context, documentRef.current, monacoEditor));
+      },
+    });
+  }
   if (imagesOffered) {
     contextMenuItems.push({
       id: 'docblocks-ai-image',
@@ -388,6 +428,19 @@ export function AiToolbarControl({
         onClick={() => openDraft('rewrite')}
       >
         Rewrite selection…
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="db-toolbar-menu-item"
+        disabled={readOnly || markdownSource.trim().length === 0}
+        onClick={() => {
+          closeMenu(false);
+          setCleanupOpen(true);
+        }}
+      >
+        Clean up notes…
       </button>
       {canAskWorkspace && (
         <button
@@ -581,6 +634,17 @@ export function AiToolbarControl({
           dataContainer={workspaceContainer}
         />
       )}
+      {analyzedTable && (
+        <AiTableAnalysisDialog
+          ai={ai}
+          target={analyzedTable}
+          documentSource={markdownSource}
+          getDocumentSource={getDocumentSource}
+          applySourceEdits={applySourceEdits}
+          Preview={DiagramPreview}
+          onClose={() => setAnalyzedTable(null)}
+        />
+      )}
       {studyKind && workspaceContainer && (
         <Suspense fallback={null}>
           <AiStudyDialog
@@ -604,6 +668,11 @@ export function AiToolbarControl({
             {...(autoVideo.ffmpegWasm ? { ffmpegWasm: autoVideo.ffmpegWasm } : {})}
             onClose={() => setAutoVideoOpen(false)}
           />
+        </Suspense>
+      )}
+      {cleanupOpen && (
+        <Suspense fallback={null}>
+          <CleanUpNotesDialog ai={ai} onClose={() => setCleanupOpen(false)} />
         </Suspense>
       )}
     </>
@@ -645,6 +714,10 @@ export function AiDraftDialog({
   const generatedDraftRef = useRef('');
   const carriedEditsRef = useRef(false);
   const [originalRequest, setOriginalRequest] = useState<AiChatRequest | null>(null);
+  // Whether the instructions behind the current draft asked for a story, whose details are
+  // invented on purpose and never fact-checked. Set at Generate, so a later edit to the
+  // instructions cannot relabel a draft they did not produce.
+  const [story, setStory] = useState(false);
   const [incomplete, setIncomplete] = useState(false);
   const [prefixCharacters, setPrefixCharacters] = useState(0);
   const [running, setRunning] = useState(false);
@@ -669,7 +742,7 @@ export function AiDraftDialog({
         .join('\n\n') ?? '',
     [originalRequest],
   );
-  const facts = useFactCheck(ai, running ? null : draft, knowledge, factsGiven, citable);
+  const facts = useFactCheck(ai, running || story ? null : draft, knowledge, factsGiven, citable);
   const draftRequest = useMemo(
     () => ({
       ...buildDraftRequest({
@@ -835,8 +908,9 @@ export function AiDraftDialog({
     }
     carriedEditsRef.current = false;
     setOriginalRequest(draftRequest);
+    setStory(asksForStory(instructions));
     start(draftRequest);
-  }, [running, draftRequest, model, draft, confirmAction, start]);
+  }, [running, draftRequest, model, draft, confirmAction, start, instructions]);
 
   const continueDraft = () => {
     if (running || !incomplete || !draft || !continuationRequest || capacity?.blocked) return;
@@ -852,7 +926,10 @@ export function AiDraftDialog({
     if (!replacement) return;
     // An unfinished draft is confirmed below as reviewed by the person, so it is not asked twice.
     const factCheck =
-      !incomplete && ai.checkFacts && factCheckRequest(replacement, knowledge, factsGiven, citable);
+      !incomplete &&
+      !story &&
+      ai.checkFacts &&
+      factCheckRequest(replacement, knowledge, factsGiven, citable);
     if (factCheck) {
       // Checked afresh: the indicator may still be waiting out an edit.
       const previousRequest = requestRef.current;
@@ -940,6 +1017,7 @@ export function AiDraftDialog({
     knowledge,
     factsGiven,
     citable,
+    story,
   ]);
 
   const dialog = (
@@ -964,6 +1042,7 @@ export function AiDraftDialog({
                 <AiGenerationStatus
                   state={generation}
                   characters={Math.max(0, (draft?.length ?? 0) - prefixCharacters)}
+                  model={model?.label ?? null}
                 />
               )}
               <AiKnowledgeIndicator knowledge={knowledge} />

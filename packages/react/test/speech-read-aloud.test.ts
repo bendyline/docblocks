@@ -90,6 +90,92 @@ describe('ProgressivePlayer', () => {
   });
 });
 
+/** WebKit's `navigator.audioSession`, which TypeScript's DOM types and happy-dom lack. */
+function stubAudioSession(initial = 'auto'): { type: string; seen: string[]; remove(): void } {
+  const seen: string[] = [];
+  let type = initial;
+  const session = {
+    get type() {
+      return type;
+    },
+    set type(value: string) {
+      type = value;
+      seen.push(value);
+    },
+  };
+  Object.defineProperty(navigator, 'audioSession', { value: session, configurable: true });
+  return Object.assign(session, {
+    seen,
+    remove: () => {
+      delete (navigator as { audioSession?: unknown }).audioSession;
+    },
+  });
+}
+
+describe('ProgressivePlayer audio session', () => {
+  const originalContext = globalThis.AudioContext;
+  let session: ReturnType<typeof stubAudioSession>;
+  let typeAtContext: string | null;
+  beforeEach(() => {
+    session = stubAudioSession();
+    typeAtContext = null;
+    (globalThis as { AudioContext: unknown }).AudioContext = class extends FakeAudioContext {
+      constructor() {
+        super();
+        typeAtContext = session.type;
+      }
+    };
+  });
+  afterEach(() => {
+    session.remove();
+    (globalThis as { AudioContext: unknown }).AudioContext = originalContext;
+  });
+
+  // The iPhone's Ring/Silent switch mutes WebKit's default "ambient" session.
+  it('plays as "playback" from the first sound and restores the page type on dispose', () => {
+    const player = ProgressivePlayer.create(() => undefined)!;
+    expect(typeAtContext).to.equal('playback');
+    expect(session.type).to.equal('playback');
+    player.dispose();
+    expect(session.type).to.equal('auto');
+    player.dispose();
+    expect(session.seen).to.deep.equal(['playback', 'auto']);
+  });
+
+  it('keeps "playback" until the last of overlapping players is disposed', () => {
+    const preview = ProgressivePlayer.create(() => undefined)!;
+    const reading = ProgressivePlayer.create(() => undefined)!;
+    preview.dispose();
+    expect(session.type).to.equal('playback');
+    reading.dispose();
+    expect(session.type).to.equal('auto');
+  });
+
+  it('leaves a type that something else set while it played', () => {
+    const player = ProgressivePlayer.create(() => undefined)!;
+    session.type = 'play-and-record';
+    player.dispose();
+    expect(session.type).to.equal('play-and-record');
+  });
+
+  it('gives the session back when the context cannot be created', () => {
+    (globalThis as { AudioContext: unknown }).AudioContext = class {
+      constructor() {
+        throw new Error('No audio device');
+      }
+    };
+    expect(ProgressivePlayer.create(() => undefined)).to.equal(null);
+    expect(session.type).to.equal('auto');
+  });
+
+  it('works where the browser has no audio session API', () => {
+    session.remove();
+    const player = ProgressivePlayer.create(() => undefined);
+    expect(player).to.not.equal(null);
+    player!.dispose();
+  });
+});
+
 describe('ProgressivePlayer.reset', () => {
   it('empties the timeline so a new one can start from zero', async () => {
     const context = new FakeAudioContext();
@@ -409,6 +495,23 @@ describe('useReadAloud', () => {
       // Always release the player, so a failure cannot leave a timer running.
       await act(async () => hook.result.current.stop());
       await hook.unmount();
+    }
+  });
+
+  it('reads aloud in the "playback" audio session and gives it back on stop', async () => {
+    const session = stubAudioSession();
+    const hook = await renderHook(() => useReadAloud(synthSpeech([])), {});
+    try {
+      await act(async () => hook.result.current.start('First paragraph.'));
+      await advanceTime(50);
+      expect(hook.result.current.state.phase).to.equal('reading');
+      expect(session.type).to.equal('playback');
+      await act(async () => hook.result.current.stop());
+      expect(session.type).to.equal('auto');
+    } finally {
+      await act(async () => hook.result.current.stop());
+      await hook.unmount();
+      session.remove();
     }
   });
 

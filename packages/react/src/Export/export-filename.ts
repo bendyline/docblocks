@@ -1,11 +1,11 @@
+import { exportFileName } from '@bendyline/docblocks-engine/export/formats';
 import type { ExportOptions } from './export-options.js';
-import { FORMAT_EXTENSIONS } from './export-options.js';
 
+/** The exported file's name, as every export path names it (the engine's rule). */
 export function buildExportFilename(selectedFile: string | null, options: ExportOptions): string {
-  const base = selectedFile ? selectedFile.replace(/^\//, '').replace(/\.[^.]+$/, '') : 'document';
-  if (options.format === 'html') {
-    if (options.includeLinkedDocs || options.htmlBundle === 'zip') return `${base}.zip`;
-    if (options.entryAsIndex) return 'index.html';
-  }
-  return base + FORMAT_EXTENSIONS[options.format];
+  return exportFileName(selectedFile, options.format, {
+    bundle: options.htmlBundle,
+    includeLinkedDocs: options.includeLinkedDocs,
+    entryAsIndex: options.entryAsIndex,
+  });
 }

@@ -3,7 +3,7 @@
  *
  * A document route is `#<workspace>/<path>` with the path percent-encoded,
  * so it never holds a raw `:`. A page route puts one straight after the
- * workspace: `#<workspace>/:home`, `#<workspace>/:tasks`, and
+ * workspace: `#<workspace>/:home`, `#<workspace>/:tasks`, `#<workspace>/:voice-note`, and
  * `#<workspace>/:folder/<path>` for a folder's own page. The two forms can
  * never be mistaken for each other, so a page route is checked first and a
  * document route is left to the parser that has always read it.
@@ -14,6 +14,8 @@ export type ShellRoute =
   | { readonly kind: 'tasks' }
   /** Ask your workspace, as a page. */
   | { readonly kind: 'ask' }
+  /** The voice note recorder. */
+  | { readonly kind: 'voice-note' }
   /** A folder's page: a tasks board, a journal, the Unfiled drawer, or a plain listing. */
   | { readonly kind: 'folder'; readonly path: string };
 
@@ -46,6 +48,7 @@ export function parseShellPageHash(hash: string): ShellPageLocation | null {
   if (rest === 'home') return { workspaceId, route: { kind: 'home' } };
   if (rest === 'tasks') return { workspaceId, route: { kind: 'tasks' } };
   if (rest === 'ask') return { workspaceId, route: { kind: 'ask' } };
+  if (rest === 'voice-note') return { workspaceId, route: { kind: 'voice-note' } };
   if (rest.startsWith('folder/')) {
     let path: string;
     try {

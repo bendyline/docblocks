@@ -4,7 +4,7 @@
  * `packages/site/public/marketing/docblocks-editor.png` is the editor image on
  * /web/, /desktop/, and /docs/. Captured by hand, it drifted: in October 2026 it
  * still showed the starter document from before it was renamed `Welcome.md`.
- * This captures the same frame — the welcome document in Write, dark theme,
+ * This captures the same frame — the job plan in Write, dark theme,
  * file pane and slide previews visible — from a local production preview, so a
  * refresh is one command whenever the editor changes.
  *
@@ -73,7 +73,9 @@ async function main(): Promise<void> {
     });
     const page = await context.newPage();
     await page.goto(`http://127.0.0.1:${PREVIEW_PORT}/`);
-    await page.locator('.db-welcome-gateway-cta').click({ timeout: SETTLE_TIMEOUT });
+    await page
+      .getByRole('button', { name: 'Plan a job', exact: true })
+      .click({ timeout: SETTLE_TIMEOUT });
     await page.locator('.ProseMirror').first().waitFor({ timeout: SETTLE_TIMEOUT });
 
     // Transient status reads as unfinished in a marketing image: wait until
@@ -87,11 +89,17 @@ async function main(): Promise<void> {
         const text = Array.from(document.querySelectorAll('.squisq-status-item'))
           .map((item) => item.textContent ?? '')
           .join(' ');
-        return text.includes('✓ Proofing') && !/Preparing offline|Offline unavailable/.test(text);
+        return (
+          /✓ Proofing|\d+ issues?/u.test(text) &&
+          !/Preparing offline|Offline unavailable/.test(text)
+        );
       },
       undefined,
       { timeout: SETTLE_TIMEOUT },
     );
+    const findings = await page.locator('.squisq-proof-underline').allTextContents();
+    if (findings.length > 0)
+      throw new Error('Check the sample before capturing: ' + findings.join(', '));
     // Finishing the offline cache announces it with a toast over the document
     // for a few seconds; a capture taken now would sell the toast.
     await page

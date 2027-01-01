@@ -299,8 +299,7 @@ async function main(): Promise<void> {
   const { parseMarkdown } = await import('@bendyline/squisq/markdown');
   const { markdownToDoc, expandDocBlocks } = await import('@bendyline/squisq/doc');
   const transform = await import('@bendyline/squisq/transform');
-  const { refinePresentationPlan } =
-    await import('../packages/react/src/Presentation/presentation-ai.js');
+  const { refinePresentationPlan } = await import('../packages/engine/src/ai/presentation-ai.js');
   const layouts = new Set<string>(transform.PRESENTATION_LAYOUTS);
   const drawn = new Set<string>(transform.CONCEPT_TEMPLATES);
 

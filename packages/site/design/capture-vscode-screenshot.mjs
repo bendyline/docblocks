@@ -121,8 +121,8 @@ async function findFrame(page, selector, timeout) {
 
 async function selectColorTheme(page, themeName) {
   await page.locator('.activitybar').click({ position: { x: 5, y: 300 } });
-  await page.keyboard.press('Control+K');
-  await page.keyboard.press('Control+T');
+  await page.keyboard.press('ControlOrMeta+K');
+  await page.keyboard.press('ControlOrMeta+T');
   const input = page.locator('.quick-input-widget input');
   await input.waitFor({ timeout: 10_000 });
   await input.fill(themeName);

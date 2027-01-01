@@ -32,6 +32,7 @@ import type {
   AiImagesAPI,
   AiResult,
 } from '@bendyline/docblocks/host';
+import { AI_CHANNELS, AI_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 type IpcListener = (event: unknown, payload: unknown) => void;
 
@@ -135,43 +136,45 @@ export function createAiImagesApi(
   };
   return {
     async access() {
-      return parseAiImageAccess(await ipc.invoke('ai:images:access')) ?? unavailable;
+      return parseAiImageAccess(await ipc.invoke(AI_CHANNELS.imagesAccess.name)) ?? unavailable;
     },
     onAccess(listener) {
       const fn: IpcListener = (_event, payload) => {
         const access = parseAiImageAccess(payload);
         if (access) listener(access);
       };
-      ipc.on('ai:images:access', fn);
+      ipc.on(AI_EVENTS.imagesAccess.name, fn);
       return () => {
-        ipc.removeListener('ai:images:access', fn);
+        ipc.removeListener(AI_EVENTS.imagesAccess.name, fn);
       };
     },
     async requestAccess() {
-      return result(await ipc.invoke('ai:images:requestAccess'), parseAiImageAccess);
+      return result(await ipc.invoke(AI_CHANNELS.imagesRequestAccess.name), parseAiImageAccess);
     },
     async models() {
-      return result(await ipc.invoke('ai:images:models'), parseAiImageModelList);
+      return result(await ipc.invoke(AI_CHANNELS.imagesModels.name), parseAiImageModelList);
     },
     async styles() {
-      return result(await ipc.invoke('ai:images:styles'), parseAiImageStyleList);
+      return result(await ipc.invoke(AI_CHANNELS.imagesStyles.name), parseAiImageStyleList);
     },
     async removeStyle(id) {
       if (!isAiImageModelId(id)) return { ok: false, error: failure('Invalid image style.') };
-      const removed = result(await ipc.invoke('ai:images:removeStyle', id), (value) =>
+      const removed = result(await ipc.invoke(AI_CHANNELS.imagesRemoveStyle.name, id), (value) =>
         value === null ? true : null,
       );
       return removed.ok ? { ok: true, value: null } : removed;
     },
     async removeModel(id) {
       if (!isAiImageModelId(id)) return { ok: false, error: failure('Invalid image model.') };
-      const removed = result(await ipc.invoke('ai:images:remove', id), (value) =>
+      const removed = result(await ipc.invoke(AI_CHANNELS.imagesRemove.name, id), (value) =>
         value === null ? true : null,
       );
       return removed.ok ? { ok: true, value: null } : removed;
     },
     async getPreferences() {
-      const preferences = parseAiImagePreferences(await ipc.invoke('ai:images:getPreferences'));
+      const preferences = parseAiImagePreferences(
+        await ipc.invoke(AI_CHANNELS.imagesGetPreferences.name),
+      );
       if (!preferences) throw new Error(UNREADABLE);
       return preferences;
     },
@@ -179,7 +182,7 @@ export function createAiImagesApi(
       const patch = parseAiImagePreferencesPatch(value);
       if (!patch) throw new Error('Invalid image preferences.');
       const preferences = parseAiImagePreferences(
-        await ipc.invoke('ai:images:setPreferences', patch),
+        await ipc.invoke(AI_CHANNELS.imagesSetPreferences.name, patch),
       );
       if (!preferences) throw new Error(UNREADABLE);
       return preferences;
@@ -203,7 +206,7 @@ export function createAiImagesApi(
       const finish = (outcome: AiResult<AiImageResult>) => {
         if (finished) return;
         finished = true;
-        ipc.removeListener('ai:images:generate:event', listener);
+        ipc.removeListener(AI_EVENTS.imagesGenerate.name, listener);
         deliver(
           outcome.ok
             ? { kind: 'done', image: outcome.value }
@@ -217,7 +220,7 @@ export function createAiImagesApi(
         if (raw === undefined) return;
         const event = parseAiImageEvent(raw);
         if (!event) {
-          void ipc.invoke('ai:images:generate:cancel', requestId).catch(() => undefined);
+          void ipc.invoke(AI_CHANNELS.imagesGenerateCancel.name, requestId).catch(() => undefined);
           finish({ ok: false, error: failure(UNREADABLE) });
           return;
         }
@@ -229,16 +232,20 @@ export function createAiImagesApi(
       if (!request) {
         finish({ ok: false, error: failure('That image request is not valid.') });
       } else {
-        ipc.on('ai:images:generate:event', listener);
-        ipc.invoke('ai:images:generate:start', requestId, request).catch((cause: unknown) => {
-          finish({ ok: false, error: failure('DocBlocks could not start the image.', cause) });
-        });
+        ipc.on(AI_EVENTS.imagesGenerate.name, listener);
+        ipc
+          .invoke(AI_CHANNELS.imagesGenerateStart.name, requestId, request)
+          .catch((cause: unknown) => {
+            finish({ ok: false, error: failure('DocBlocks could not start the image.', cause) });
+          });
       }
       return {
         done,
         cancel: () => {
           if (!finished) {
-            void ipc.invoke('ai:images:generate:cancel', requestId).catch(() => undefined);
+            void ipc
+              .invoke(AI_CHANNELS.imagesGenerateCancel.name, requestId)
+              .catch(() => undefined);
           }
         },
       };

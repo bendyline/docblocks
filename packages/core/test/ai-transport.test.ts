@@ -1,5 +1,9 @@
 import { expect } from 'chai';
-import { buildChatCompletionBody, isLocalEngineModel } from '../src/host/ai-transport.js';
+import {
+  buildChatCompletionBody,
+  isLocalEngineModel,
+  requestMayReason,
+} from '../src/host/ai-transport.js';
 
 const messages = [
   { role: 'system' as const, content: 'You review documents.' },
@@ -7,13 +11,23 @@ const messages = [
 ];
 
 describe('buildChatCompletionBody', () => {
-  it('turns reasoning off for every purpose but writing', () => {
-    for (const purpose of ['review', 'illustrate', 'study', 'chat'] as const) {
+  it('turns reasoning off for every purpose but writing and a local review', () => {
+    for (const purpose of ['illustrate', 'study', 'chat'] as const) {
       const body = buildChatCompletionBody({ model: 'llama-cpp:m', messages, purpose });
       expect(body.reasoning_effort, purpose).to.equal('none');
     }
-    const write = buildChatCompletionBody({ model: 'llama-cpp:m', messages, purpose: 'write' });
+    const write = buildChatCompletionBody({ model: 'anthropic:m', messages, purpose: 'write' });
     expect(write).not.to.have.property('reasoning_effort');
+    for (const model of ['llama-cpp:m', 'mlx:m']) {
+      const review = buildChatCompletionBody({ model, messages, purpose: 'review' });
+      expect(review, model).not.to.have.property('reasoning_effort');
+    }
+    const cloudReview = buildChatCompletionBody({
+      model: 'openai:m',
+      messages,
+      purpose: 'review',
+    });
+    expect(cloudReview.reasoning_effort).to.equal('none');
   });
 
   it("lets an uncapped local draft use the model's whole context window", () => {
@@ -80,6 +94,14 @@ describe('buildChatCompletionBody', () => {
     const body = buildChatCompletionBody({ model: 'llama-cpp:m', messages, purpose: 'review' });
     expect(body.messages).to.deep.equal(messages);
     expect(body.messages).not.to.equal(messages);
+  });
+
+  it('lets only writing, and review on a local engine, keep thinking', () => {
+    expect(requestMayReason({ model: 'openai:m', purpose: 'write' })).to.equal(true);
+    expect(requestMayReason({ model: 'mlx:m', purpose: 'review' })).to.equal(true);
+    expect(requestMayReason({ model: 'gezel:writer', purpose: 'review' })).to.equal(false);
+    expect(requestMayReason({ model: 'llama-cpp:m', purpose: 'study' })).to.equal(false);
+    expect(requestMayReason({ model: 'llama-cpp:m' })).to.equal(false);
   });
 
   it('recognizes on-device engines by provider prefix', () => {

@@ -175,10 +175,11 @@ describe('store package policy', () => {
       ]);
     });
 
-    it('allows only the Gezel engines, ggml plugin links and the iCloud helper, never UV', () => {
+    it('allows only the Gezel engines (text and images), ggml plugin links and the iCloud helper, never UV', () => {
       const helpers = [
         { name: 'gezel-apple-fm', type: 'file' as const },
         { name: 'gezel-llama-server', type: 'file' as const },
+        { name: 'gezel-sd-server', type: 'file' as const },
         { name: 'docblocks-cloud-helper', type: 'file' as const },
         {
           name: 'libggml-metal.so',
@@ -198,6 +199,7 @@ describe('store package policy', () => {
       ).to.deep.equal([
         'unexpected helper libggml-metal.so',
         'missing helper gezel-llama-server',
+        'missing helper gezel-sd-server',
         'missing helper docblocks-cloud-helper',
       ]);
     });

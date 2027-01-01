@@ -9,15 +9,19 @@
  * Storage failures other than absence propagate as typed `FsError`s.
  */
 
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
 import { decodeUtf8Text, parseWorkspacePath } from '@bendyline/docblocks/filesystem';
 import {
   WORKSPACE_SETTINGS_LIMITS,
+  WORKSPACE_SETTINGS_DIRECTORY,
   WORKSPACE_SETTINGS_PATH,
   parseWorkspaceSettingsText,
   resolveWorkspaceDefaultThemeId,
   type WorkspaceOutputsIO,
   type WorkspaceSettings,
 } from '@bendyline/docblocks/workspace-settings';
+import { isNodeErrorCode } from './node-error.js';
 import { getAvailableThemeIds } from './theme.js';
 import { createNodeWorkspaceIO } from './workspace-io.js';
 
@@ -69,6 +73,33 @@ function tooLarge(): WorkspaceSettingsReadResult {
     status: 'invalid',
     message: `${WORKSPACE_SETTINGS_PATH} is larger than ${WORKSPACE_SETTINGS_LIMITS.maxFileBytes / 1024} KiB.`,
   };
+}
+
+/**
+ * The workspace a file or folder belongs to: the nearest folder at or above
+ * it holding a `.docblocks` folder, as the app would open it. Null outside
+ * any workspace, or when a folder on the way up cannot be read.
+ */
+export async function findWorkspaceRoot(start: string): Promise<string | null> {
+  let directory = path.resolve(start);
+  try {
+    if (!(await stat(directory)).isDirectory()) directory = path.dirname(directory);
+  } catch {
+    directory = path.dirname(directory);
+  }
+  for (;;) {
+    try {
+      const marker = await stat(path.join(directory, WORKSPACE_SETTINGS_DIRECTORY));
+      if (marker.isDirectory()) return directory;
+    } catch (error: unknown) {
+      // Not here; anything other than absence ends the search quietly, since
+      // a workspace default is a preference, never a reason to fail.
+      if (!isNodeErrorCode(error, ['ENOENT', 'ENOTDIR'])) return null;
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
 }
 
 export interface WorkspaceThemeFallback {

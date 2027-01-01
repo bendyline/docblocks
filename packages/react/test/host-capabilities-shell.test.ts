@@ -29,7 +29,6 @@ const ELECTRON_HOST = {
     appVersion: '2.6.2',
     isDev: false,
   },
-  fs: { readFile: () => undefined },
   fsV2: { open: () => undefined },
   external: { readText: () => undefined },
   workspaces: {

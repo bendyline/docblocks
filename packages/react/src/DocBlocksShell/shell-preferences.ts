@@ -22,7 +22,7 @@ const SIDEBAR_PREFERENCE_KEY = 'docblocks:sidebarMode';
 
 const DEFAULT_VIEW_PREFERENCES: ViewPreferences = Object.freeze({
   outline: false,
-  inlinePreview: true,
+  inlinePreview: false,
   showStatusBar: true,
 });
 

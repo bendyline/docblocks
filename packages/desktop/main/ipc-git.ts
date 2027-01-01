@@ -47,9 +47,10 @@ import { CloneDestination, CloneDestinationExistsError } from './git/clone-desti
 import { deriveRepoDirName } from './git/parse-remote-url.js';
 import { isValidCloneUrl } from './git/validate.js';
 import { makeGitError, redactGitOutput } from './git/errors.js';
-import { registerTrustedIpcHandler } from './ipc-authority.js';
+import { handleTrustedChannel } from './ipc-authority.js';
 import { OwnerGrantStore } from './owner-grants.js';
 import { bindOwnerGrantRevocation } from './owner-revocation.js';
+import { GIT_CHANNELS, GIT_EVENTS } from '@bendyline/docblocks/host/ipc';
 
 const STATUS_THROTTLE_MS = 400;
 const GH_TIMEOUT_MS = 120_000;
@@ -291,7 +292,7 @@ async function recomputeStatus(state: StatusState): Promise<void> {
     if (result.ok) {
       if (!state.owner.isDestroyed()) {
         for (const subscriptionId of state.subscriptions) {
-          state.owner.send('git:status:event', { subscriptionId, status: result.value });
+          state.owner.send(GIT_EVENTS.status.name, { subscriptionId, status: result.value });
         }
       }
     } else if (result.error.code === 'not-a-repository') {
@@ -524,7 +525,7 @@ function parseRevision(value: unknown): GitRevision | null {
 // ── Registration ────────────────────────────────────────────────
 
 export function registerGitIpc(): void {
-  registerTrustedIpcHandler('git:capabilities', 0, async (): Promise<GitCapabilities> => {
+  handleTrustedChannel(GIT_CHANNELS.capabilities, async (): Promise<GitCapabilities> => {
     if (gitFeaturesDisabled()) {
       return { gitAvailable: false, gitVersion: null, ghAvailable: false, ghVersion: null };
     }
@@ -537,9 +538,8 @@ export function registerGitIpc(): void {
     };
   });
 
-  registerTrustedIpcHandler(
-    'git:detectRepo',
-    1,
+  handleTrustedChannel(
+    GIT_CHANNELS.detectRepo,
     async (event, workspaceId: unknown): Promise<GitResult<GitRepoDetection>> => {
       const bin = await gitBinOrNull();
       if (!bin) return fail('git-not-available', 'Git is not available');
@@ -600,9 +600,8 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler(
-    'git:grantExpandedRepo',
-    [1, 2],
+  handleTrustedChannel(
+    GIT_CHANNELS.grantExpandedRepo,
     async (event, workspaceId: unknown, opts?: unknown): Promise<GitResult<GitRepoDetection>> => {
       if (opts !== undefined && (!isRecord(opts) || !hasOnlyKeys(opts, ['always']))) {
         return fail('permission-denied', 'Invalid grant options');
@@ -637,9 +636,8 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler(
-    'git:init',
-    1,
+  handleTrustedChannel(
+    GIT_CHANNELS.init,
     async (_event, workspaceId: unknown): Promise<GitResult<void>> => {
       const bin = await gitBinOrNull();
       if (!bin) return fail('git-not-available', 'Git is not available');
@@ -655,29 +653,28 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler('git:status', 1, (event, repositoryId: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.status, (event, repositoryId: unknown) =>
     withRepository(event, repositoryId, (ctx) => git.status(ctx)),
   );
 
-  registerTrustedIpcHandler('git:stage', 2, (event, repositoryId: unknown, paths: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.stage, (event, repositoryId: unknown, paths: unknown) =>
     withValidatedPaths(event, repositoryId, paths, (ctx, validPaths) => git.stage(ctx, validPaths)),
   );
 
-  registerTrustedIpcHandler('git:unstage', 2, (event, repositoryId: unknown, paths: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.unstage, (event, repositoryId: unknown, paths: unknown) =>
     withValidatedPaths(event, repositoryId, paths, (ctx, validPaths) =>
       git.unstage(ctx, validPaths),
     ),
   );
 
-  registerTrustedIpcHandler('git:discard', 2, (event, repositoryId: unknown, paths: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.discard, (event, repositoryId: unknown, paths: unknown) =>
     withValidatedPaths(event, repositoryId, paths, (ctx, validPaths) =>
       git.discard(ctx, validPaths),
     ),
   );
 
-  registerTrustedIpcHandler(
-    'git:commit',
-    [2, 3],
+  handleTrustedChannel(
+    GIT_CHANNELS.commit,
     (event, repositoryId: unknown, message: unknown, paths?: unknown) => {
       if (!isBoundedString(message, 100 * 1024, 1)) {
         return fail('unknown', 'Invalid commit message');
@@ -697,27 +694,26 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler('git:push', [1, 2], (event, repositoryId: unknown, opts?: unknown) => {
+  handleTrustedChannel(GIT_CHANNELS.push, (event, repositoryId: unknown, opts?: unknown) => {
     const options = parsePushOptions(opts);
     if (options === null) return fail('unknown', 'Invalid push options');
     return withRepository(event, repositoryId, (ctx) => git.push(ctx, options), { poke: true });
   });
 
-  registerTrustedIpcHandler('git:pull', 1, (event, repositoryId: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.pull, (event, repositoryId: unknown) =>
     withRepository(event, repositoryId, (ctx) => git.pull(ctx), { poke: true }),
   );
 
-  registerTrustedIpcHandler('git:fetch', 1, (event, repositoryId: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.fetch, (event, repositoryId: unknown) =>
     withRepository(event, repositoryId, (ctx) => git.fetch(ctx), { poke: true }),
   );
 
-  registerTrustedIpcHandler('git:listBranches', 1, (event, repositoryId: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.listBranches, (event, repositoryId: unknown) =>
     withRepository(event, repositoryId, (ctx) => git.listBranches(ctx)),
   );
 
-  registerTrustedIpcHandler(
-    'git:createBranch',
-    [2, 3],
+  handleTrustedChannel(
+    GIT_CHANNELS.createBranch,
     (event, repositoryId: unknown, name: unknown, opts?: unknown) => {
       if (!isBoundedString(name, 255, 1)) return fail('invalid-ref-name', 'Invalid branch name');
       const options = parseCreateBranchOptions(opts);
@@ -728,9 +724,8 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler(
-    'git:checkoutBranch',
-    2,
+  handleTrustedChannel(
+    GIT_CHANNELS.checkoutBranch,
     (event, repositoryId: unknown, name: unknown) => {
       if (!isBoundedString(name, 255, 1)) return fail('invalid-ref-name', 'Invalid branch name');
       return withRepository(event, repositoryId, (ctx) => git.checkoutBranch(ctx, name), {
@@ -739,20 +734,19 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler('git:log', [1, 2], (event, repositoryId: unknown, opts?: unknown) => {
+  handleTrustedChannel(GIT_CHANNELS.log, (event, repositoryId: unknown, opts?: unknown) => {
     const options = parseLogOptions(opts);
     if (options === null) return fail('unknown', 'Invalid log options');
     return withRepository(event, repositoryId, (ctx) => git.log(ctx, options));
   });
 
-  registerTrustedIpcHandler('git:commitFiles', 2, (event, repositoryId: unknown, sha: unknown) => {
+  handleTrustedChannel(GIT_CHANNELS.commitFiles, (event, repositoryId: unknown, sha: unknown) => {
     if (!isBoundedString(sha, 64, 4)) return fail('unknown', 'Invalid commit id');
     return withRepository(event, repositoryId, (ctx) => git.commitFiles(ctx, sha));
   });
 
-  registerTrustedIpcHandler(
-    'git:readFileAtRevision',
-    3,
+  handleTrustedChannel(
+    GIT_CHANNELS.readFileAtRevision,
     (event, repositoryId: unknown, filePath: unknown, revision: unknown) => {
       if (!isBoundedString(filePath, HOST_WIRE_LIMITS.pathCharacters, 1)) {
         return fail('unknown', 'Invalid repository path');
@@ -765,15 +759,14 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler('git:listRemotes', 1, (event, repositoryId: unknown) =>
+  handleTrustedChannel(GIT_CHANNELS.listRemotes, (event, repositoryId: unknown) =>
     withRepository(event, repositoryId, (ctx) => git.listRemotes(ctx)),
   );
 
   // ── Status subscription ───────────────────────────────────────
 
-  registerTrustedIpcHandler(
-    'git:status:subscribe',
-    2,
+  handleTrustedChannel(
+    GIT_CHANNELS.statusSubscribe,
     async (event, repositoryId: unknown, subscriptionId: unknown) => {
       if (!isBoundedString(subscriptionId, HOST_WIRE_LIMITS.identifierCharacters, 1)) {
         return fail('unknown', 'Invalid subscription id');
@@ -811,15 +804,14 @@ export function registerGitIpc(): void {
       // Immediate first emission for this subscriber.
       const first = await git.status(granted.value.context);
       if (first.ok) {
-        event.sender.send('git:status:event', { subscriptionId, status: first.value });
+        event.sender.send(GIT_EVENTS.status.name, { subscriptionId, status: first.value });
       }
       return { ok: true, value: undefined };
     },
   );
 
-  registerTrustedIpcHandler(
-    'git:status:unsubscribe',
-    2,
+  handleTrustedChannel(
+    GIT_CHANNELS.statusUnsubscribe,
     async (event, repositoryId: unknown, subscriptionId: unknown) => {
       if (
         !isBoundedString(repositoryId, HOST_WIRE_LIMITS.identifierCharacters, 1) ||
@@ -835,13 +827,12 @@ export function registerGitIpc(): void {
 
   // ── Clone ─────────────────────────────────────────────────────
 
-  registerTrustedIpcHandler(
-    'git:clone',
-    2,
+  handleTrustedChannel(
+    GIT_CHANNELS.clone,
     async (
       event,
-      url: string,
-      operationId: string,
+      url: unknown,
+      operationId: unknown,
     ): Promise<GitResult<ElectronWorkspaceInfo | null>> => {
       const bin = await gitBinOrNull();
       if (!bin) return fail('git-not-available', 'Git is not available');
@@ -909,7 +900,7 @@ export function registerGitIpc(): void {
 
       const parseProgress = createCloneProgressParser((progress) => {
         if (!event.sender.isDestroyed()) {
-          event.sender.send('git:clone:progress', { operationId, ...progress });
+          event.sender.send(GIT_EVENTS.cloneProgress.name, { operationId, ...progress });
         }
       });
       const cloneTimeout = setTimeout(() => {
@@ -964,7 +955,7 @@ export function registerGitIpc(): void {
     },
   );
 
-  registerTrustedIpcHandler('git:clone:cancel', 1, async (event, operationId: unknown) => {
+  handleTrustedChannel(GIT_CHANNELS.cloneCancel, async (event, operationId: unknown) => {
     if (!isBoundedString(operationId, HOST_WIRE_LIMITS.identifierCharacters, 1)) return;
     const operation = cloneOperations.get(operationId);
     if (!operation || operation.ownerId !== event.sender.id) return;
@@ -974,9 +965,8 @@ export function registerGitIpc(): void {
 
   // ── Pull request via gh ───────────────────────────────────────
 
-  registerTrustedIpcHandler(
-    'git:createPullRequest',
-    1,
+  handleTrustedChannel(
+    GIT_CHANNELS.createPullRequest,
     async (event, repositoryId: unknown): Promise<GitResult<void>> => {
       const granted = await getGrantedContext(event, repositoryId);
       if (!granted.ok) return granted as GitResult<void>;

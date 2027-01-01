@@ -12,7 +12,7 @@ import {
   reviewStepRequest,
   startReviewRun,
   type ReviewRun,
-} from '../src/Ai/review-run.js';
+} from '@bendyline/docblocks-engine/ai/review-run';
 
 type Reply = { text: string; finishReason?: 'stop' | 'length' } | { error: string };
 

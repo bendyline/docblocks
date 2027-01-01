@@ -497,4 +497,107 @@ describe('CLI registry-backed conversion', function () {
     expect(caught).to.equal(reason);
     expect(await readdir(outputDir).catch(() => [])).to.deep.equal([]);
   });
+
+  describe('theme, as the app exports it', () => {
+    /** Convert to HTML through a registry that records the theme it was handed. */
+    async function themeHandedToExporter(inputPath: string, theme?: string) {
+      const registry = createCliRegistry();
+      const html = registry.get('html');
+      if (!html?.exportDoc) throw new Error('Expected the linked HTML exporter');
+      const originalExport = html.exportDoc;
+      let themeId: string | undefined = 'not called';
+      registry.register({
+        ...html,
+        exportDoc: async (input, options) => {
+          themeId = options.themeId;
+          return originalExport(input, options);
+        },
+      });
+      await runConvert(inputPath, {
+        outputDir: path.join(tempRoot, 'out'),
+        formats: 'html',
+        registry,
+        allowOverwrite: true,
+        ...(theme ? { theme } : {}),
+      });
+      return themeId;
+    }
+
+    async function workspaceWithDefaultTheme(defaultTheme: string): Promise<string> {
+      const workspace = path.join(tempRoot, 'workspace');
+      await mkdir(path.join(workspace, '.docblocks'), { recursive: true });
+      await mkdir(path.join(workspace, 'notes'), { recursive: true });
+      await writeFile(
+        path.join(workspace, '.docblocks', 'workspace.json'),
+        JSON.stringify({ version: 1, documents: { defaultTheme } }),
+        'utf8',
+      );
+      return workspace;
+    }
+
+    it('applies the workspace default to a document that names no theme, from any folder in it', async () => {
+      const workspace = await workspaceWithDefaultTheme('documentary');
+      const inputPath = path.join(workspace, 'notes', 'plain.md');
+      await writeFile(inputPath, '# Plain\n\nText.\n', 'utf8');
+
+      expect(await themeHandedToExporter(inputPath)).to.equal('documentary');
+    });
+
+    it("keeps the document's own theme over the workspace default", async () => {
+      const workspace = await workspaceWithDefaultTheme('documentary');
+      const inputPath = path.join(workspace, 'notes', 'themed.md');
+      await writeFile(inputPath, '---\ntheme: cinematic\n---\n\n# Themed\n', 'utf8');
+
+      // Undefined: the exporter reads the document's own theme.
+      expect(await themeHandedToExporter(inputPath)).to.equal(undefined);
+    });
+
+    it('lets --theme beat both', async () => {
+      const workspace = await workspaceWithDefaultTheme('documentary');
+      const inputPath = path.join(workspace, 'notes', 'plain.md');
+      await writeFile(inputPath, '# Plain\n', 'utf8');
+
+      expect(await themeHandedToExporter(inputPath, 'bold')).to.equal('bold');
+    });
+
+    it('uses no theme of its own outside a workspace', async () => {
+      const inputPath = path.join(tempRoot, 'loose.md');
+      await writeFile(inputPath, '# Loose\n', 'utf8');
+
+      expect(await themeHandedToExporter(inputPath)).to.equal(undefined);
+    });
+  });
+
+  describe('diagrams the command line cannot draw', () => {
+    const MERMAID = '# Plan\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nText.\n';
+
+    it('says a Word file keeps them as source text, where the app would draw pictures', async () => {
+      const inputPath = path.join(tempRoot, 'plan.md');
+      await writeFile(inputPath, MERMAID, 'utf8');
+
+      const result = await runConvert(inputPath, {
+        outputDir: path.join(tempRoot, 'out'),
+        formats: 'docx,html',
+      });
+      const byFormat = new Map(result.outputFiles.map((output) => [output.format, output]));
+
+      expect(byFormat.get('docx')?.warnings).to.include(
+        'One diagram (Mermaid) exported as source text: the command line cannot draw diagrams. Export from the DocBlocks app to get pictures.',
+      );
+      // A Web page draws its own diagrams.
+      expect(byFormat.get('html')?.warnings.join(' ')).not.to.include('source text');
+    });
+
+    it('says nothing for a document without diagrams', async () => {
+      const inputPath = path.join(tempRoot, 'plain.md');
+      await writeFile(inputPath, '# Plain\n\nText.\n', 'utf8');
+
+      const result = await runConvert(inputPath, {
+        outputDir: path.join(tempRoot, 'out'),
+        formats: 'docx',
+      });
+
+      expect(result.outputFiles[0]?.warnings.join(' ')).not.to.include('source text');
+    });
+  });
 });

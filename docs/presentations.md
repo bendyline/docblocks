@@ -359,7 +359,8 @@ A document longer than one presentation allows (40,000 narrated characters)
 is refused before any model call.
 
 The pipeline is `runAutoVideo` (`packages/react/src/AutoVideo/`), exported
-without UI from `@bendyline/docblocks-react/ai`. Its pieces are the panels'
+without UI from `@bendyline/docblocks-react/ai` (it needs speech synthesis and
+the video encoder, so it is not in the engine). Its pieces are the panels'
 own: `illustrateDocument` and `drawIdea` (Illustrate), Squisq's
 `suggestPresentationDesign` (Suggest with AI, through
 `suggestDocumentSlides`), `generateNarration` (Generate narration), and
